@@ -289,6 +289,13 @@ void WiredTigerSessionCache::waitUntilDurable(OperationContext* opCtx,
         _engine->isDurable()) {
         UniqueWiredTigerSession session = getSession();
         WT_SESSION* s = session->getSession();
+        auto encryptionKeyDB = _engine->getEncryptionKeyDB();
+        std::unique_ptr<WiredTigerSession> session2;
+        WT_SESSION* s2 = nullptr;
+        if (encryptionKeyDB) {
+            session2 = std::make_unique<WiredTigerSession>(encryptionKeyDB->getConnection());
+            s2 = session2->getSession();
+        }
         {
             auto journalListener = [&]() -> JournalListener* {
                 // The JournalListener may not be set immediately, so we must check under a mutex so
@@ -309,6 +316,8 @@ void WiredTigerSessionCache::waitUntilDurable(OperationContext* opCtx,
             auto config = syncType == Fsync::kCheckpointStableTimestamp ? "use_timestamp=true"
                                                                         : "use_timestamp=false";
             invariantWTOK(s->checkpoint(s, config), s);
+            if (s2)
+                invariantWTOK(s2->checkpoint(s2, config), s2);
 
             if (token) {
                 journalListener->onDurable(token.get());
@@ -353,6 +362,14 @@ void WiredTigerSessionCache::waitUntilDurable(OperationContext* opCtx,
             _conn->open_session(_conn, nullptr, "isolation=snapshot", &_waitUntilDurableSession),
             nullptr);
     }
+    if (!_keyDBSession) {
+        auto encryptionKeyDB = _engine->getEncryptionKeyDB();
+        if (encryptionKeyDB) {
+            auto conn = encryptionKeyDB->getConnection();
+            invariantWTOK(conn->open_session(conn, nullptr, "isolation=snapshot", &_keyDBSession),
+                          nullptr);
+        }
+    }
 
     // Use the journal when available, or a checkpoint otherwise.
     if (_engine && _engine->isDurable()) {
@@ -363,6 +380,11 @@ void WiredTigerSessionCache::waitUntilDurable(OperationContext* opCtx,
         invariantWTOK(_waitUntilDurableSession->checkpoint(_waitUntilDurableSession, nullptr),
                       _waitUntilDurableSession);
         LOGV2_DEBUG(22420, 4, "created checkpoint");
+    }
+
+    // keyDB is always durable (opened with journal enabled)
+    if (_keyDBSession) {
+        invariantWTOK(_keyDBSession->log_flush(_keyDBSession, "sync=on"), _keyDBSession);
     }
 
     if (token) {

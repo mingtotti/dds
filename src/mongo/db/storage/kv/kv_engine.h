@@ -39,6 +39,7 @@
 #include "mongo/db/catalog/collection_options.h"
 #include "mongo/db/catalog/import_options.h"
 #include "mongo/db/storage/durable_catalog.h"
+#include "mongo/db/storage/engine_extension.h"
 #include "mongo/db/storage/record_store.h"
 #include "mongo/db/storage/sorted_data_interface.h"
 #include "mongo/db/storage/storage_engine.h"
@@ -51,7 +52,7 @@ class OperationContext;
 class RecoveryUnit;
 class SnapshotManager;
 
-class KVEngine {
+class KVEngine : public percona::EngineExtension {
 public:
     /**
      * During the startup process, the storage engine is one of the first components to be started

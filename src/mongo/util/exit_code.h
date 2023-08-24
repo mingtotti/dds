@@ -60,7 +60,10 @@ enum ExitCode : int {
     EXIT_PROCESS_HEALTH_CHECK = 67,  // Process health check triggered the crash.
     EXIT_UNCAUGHT = 100,             // top level exception that wasn't caught
     EXIT_TEST = 101,
-    EXIT_AUDIT_ROTATE_ERROR = 102  // The startup rotation of audit logs failed
+    EXIT_AUDIT_ROTATE_ERROR = 102,  // The startup rotation of audit logs failed
+
+    // Percona specific exit codes
+    EXIT_PERCONA_DATA_AT_REST_ENCRYPTION_ERROR = 1001
 };
 
 }  // namespace mongo

@@ -97,6 +97,8 @@ struct ServerGlobalParams {
     std::string pidFile;           // Path to pid file, or empty if none.
     std::string timeZoneInfoPath;  // Path to time zone info directory, or empty if none.
 
+    bool relaxPermChecks = false;  // --relaxPermChecks
+
     std::string logpath;  // Path to log file, if logging to a file; otherwise, empty.
     logv2::LogTimestampFormat logTimestampFormat = logv2::LogTimestampFormat::kISO8601Local;
 

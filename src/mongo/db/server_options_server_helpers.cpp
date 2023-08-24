@@ -410,6 +410,10 @@ Status storeServerOptions(const moe::Environment& params) {
         serverGlobalParams.unixSocketPermissions =
             params["net.unixDomainSocket.filePermissions"].as<int>();
     }
+    if (params.count("security.relaxPermChecks") &&
+        params["security.relaxPermChecks"].as<bool>() == true) {
+        serverGlobalParams.relaxPermChecks = true;
+    }
     if (shouldFork(params)) {
         serverGlobalParams.doFork = true;
     }

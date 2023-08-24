@@ -77,6 +77,10 @@ const std::string kCatalogInfo = "_mdb_catalog";
 const auto kCatalogLogLevel = logv2::LogSeverity::Debug(2);
 }  // namespace
 
+void StorageEngineImpl::keydbDropDatabase(const TenantDatabaseName& tenantDbName) {
+    _engine->keydbDropDatabase(tenantDbName);
+}
+
 StorageEngineImpl::StorageEngineImpl(OperationContext* opCtx,
                                      std::unique_ptr<KVEngine> engine,
                                      StorageEngineOptions options)
@@ -865,7 +869,14 @@ Status StorageEngineImpl::dropDatabase(OperationContext* opCtx,
     // Do not timestamp any of the following writes. This will remove entries from the catalog as
     // well as drop any underlying tables. It's not expected for dropping tables to be reversible
     // on crash/recoverToStableTimestamp.
-    return _dropCollectionsNoTimestamp(opCtx, toDrop);
+    auto status = _dropCollectionsNoTimestamp(opCtx, toDrop);
+
+    // If all collections were dropped successfully then drop database's encryption key
+    if (status.isOK()) {
+        keydbDropDatabase(tenantDbName);
+    }
+
+    return status;
 }
 
 /**

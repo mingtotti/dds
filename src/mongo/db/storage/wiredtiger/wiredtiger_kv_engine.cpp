@@ -44,6 +44,7 @@
 #include <fmt/format.h>
 #include <iomanip>
 #include <memory>
+#include <regex>
 
 #include "mongo/db/storage/wiredtiger/wiredtiger_kv_engine.h"
 
@@ -63,6 +64,12 @@
 #include "mongo/db/commands/server_status_metric.h"
 #include "mongo/db/concurrency/locker.h"
 #include "mongo/db/concurrency/write_conflict_exception.h"
+#include "mongo/db/encryption/encryption_options.h"
+#include "mongo/db/encryption/error.h"
+#include "mongo/db/encryption/error_builder.h"
+#include "mongo/db/encryption/key.h"
+#include "mongo/db/encryption/key_id.h"
+#include "mongo/db/encryption/master_key_provider.h"
 #include "mongo/db/global_settings.h"
 #include "mongo/db/index/index_descriptor.h"
 #include "mongo/db/mongod_options_storage_gen.h"
@@ -74,13 +81,16 @@
 #include "mongo/db/snapshot_window_options_gen.h"
 #include "mongo/db/storage/journal_listener.h"
 #include "mongo/db/storage/key_format.h"
+#include "mongo/db/storage/master_key_rotation_completed.h"
 #include "mongo/db/storage/storage_file_util.h"
 #include "mongo/db/storage/storage_options.h"
 #include "mongo/db/storage/storage_parameters_gen.h"
 #include "mongo/db/storage/storage_repair_observer.h"
 #include "mongo/db/storage/ticketholders.h"
+#include "mongo/db/storage/wiredtiger/encryption_keydb.h"
 #include "mongo/db/storage/wiredtiger/wiredtiger_cursor.h"
 #include "mongo/db/storage/wiredtiger/wiredtiger_customization_hooks.h"
+#include "mongo/db/storage/wiredtiger/wiredtiger_encryption_hooks.h"
 #include "mongo/db/storage/wiredtiger/wiredtiger_extensions.h"
 #include "mongo/db/storage/wiredtiger/wiredtiger_global_options.h"
 #include "mongo/db/storage/wiredtiger/wiredtiger_index.h"
@@ -294,19 +304,277 @@ std::string toString(const StorageEngine::OldestActiveTransactionTimestampResult
     }
 }
 
+namespace {
+constexpr auto kKeyDbDirBasename = "key.db";
+constexpr auto kRotationKeyDbDirBasename = "key.db.rotation";
+constexpr auto kBackupKeyDbDirBasename = "key.db.rotated";
+}  // namespace
+
+// Copy files and fill vectors for remove copied files and empty dirs
+// Following files are excluded:
+//   collection-*.wt
+//   index-*.wt
+//   collection/*.wt
+//   index/*.wt
+// Can throw standard exceptions
+static void copy_keydb_files(const boost::filesystem::path& from,
+                             const boost::filesystem::path& to,
+                             std::vector<boost::filesystem::path>& emptyDirs,
+                             std::vector<boost::filesystem::path>& copiedFiles,
+                             bool* parent_empty = nullptr) {
+    namespace fs = boost::filesystem;
+    bool checkTo = true;
+    bool empty = true;
+
+    for(auto& p: fs::directory_iterator(from)) {
+        if (fs::is_directory(p.status())) {
+            copy_keydb_files(p.path(), to / p.path().filename(), emptyDirs, copiedFiles, &empty);
+        } else {
+            static std::regex rex{"/(collection|index)[-/][^/]+\\.wt$"};
+            std::smatch sm;
+            if (std::regex_search(p.path().string(), sm, rex)) {
+                empty = false;
+                if (parent_empty)
+                    *parent_empty = false;
+            } else {
+                if (checkTo) {
+                    checkTo = false;
+                    if (!fs::exists(to))
+                        fs::create_directories(to);
+                }
+                fs::copy_file(p.path(), to / p.path().filename(), fs::copy_option::none);
+                copiedFiles.push_back(p.path());
+            }
+        }
+    }
+
+    if (empty)
+        emptyDirs.push_back(from);
+}
+
+namespace {
+
+/// Prepares directory for the encryption key database.
+///
+/// If the directory at `keyDbPath` exists, the function does nothing.
+/// Otherwise, tries to reuse the data from the `betaKeyDbPath` if the latter
+/// exists. If not, creates the directory at `keyDbpath`.
+///
+/// @param keyDbDir      the directory for encryption key database
+/// @param betaKeyDbDir  the directory to import existing encryption key
+///                      database files from
+///
+/// @returns `true` if fresh new directory has been created and `false` if
+///           existing key database files are imported
+/// @throws `encryption::Error` in case of any error
+bool prepareKeyDbDir(const boost::filesystem::path& keyDbDir,
+                     const boost::filesystem::path& betaKeyDbDir,
+                     bool directoryPerDb) {
+    namespace fs = boost::filesystem;
+    if (fs::exists(keyDbDir)) {
+        return false;
+    }
+    if (!fs::exists(betaKeyDbDir)) {
+        try {
+            fs::create_directory(keyDbDir);
+            return true;
+        } catch (std::exception& e) {
+            throw encryption::ErrorBuilder("Can't create the encryption key database directory",
+                                           e.what())
+                .append("encryptionKeyDatabaseDirectory", keyDbDir.string())
+                .error();
+        }
+    }
+
+    if (!directoryPerDb) {
+        // --directoryperdb is not specified - just rename
+        try {
+            fs::rename(betaKeyDbDir, keyDbDir);
+            return false;
+        } catch (std::exception& e) {
+            throw encryption::ErrorBuilder("Can't rename the encryption key database directory",
+                                           e.what())
+                .append("oldName", betaKeyDbDir.string())
+                .append("newName", keyDbDir.string())
+                .error();
+        }
+    }
+    // --directoryperdb specified - there are chances betaKeyDbPath contains
+    // user data from 'keydb' database
+    // move everything except
+    //   collection-*.wt
+    //   index-*.wt
+    //   collection/*.wt
+    //   index/*.wt
+    try {
+        std::vector<fs::path> emptyDirs;
+        std::vector<fs::path> copiedFiles;
+        copy_keydb_files(betaKeyDbDir, keyDbDir, emptyDirs, copiedFiles);
+        for (auto&& file : copiedFiles) {
+            fs::remove(file);
+        }
+        for (auto&& dir : emptyDirs) {
+            fs::remove(dir);
+        }
+        return false;
+    } catch (std::exception& e) {
+        throw encryption::ErrorBuilder(
+            "Can't move encryption key database files from the old location to the new one",
+            e.what())
+            .append("oldLocation", betaKeyDbDir.string())
+            .append("newLocation", keyDbDir.string())
+            .error();
+    }
+}
+
+void validateRotationIsPossible(const std::string& keyDbDir,
+                                bool keyDbDirIsFresh,
+                                const std::string& dbPath) {
+}
+
+template <typename KeyDbDirHook>
+std::unique_ptr<EncryptionKeyDB> createKeyDb(const boost::filesystem::path& dbPath,
+                                             KeyDbDirHook keyDbDirHook,
+                                             const encryption::MasterKeyProvider& keyProvider,
+                                             bool directoryPerDb) {
+    namespace fs = boost::filesystem;
+    fs::path keyDbDir = dbPath / kKeyDbDirBasename;
+    bool keyDbDirIsFresh = prepareKeyDbDir(keyDbDir, dbPath / "keydb", directoryPerDb);
+
+    // It is required to remove the data in the `keyDbDir` directory if that
+    // data has been created by a failed call to the `EncryptionKeyDB::create`
+    // function (see below) and keep the data if it existed before the call.
+    // Since we need to detect existing data in advance, we can't simply call
+    // `boost::filesystem::is_empty` in the scope guard's functor.
+    ScopeGuard keyDbDirGuard([&keyDbDir, keyDbDirIsFresh] {
+        if (keyDbDirIsFresh) {
+            fs::remove_all(keyDbDir);
+        }
+    });
+
+    keyDbDirHook(keyDbDir.string(), keyDbDirIsFresh);
+
+    try {
+        auto keyDb = EncryptionKeyDB::create(keyDbDir.string(),
+                                             keyDbDirIsFresh ? keyProvider.obtainMasterKey().first
+                                                             : keyProvider.readMasterKey());
+        keyDbDirGuard.dismiss();
+        return keyDb;
+    } catch (const encryption::Error& e) {
+        throw encryption::ErrorBuilder("Can't create encryption key database", e)
+            .append("encryptionKeyDatabaseDirectory", keyDbDir.string())
+            .error();
+    } catch (const std::exception& e) {
+        throw encryption::ErrorBuilder("Can't create encryption key database", e.what())
+            .append("encryptionKeyDatabaseDirectory", keyDbDir.string())
+            .error();
+    }
+}
+
+void keyDbRotateMasterKey(std::unique_ptr<const EncryptionKeyDB> keyDb,
+                          const boost::filesystem::path& dbPath,
+                          const encryption::MasterKeyProvider& keyProvider) try {
+    namespace fs = boost::filesystem;
+    fs::path rotationKeyDbDir = dbPath / kRotationKeyDbDirBasename;
+    if (fs::exists(rotationKeyDbDir)) {
+        throw encryption::ErrorBuilder("Rotation key database directory already exists")
+            .append("rotationKeyDatabaseDirectory", rotationKeyDbDir.string())
+            .error();
+    }
+    try {
+        fs::create_directory(rotationKeyDbDir);
+    } catch (std::exception& e) {
+        throw encryption::ErrorBuilder("Can't create rotation key database directory")
+            .append("rotationKeyDatabaseDirectory", rotationKeyDbDir.string())
+            .error();
+    }
+    ScopeGuard rotationKeyDbDirGuard([&] { fs::remove_all(rotationKeyDbDir); });
+
+    auto [masterKey, masterKeyId] = keyProvider.obtainMasterKey(/* saveKey = */ false);
+    std::unique_ptr<EncryptionKeyDB> rotationKeyDb =
+        keyDb->clone(rotationKeyDbDir.string(), masterKey);
+    if (!masterKeyId) {
+        keyProvider.saveMasterKey(masterKey);
+    }
+    rotationKeyDbDirGuard.dismiss();
+
+    // close key db instances and rename dirs
+    fs::path keyDbDir(keyDb->path());
+    fs::path backupKeyDbDir = dbPath / kBackupKeyDbDirBasename;
+    rotationKeyDb.reset(nullptr);
+    keyDb.reset(nullptr);
+    fs::remove_all(backupKeyDbDir);
+    fs::rename(keyDbDir, backupKeyDbDir);
+    fs::rename(rotationKeyDbDir, keyDbDir);
+} catch (const encryption::Error& e) {
+    throw encryption::ErrorBuilder("Can't rotate master encryption key", e).error();
+} catch (const std::exception& e) {
+    throw encryption::ErrorBuilder("Can't rotate master encryption key", e.what()).error();
+}
+
+void setUpWiredTigerEncryption(const std::string& cipherMode, EncryptionKeyDB* keyDb) {
+    // add Percona encryption extension
+    std::stringstream ss;
+    ss << "local=(entry=percona_encryption_extension_init,early_load=true,config=(cipher="
+       << cipherMode << "))";
+    WiredTigerExtensions::get(getGlobalServiceContext())->addExtension(ss.str());
+
+    // setup encryption hooks
+    // WiredTigerEncryptionHooks instance should be created after EncryptionKeyDB (depends on it)
+    std::unique_ptr<WiredTigerEncryptionHooks> hooks;
+    if (cipherMode == "AES256-CBC") {
+        hooks = std::make_unique<WiredTigerEncryptionHooksCBC>(keyDb);
+    } else {  // AES256-GCM
+        hooks = std::make_unique<WiredTigerEncryptionHooksGCM>(keyDb);
+    }
+    EncryptionHooks::set(getGlobalServiceContext(), std::move(hooks));
+}
+
+/// Creates encryption key database and sets up wiredtiger add-ons
+std::unique_ptr<EncryptionKeyDB> setUpDataAtRestEncryption(
+    const EncryptionGlobalParams& params,
+    const boost::filesystem::path& dbPath,
+    const encryption::MasterKeyProviderFactory& keyProviderFactory,
+    bool directoryPerDb) {
+    if (!params.enableEncryption) {
+        return nullptr;
+    }
+
+    auto keyProvider = keyProviderFactory(params, logv2::LogComponent::kStorage);
+    invariant(keyProvider);
+
+    auto hook = [&dbPath](
+                    const std::string& keyDbDir, bool keyDbDirIsFresh) {
+        validateRotationIsPossible(keyDbDir, keyDbDirIsFresh, dbPath.string());
+    };
+    auto keyDb = createKeyDb(dbPath, hook, *keyProvider, directoryPerDb);
+    if (params.shouldRotateMasterKey()) {
+        keyDbRotateMasterKey(std::move(keyDb), dbPath, *keyProvider);
+        throw MasterKeyRotationCompleted();
+    }
+    setUpWiredTigerEncryption(params.encryptionCipherMode, keyDb.get());
+    return keyDb;
+}
+}  // namespace
 StringData WiredTigerKVEngine::kTableUriPrefix = "table:"_sd;
 
-WiredTigerKVEngine::WiredTigerKVEngine(const std::string& canonicalName,
-                                       const std::string& path,
-                                       ClockSource* cs,
-                                       const std::string& extraOpenOptions,
-                                       size_t cacheSizeMB,
-                                       size_t maxHistoryFileSizeMB,
-                                       bool durable,
-                                       bool ephemeral,
-                                       bool repair,
-                                       bool readOnly)
-    : _clockSource(cs),
+WiredTigerKVEngine::WiredTigerKVEngine(
+    const std::string& canonicalName,
+    const std::string& path,
+    ClockSource* cs,
+    const std::string& extraOpenOptions,
+    size_t cacheSizeMB,
+    size_t maxHistoryFileSizeMB,
+    bool durable,
+    bool ephemeral,
+    bool repair,
+    bool readOnly,
+    const encryption::MasterKeyProviderFactory& keyProviderFactory)
+    : _encryptionKeyDB(setUpDataAtRestEncryption(encryptionGlobalParams,
+                                                 boost::filesystem::path(path),
+                                                 keyProviderFactory,
+                                                 storageGlobalParams.directoryperdb)),
+      _clockSource(cs),
       _oplogManager(std::make_unique<WiredTigerOplogManager>()),
       _canonicalName(canonicalName),
       _path(path),
@@ -604,6 +872,7 @@ WiredTigerKVEngine::~WiredTigerKVEngine() {
     cleanShutdown();
 
     _sessionCache.reset(nullptr);
+    _encryptionKeyDB.reset(nullptr);
 }
 
 void WiredTigerKVEngine::notifyStartupComplete() {
@@ -725,6 +994,8 @@ void WiredTigerKVEngine::_openWiredTiger(const std::string& path, const std::str
 
 void WiredTigerKVEngine::cleanShutdown() {
     LOGV2(22317, "WiredTigerKVEngine shutting down");
+    // Ensure that key db is destroyed on exit
+    ON_BLOCK_EXIT([&] { _encryptionKeyDB.reset(nullptr); });
 
     if (!_conn) {
         return;
@@ -788,7 +1059,9 @@ void WiredTigerKVEngine::cleanShutdown() {
         quickExit(EXIT_SUCCESS);
     }
 
+    bool downgrade = false;
     if (_fileVersion.shouldDowngrade(_readOnly, !_recoveryTimestamp.isNull())) {
+        downgrade = true;
         auto startTime = Date_t::now();
         LOGV2(22324,
               "Closing WiredTiger in preparation for reconfiguring",
@@ -815,6 +1088,10 @@ void WiredTigerKVEngine::cleanShutdown() {
     invariantWTOK(_conn->close(_conn, closeConfig.c_str()), nullptr);
     LOGV2(4795901, "WiredTiger closed", "duration"_attr = Date_t::now() - startTime);
     _conn = nullptr;
+
+    if (_encryptionKeyDB && downgrade) {
+        _encryptionKeyDB->reconfigure(_fileVersion.getDowngradeString().c_str());
+    }
 }
 
 int64_t WiredTigerKVEngine::getIdentSize(OperationContext* opCtx, StringData ident) {
@@ -1916,6 +2193,17 @@ void WiredTigerKVEngine::dropIdentForImport(OperationContext* opCtx, StringData 
     invariantWTOK(ret, session.getSession());
 }
 
+void WiredTigerKVEngine::keydbDropDatabase(const TenantDatabaseName& tenantDbName) {
+    if (_encryptionKeyDB) {
+        int res = _encryptionKeyDB->delete_key_by_id(tenantDbName.toString());
+        if (res) {
+            // we cannot throw exceptions here because we are inside WUOW::commit
+            // every other part of DB is already dropped so we just log error message
+            LOGV2_ERROR(29001, "failed to delete encryption key for db", logAttrs(tenantDbName));
+        }
+    }
+}
+
 std::list<WiredTigerCachedCursor> WiredTigerKVEngine::filterCursorsWithQueuedDrops(
     std::list<WiredTigerCachedCursor>* cache) {
     std::list<WiredTigerCachedCursor> toDrop;
@@ -2076,6 +2364,13 @@ void WiredTigerKVEngine::_checkpoint(WT_SESSION* session) {
                 // Now that the checkpoint is durable, publish the oplog needed to recover from it.
                 _oplogNeededForCrashRecovery.store(oplogNeededForRollback.getValue().asULL());
             }
+        }
+        // Do KeysDB checkpoint
+        auto encryptionKeyDB = _sessionCache->getKVEngine()->getEncryptionKeyDB();
+        if (encryptionKeyDB) {
+            std::unique_ptr<WiredTigerSession> sess = std::make_unique<WiredTigerSession>(encryptionKeyDB->getConnection());
+            WT_SESSION* s = sess->getSession();
+            invariantWTOK(s->checkpoint(s, "use_timestamp=false"), s);
         }
     } catch (const WriteConflictException&) {
         LOGV2_WARNING(22346, "Checkpoint encountered a write conflict exception.");
