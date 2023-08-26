@@ -522,10 +522,12 @@ void setUpWiredTigerEncryption(const std::string& cipherMode, EncryptionKeyDB* k
     // setup encryption hooks
     // WiredTigerEncryptionHooks instance should be created after EncryptionKeyDB (depends on it)
     std::unique_ptr<WiredTigerEncryptionHooks> hooks;
-    if (cipherMode == "AES256-CBC") {
-        hooks = std::make_unique<WiredTigerEncryptionHooksCBC>(keyDb);
+    if (cipherMode == "SM4-CBC") {
+        hooks = std::make_unique<WiredTigerEncryptionHooksSM4CBC>(keyDb);
+    } else if (cipherMode == "AES256-CBC") {
+        hooks = std::make_unique<WiredTigerEncryptionHooksAES256CBC>(keyDb);
     } else {  // AES256-GCM
-        hooks = std::make_unique<WiredTigerEncryptionHooksGCM>(keyDb);
+        hooks = std::make_unique<WiredTigerEncryptionHooksAES256GCM>(keyDb);
     }
     EncryptionHooks::set(getGlobalServiceContext(), std::move(hooks));
 }

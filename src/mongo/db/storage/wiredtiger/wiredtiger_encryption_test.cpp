@@ -185,13 +185,19 @@ void test_encryption_hooks(WiredTigerEncryptionHooks* hooks) {
 
 TEST(WiredTigerEncryptionTest, EncryptionCBC) {
     EncryptionHarness eKeyDB{"AES256-CBC"};
-    WiredTigerEncryptionHooksCBC hooks{eKeyDB.getKeyDB()};
+    WiredTigerEncryptionHooksAES256CBC hooks{eKeyDB.getKeyDB()};
     test_encryption_hooks(&hooks);
 }
 
 TEST(WiredTigerEncryptionTest, EncryptionGCM) {
     EncryptionHarness eKeyDB{"AES256-GCM"};
-    WiredTigerEncryptionHooksGCM hooks{eKeyDB.getKeyDB()};
+    WiredTigerEncryptionHooksAES256GCM hooks{eKeyDB.getKeyDB()};
+    test_encryption_hooks(&hooks);
+}
+
+TEST(WiredTigerEncryptionTest, EncryptionSM4CBC) {
+    EncryptionHarness eKeyDB{"SM4-CBC"};
+    WiredTigerEncryptionHooksSM4CBC hooks{eKeyDB.getKeyDB()};
     test_encryption_hooks(&hooks);
 }
 

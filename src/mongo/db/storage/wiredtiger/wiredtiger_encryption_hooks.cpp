@@ -128,9 +128,6 @@ const unsigned char* WiredTigerEncryptionHooks::dbKey(boost::optional<std::strin
 
 WiredTigerEncryptionHooksCBC::WiredTigerEncryptionHooksCBC(EncryptionKeyDB* encryptionKeyDB)
     : WiredTigerEncryptionHooks(encryptionKeyDB) {
-    _cipher = EVP_aes_256_cbc();
-    _iv_len = EVP_CIPHER_iv_length(_cipher);
-    // get wiredTiger's crc32c function
     wiredtiger_checksum_crc32c = wiredtiger_crc32c_func();
 }
 
@@ -220,20 +217,43 @@ size_t WiredTigerEncryptionHooksCBC::additionalBytesForProtectedBuffer() {
     return _chksum_len + _iv_len + EVP_CIPHER_block_size(_cipher);
 }
 
-std::unique_ptr<DataProtector> WiredTigerEncryptionHooksCBC::getDataProtector() {
-    return std::make_unique<WiredTigerDataProtectorCBC>();
+
+WiredTigerEncryptionHooksAES256CBC::WiredTigerEncryptionHooksAES256CBC(EncryptionKeyDB* encryptionKeyDB)
+    : WiredTigerEncryptionHooksCBC(encryptionKeyDB) {
+    _cipher = EVP_aes_256_cbc();
+    _iv_len = EVP_CIPHER_iv_length(_cipher);
 }
 
-boost::filesystem::path WiredTigerEncryptionHooksCBC::getProtectedPathSuffix() {
+WiredTigerEncryptionHooksAES256CBC::~WiredTigerEncryptionHooksAES256CBC() {}
+
+std::unique_ptr<DataProtector> WiredTigerEncryptionHooksAES256CBC::getDataProtector() {
+    return std::make_unique<WiredTigerDataProtectorAES256CBC>();
+}
+
+boost::filesystem::path WiredTigerEncryptionHooksAES256CBC::getProtectedPathSuffix() {
     return ".aes256-cbc";
 }
 
 
-WiredTigerEncryptionHooksGCM::WiredTigerEncryptionHooksGCM(EncryptionKeyDB* encryptionKeyDB)
-    : WiredTigerEncryptionHooks(encryptionKeyDB) {
-    _cipher = EVP_aes_256_gcm();
+WiredTigerEncryptionHooksSM4CBC::WiredTigerEncryptionHooksSM4CBC(EncryptionKeyDB* encryptionKeyDB)
+    : WiredTigerEncryptionHooksCBC(encryptionKeyDB) {
+    _cipher = EVP_sm4_cbc();
     _iv_len = EVP_CIPHER_iv_length(_cipher);
 }
+
+WiredTigerEncryptionHooksSM4CBC::~WiredTigerEncryptionHooksSM4CBC() {}
+
+std::unique_ptr<DataProtector> WiredTigerEncryptionHooksSM4CBC::getDataProtector() {
+    return std::make_unique<WiredTigerDataProtectorSM4CBC>();
+}
+
+boost::filesystem::path WiredTigerEncryptionHooksSM4CBC::getProtectedPathSuffix() {
+    return ".sm4-cbc";
+}
+
+
+WiredTigerEncryptionHooksGCM::WiredTigerEncryptionHooksGCM(EncryptionKeyDB* encryptionKeyDB)
+    : WiredTigerEncryptionHooks(encryptionKeyDB) {}
 
 WiredTigerEncryptionHooksGCM::~WiredTigerEncryptionHooksGCM() {}
 
@@ -332,11 +352,20 @@ size_t WiredTigerEncryptionHooksGCM::additionalBytesForProtectedBuffer() {
     return _iv_len + _gcm_tag_len;
 }
 
-std::unique_ptr<DataProtector> WiredTigerEncryptionHooksGCM::getDataProtector() {
-    return std::make_unique<WiredTigerDataProtectorGCM>();
+
+WiredTigerEncryptionHooksAES256GCM::WiredTigerEncryptionHooksAES256GCM(EncryptionKeyDB* encryptionKeyDB)
+    : WiredTigerEncryptionHooksGCM(encryptionKeyDB) {
+    _cipher = EVP_aes_256_gcm();
+    _iv_len = EVP_CIPHER_iv_length(_cipher);
 }
 
-boost::filesystem::path WiredTigerEncryptionHooksGCM::getProtectedPathSuffix() {
+WiredTigerEncryptionHooksAES256GCM::~WiredTigerEncryptionHooksAES256GCM() {}
+
+std::unique_ptr<DataProtector> WiredTigerEncryptionHooksAES256GCM::getDataProtector() {
+    return std::make_unique<WiredTigerDataProtectorAES256GCM>();
+}
+
+boost::filesystem::path WiredTigerEncryptionHooksAES256GCM::getProtectedPathSuffix() {
     return ".aes256-gcm";
 }
 

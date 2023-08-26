@@ -38,10 +38,13 @@ namespace mongo {
 inline Status validateEncryptionCipherModeSetting(const std::string& value) {
     constexpr auto kCBC = "AES256-CBC"_sd;
     constexpr auto kGCM = "AES256-GCM"_sd;
+    constexpr auto kSM4CBC = "SM4-CBC"_sd;
 
-    if (!kCBC.equalCaseInsensitive(value) && !kGCM.equalCaseInsensitive(value)) {
+    if (!kCBC.equalCaseInsensitive(value) &&
+        !kGCM.equalCaseInsensitive(value) &&
+        !kSM4CBC.equalCaseInsensitive(value)) {
         return {ErrorCodes::BadValue,
-                "security.encryptionCipherMode expects either 'AES256-CBC' or 'AES256-GCM'"};
+                "security.encryptionCipherMode expects 'AES256-CBC', 'AES256-GCM' or 'SM4-CBC'"};
     }
 
     return Status::OK();

@@ -68,10 +68,11 @@ protected:
 
 class WiredTigerEncryptionHooksCBC: public WiredTigerEncryptionHooks
 {
-public:
+protected:
     explicit WiredTigerEncryptionHooksCBC(EncryptionKeyDB* encryptionKeyDB);
     virtual ~WiredTigerEncryptionHooksCBC() override;
 
+public:
     /**
      * Transform temp data to non-readable form before writing it to disk.
      */
@@ -96,28 +97,53 @@ public:
      * Returns the maximum size addition when doing transforming temp data.
      */
     virtual size_t additionalBytesForProtectedBuffer() override;
-
-    /**
-     * Get the data protector object
-     */
-    virtual std::unique_ptr<DataProtector> getDataProtector() override;
-
-    /**
-     * Get an implementation specific path suffix to tag files with
-     */
-    virtual boost::filesystem::path getProtectedPathSuffix() override;
 
 private:
     static constexpr int _chksum_len{sizeof(uint32_t)};
     uint32_t (*wiredtiger_checksum_crc32c)(const void *, size_t);
 };
 
-class WiredTigerEncryptionHooksGCM: public WiredTigerEncryptionHooks
+class WiredTigerEncryptionHooksAES256CBC: public WiredTigerEncryptionHooksCBC
 {
 public:
+    explicit WiredTigerEncryptionHooksAES256CBC(EncryptionKeyDB* encryptionKeyDB);
+    virtual ~WiredTigerEncryptionHooksAES256CBC() override;
+
+    /**
+     * Get the data protector object
+     */
+    virtual std::unique_ptr<DataProtector> getDataProtector() override;
+
+    /**
+     * Get an implementation specific path suffix to tag files with
+     */
+    virtual boost::filesystem::path getProtectedPathSuffix() override;
+};
+
+class WiredTigerEncryptionHooksSM4CBC: public WiredTigerEncryptionHooksCBC
+{
+public:
+    explicit WiredTigerEncryptionHooksSM4CBC(EncryptionKeyDB* encryptionKeyDB);
+    virtual ~WiredTigerEncryptionHooksSM4CBC() override;
+
+    /**
+     * Get the data protector object
+     */
+    virtual std::unique_ptr<DataProtector> getDataProtector() override;
+
+    /**
+     * Get an implementation specific path suffix to tag files with
+     */
+    virtual boost::filesystem::path getProtectedPathSuffix() override;
+};
+
+class WiredTigerEncryptionHooksGCM: public WiredTigerEncryptionHooks
+{
+protected:
     explicit WiredTigerEncryptionHooksGCM(EncryptionKeyDB* encryptionKeyDB);
     virtual ~WiredTigerEncryptionHooksGCM() override;
 
+public:
     /**
      * Transform temp data to non-readable form before writing it to disk.
      */
@@ -143,6 +169,16 @@ public:
      */
     virtual size_t additionalBytesForProtectedBuffer() override;
 
+private:
+    static constexpr int _gcm_tag_len{16};
+};
+
+class WiredTigerEncryptionHooksAES256GCM: public WiredTigerEncryptionHooksGCM
+{
+public:
+    explicit WiredTigerEncryptionHooksAES256GCM(EncryptionKeyDB* encryptionKeyDB);
+    virtual ~WiredTigerEncryptionHooksAES256GCM() override;
+
     /**
      * Get the data protector object
      */
@@ -152,9 +188,6 @@ public:
      * Get an implementation specific path suffix to tag files with
      */
     virtual boost::filesystem::path getProtectedPathSuffix() override;
-
-private:
-    static constexpr int _gcm_tag_len{16};
 };
 
 }  // namespace mongo

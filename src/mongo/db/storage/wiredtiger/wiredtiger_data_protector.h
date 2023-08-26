@@ -56,10 +56,11 @@ protected:
 
 class WiredTigerDataProtectorCBC: public WiredTigerDataProtector
 {
-public:
+protected:
     WiredTigerDataProtectorCBC();
-    virtual ~WiredTigerDataProtectorCBC();
+    virtual ~WiredTigerDataProtectorCBC() override;
 
+public:
     /**
      * Copy `inLen` bytes from `in`, process them, and write the processed bytes into `out`.
      * As processing may produce more or fewer bytes than were provided, the actual number
@@ -98,12 +99,27 @@ private:
     boost::crc_optimal<32, 0x1EDC6F41, 0xFFFFFFFF, 0xFFFFFFFF, true, true> crc32c;
 };
 
-class WiredTigerDataProtectorGCM: public WiredTigerDataProtector
+class WiredTigerDataProtectorAES256CBC: public WiredTigerDataProtectorCBC
 {
 public:
-    WiredTigerDataProtectorGCM();
-    virtual ~WiredTigerDataProtectorGCM();
+    WiredTigerDataProtectorAES256CBC();
+    virtual ~WiredTigerDataProtectorAES256CBC() override;
+};
 
+class WiredTigerDataProtectorSM4CBC: public WiredTigerDataProtectorCBC
+{
+public:
+    WiredTigerDataProtectorSM4CBC();
+    virtual ~WiredTigerDataProtectorSM4CBC()override ;
+};
+
+class WiredTigerDataProtectorGCM: public WiredTigerDataProtector
+{
+protected:
+    WiredTigerDataProtectorGCM();
+    virtual ~WiredTigerDataProtectorGCM() override;
+
+public:
     /**
      * Copy `inLen` bytes from `in`, process them, and write the processed bytes into `out`.
      * As processing may produce more or fewer bytes than were provided, the actual number
@@ -139,6 +155,13 @@ public:
 
 private:
     static constexpr int _gcm_tag_len{16};
+};
+
+class WiredTigerDataProtectorAES256GCM: public WiredTigerDataProtectorGCM
+{
+public:
+    WiredTigerDataProtectorAES256GCM();
+    virtual ~WiredTigerDataProtectorAES256GCM() override;
 };
 
 }  // namespace mongo

@@ -577,7 +577,14 @@ static int init_from_config(SEQUOIADB_ENCRYPTOR *pe, WT_CONFIG_ARG *config)
     WT_CONFIG_ITEM k, v;
     while ((ret = parser->next(parser, &k, &v)) == 0) {
         if (!strncmp("cipher", k.str, (int)k.len)) {
-            if (!strncmp("AES256-CBC", v.str, (int)v.len)) {
+            if (!strncmp("SM4-CBC", v.str, (int)v.len)) {
+                cipherMode = true;
+                pe->cipher = EVP_sm4_cbc();
+                pe->encryptor.encrypt = sequoiadb_encrypt_cbc;
+                pe->encryptor.decrypt = sequoiadb_decrypt_cbc;
+                pe->encryptor.sizing = sequoiadb_sizing_cbc;
+            }
+            else if (!strncmp("AES256-CBC", v.str, (int)v.len)) {
                 cipherMode = true;
                 pe->cipher = EVP_aes_256_cbc();
                 pe->encryptor.encrypt = sequoiadb_encrypt_cbc;

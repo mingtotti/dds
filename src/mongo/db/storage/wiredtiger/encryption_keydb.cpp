@@ -202,7 +202,7 @@ void EncryptionKeyDB::init() {
         // keys DB will always use CBC cipher because wiredtiger_open internally calls
         // encryption extension's encrypt function which depends on the GCM encryption counter
         // loaded later (see 'load parameters' section below)
-        ss << "extensions=[local=(entry=sequoiadb_encryption_extension_init,early_load=true,config=(cipher=AES256-CBC" << (_rotation ? ",rotation=true" : ",rotation=false") << "))],";
+        ss << "extensions=[local=(entry=sequoiadb_encryption_extension_init,early_load=true,config=(cipher=SM4-CBC" << (_rotation ? ",rotation=true" : ",rotation=false") << "))],";
         ss << "encryption=(name=sequoiadb,keyid=\"\"),";
         // logging configured; updates durable on application or system failure
         // https://source.wiredtiger.com/3.0.0/tune_durability.html

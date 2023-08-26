@@ -39,7 +39,7 @@ namespace mongo {
 
 struct EncryptionGlobalParams {
     bool enableEncryption{false};
-    std::string encryptionCipherMode{"AES256-CBC"};
+    std::string encryptionCipherMode{"SM4-CBC"};
     std::string encryptionKeyFile;
 
     bool shouldRotateMasterKey() const noexcept {

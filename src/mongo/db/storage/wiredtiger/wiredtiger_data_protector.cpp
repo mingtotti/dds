@@ -79,10 +79,7 @@ WiredTigerDataProtector::~WiredTigerDataProtector() {
 }
 
 
-WiredTigerDataProtectorCBC::WiredTigerDataProtectorCBC() {
-    _cipher = EVP_aes_256_cbc();
-    _iv_len = EVP_CIPHER_iv_length(_cipher);
-}
+WiredTigerDataProtectorCBC::WiredTigerDataProtectorCBC() {}
 
 WiredTigerDataProtectorCBC::~WiredTigerDataProtectorCBC() {}
 
@@ -139,18 +136,31 @@ Status WiredTigerDataProtectorCBC::finalizeTag(std::uint8_t* out,
 }
 
 
-WiredTigerDataProtectorGCM::WiredTigerDataProtectorGCM() {
-    _cipher = EVP_aes_256_gcm();
+WiredTigerDataProtectorAES256CBC::WiredTigerDataProtectorAES256CBC() {
+    _cipher = EVP_aes_256_cbc();
     _iv_len = EVP_CIPHER_iv_length(_cipher);
 }
+
+WiredTigerDataProtectorAES256CBC::~WiredTigerDataProtectorAES256CBC() {}
+
+
+WiredTigerDataProtectorSM4CBC::WiredTigerDataProtectorSM4CBC() {
+    _cipher = EVP_sm4_cbc();
+    _iv_len = EVP_CIPHER_iv_length(_cipher);
+}
+
+WiredTigerDataProtectorSM4CBC::~WiredTigerDataProtectorSM4CBC() {}
+
+
+WiredTigerDataProtectorGCM::WiredTigerDataProtectorGCM() {}
 
 WiredTigerDataProtectorGCM::~WiredTigerDataProtectorGCM() {}
 
 Status WiredTigerDataProtectorGCM::protect(const std::uint8_t* in,
-                                        std::size_t inLen,
-                                        std::uint8_t* out,
-                                        std::size_t outLen,
-                                        std::size_t* bytesWritten) {
+                                           std::size_t inLen,
+                                           std::uint8_t* out,
+                                           std::size_t outLen,
+                                           std::size_t* bytesWritten) {
     *bytesWritten = 0;
 
     if (_first) {
@@ -192,8 +202,8 @@ std::size_t WiredTigerDataProtectorGCM::getNumberOfBytesReservedForTag() const {
 }
 
 Status WiredTigerDataProtectorGCM::finalizeTag(std::uint8_t* out,
-                                            std::size_t outLen,
-                                            std::size_t* bytesWritten) {
+                                               std::size_t outLen,
+                                               std::size_t* bytesWritten) {
     // get the tag
     if(1 != EVP_CIPHER_CTX_ctrl(_ctx, EVP_CTRL_GCM_GET_TAG, _gcm_tag_len, out))
         return handleCryptoErrors();
@@ -201,5 +211,12 @@ Status WiredTigerDataProtectorGCM::finalizeTag(std::uint8_t* out,
     return Status::OK();
 }
 
+
+WiredTigerDataProtectorAES256GCM::WiredTigerDataProtectorAES256GCM() {
+    _cipher = EVP_aes_256_gcm();
+    _iv_len = EVP_CIPHER_iv_length(_cipher);
+}
+
+WiredTigerDataProtectorAES256GCM::~WiredTigerDataProtectorAES256GCM() {}
 
 }  // namespace mongo
