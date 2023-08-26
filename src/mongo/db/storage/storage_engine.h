@@ -63,7 +63,7 @@ struct StorageGlobalParams;
  * StorageEngine(s) must be registered by calling registerFactory in order to possibly be
  * activated.
  */
-class StorageEngine : public percona::EngineExtension {
+class StorageEngine : public sequoiadb::EngineExtension {
 public:
     /**
      * This is the minimum valid timestamp; it can be used for reads that need to see all

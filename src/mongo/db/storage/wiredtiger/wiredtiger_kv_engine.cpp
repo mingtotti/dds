@@ -513,9 +513,9 @@ void keyDbRotateMasterKey(std::unique_ptr<const EncryptionKeyDB> keyDb,
 }
 
 void setUpWiredTigerEncryption(const std::string& cipherMode, EncryptionKeyDB* keyDb) {
-    // add Percona encryption extension
+    // add sequoiadb encryption extension
     std::stringstream ss;
-    ss << "local=(entry=percona_encryption_extension_init,early_load=true,config=(cipher="
+    ss << "local=(entry=sequoiadb_encryption_extension_init,early_load=true,config=(cipher="
        << cipherMode << "))";
     WiredTigerExtensions::get(getGlobalServiceContext())->addExtension(ss.str());
 

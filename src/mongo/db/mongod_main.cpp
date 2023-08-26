@@ -438,7 +438,7 @@ ExitCode _initAndListen(ServiceContext* serviceContext, int listenPort) {
                 logv2::LogOptions(logv2::LogComponent::kStorage, logv2::FatalMode::kContinue),
                 "Data-at-Rest Encryption Error",
                 "error"_attr = e);
-            exitCleanly(EXIT_PERCONA_DATA_AT_REST_ENCRYPTION_ERROR);
+            exitCleanly(EXIT_SEQUOIADB_DATA_AT_REST_ENCRYPTION_ERROR);
         }
         throw;  // suppress the `control reaches end of non-void function` warning
     }();

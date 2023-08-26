@@ -61,7 +61,7 @@ public:
         const size_t minsize = 6; // Minimum size which allows following condition to be true
         if (keyid.size() >= minsize && (keyid == "system"_sd || keyid.startsWith("table:"_sd)))
             keyid = "/default"_sd;
-        return str::stream() << "encryption=(name=percona,keyid=\"" << keyid << "\"),";
+        return str::stream() << "encryption=(name=sequoiadb,keyid=\"" << keyid << "\"),";
     }
 };
 

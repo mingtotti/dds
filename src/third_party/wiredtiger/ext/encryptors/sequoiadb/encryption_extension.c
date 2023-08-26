@@ -60,7 +60,7 @@ typedef struct {
     void (*store_pseudo_bytes)(uint8_t *buf, int len);
     int (*get_iv_gcm)(uint8_t *buf, int len);
     int (*get_key_by_id)(const char *keyid, size_t len, unsigned char *key, void *pe);
-} PERCONA_ENCRYPTOR;
+} SEQUOIADB_ENCRYPTOR;
 
 
 static const bool printDebugMessages = false;
@@ -78,7 +78,7 @@ typedef struct {
 #endif
 
 static int report_error(
-    PERCONA_ENCRYPTOR *pe, WT_SESSION *session, int err, const char *msg)
+    SEQUOIADB_ENCRYPTOR *pe, WT_SESSION *session, int err, const char *msg)
 {
     WT_EXTENSION_API *wt_api;
 
@@ -125,7 +125,7 @@ static int err_print_cb(const char *str, size_t len, void *param, unsigned long 
     return 1;
 }
 
-static int handleErrors(PERCONA_ENCRYPTOR *pe, WT_SESSION *session, int *pret) {
+static int handleErrors(SEQUOIADB_ENCRYPTOR *pe, WT_SESSION *session, int *pret) {
     ERR_PARAM param;
     param.wt_api = pe->wt_api;
     param.session = session;
@@ -152,7 +152,7 @@ static char value_type_char(int type)
     return 'x';
 }
 
-static void dump_key(PERCONA_ENCRYPTOR *pe, WT_SESSION *session, unsigned char *key, const int _key_len, const char * msg) {
+static void dump_key(SEQUOIADB_ENCRYPTOR *pe, WT_SESSION *session, unsigned char *key, const int _key_len, const char * msg) {
     const char* m = "0123456789ABCDEF";
     char buf[_key_len * 3 + 1];
     char* p=buf;
@@ -166,7 +166,7 @@ static void dump_key(PERCONA_ENCRYPTOR *pe, WT_SESSION *session, unsigned char *
     DBG_MSG("%s: %s", msg, buf);
 }
 
-static int dump_config_arg(PERCONA_ENCRYPTOR *pe, WT_SESSION *session, WT_CONFIG_ARG *config) {
+static int dump_config_arg(SEQUOIADB_ENCRYPTOR *pe, WT_SESSION *session, WT_CONFIG_ARG *config) {
     WT_EXTENSION_API *wt_api = pe->wt_api;
     WT_CONFIG_PARSER *parser = NULL;
     int ret = wt_api->config_parser_open_arg(wt_api, session, config, &parser);
@@ -180,7 +180,7 @@ static int dump_config_arg(PERCONA_ENCRYPTOR *pe, WT_SESSION *session, WT_CONFIG
     return 0;
 }
 
-static int parse_customization_config(PERCONA_ENCRYPTOR *pe, WT_SESSION *session, WT_CONFIG_ARG *config) {
+static int parse_customization_config(SEQUOIADB_ENCRYPTOR *pe, WT_SESSION *session, WT_CONFIG_ARG *config) {
     WT_EXTENSION_API *wt_api = pe->wt_api;
     WT_CONFIG_PARSER *parser = NULL;
     int ret = wt_api->config_parser_open_arg(wt_api, session, config, &parser);
@@ -199,7 +199,7 @@ static int parse_customization_config(PERCONA_ENCRYPTOR *pe, WT_SESSION *session
     return ret;
 }
 
-static void store_IV(PERCONA_ENCRYPTOR *pe, uint8_t *dst) {
+static void store_IV(SEQUOIADB_ENCRYPTOR *pe, uint8_t *dst) {
     uint8_t buf[pe->iv_len];
     (pe->store_pseudo_bytes)(buf, pe->iv_len);
     //TODO: encrypt pseudo bytes same way as PS does
@@ -211,19 +211,19 @@ static int panic_encrypt(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
     uint8_t *dst, size_t dst_len,
     size_t *result_lenp)
 {
-    PERCONA_ENCRYPTOR *pe = (PERCONA_ENCRYPTOR*)encryptor;
+    SEQUOIADB_ENCRYPTOR *pe = (SEQUOIADB_ENCRYPTOR*)encryptor;
     DBG_MSG("wiredTiger attempted to encrypt data block after encryptor paniced");
     return WT_PANIC;
 }
 
-static int percona_encrypt_cbc(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
+static int sequoiadb_encrypt_cbc(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
     uint8_t *src, size_t src_len,
     uint8_t *dst, size_t dst_len,
     size_t *result_lenp)
 {
     int ret = EINVAL;
     int encrypted_len = 0;
-    PERCONA_ENCRYPTOR *pe = (PERCONA_ENCRYPTOR*)encryptor;
+    SEQUOIADB_ENCRYPTOR *pe = (SEQUOIADB_ENCRYPTOR*)encryptor;
     DBG_MSG("entering encrypt %lu %lu", src_len, dst_len);
     if (dst_len < pe->iv_len + src_len + EVP_CIPHER_block_size(pe->cipher))
         return (report_error(pe, session,
@@ -286,14 +286,14 @@ cleanup:
     return ret;
 }
 
-static int percona_encrypt_gcm(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
+static int sequoiadb_encrypt_gcm(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
     uint8_t *src, size_t src_len,
     uint8_t *dst, size_t dst_len,
     size_t *result_lenp)
 {
     int ret = EINVAL;
     int encrypted_len = 0;
-    PERCONA_ENCRYPTOR *pe = (PERCONA_ENCRYPTOR*)encryptor;
+    SEQUOIADB_ENCRYPTOR *pe = (SEQUOIADB_ENCRYPTOR*)encryptor;
     DBG_MSG("entering encrypt %lu %lu", src_len, dst_len);
     if (dst_len < pe->iv_len + src_len + GCM_TAG_LEN)
         return (report_error(pe, session,
@@ -350,14 +350,14 @@ cleanup:
     return ret;
 }
 
-static int percona_decrypt_cbc(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
+static int sequoiadb_decrypt_cbc(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
     uint8_t *src, size_t src_len,
     uint8_t *dst, size_t dst_len,
     size_t *result_lenp)
 {
     int ret = EINVAL;
     int decrypted_len = 0;
-    PERCONA_ENCRYPTOR *pe = (PERCONA_ENCRYPTOR*)encryptor;
+    SEQUOIADB_ENCRYPTOR *pe = (SEQUOIADB_ENCRYPTOR*)encryptor;
     uint32_t crc32c = 0;
     DBG_MSG("entering decrypt %lu %lu", src_len, dst_len);
 
@@ -428,14 +428,14 @@ cleanup:
     return ret;
 }
 
-static int percona_decrypt_gcm(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
+static int sequoiadb_decrypt_gcm(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
     uint8_t *src, size_t src_len,
     uint8_t *dst, size_t dst_len,
     size_t *result_lenp)
 {
     int ret = EINVAL;
     int decrypted_len = 0;
-    PERCONA_ENCRYPTOR *pe = (PERCONA_ENCRYPTOR*)encryptor;
+    SEQUOIADB_ENCRYPTOR *pe = (SEQUOIADB_ENCRYPTOR*)encryptor;
     DBG_MSG("entering decrypt %lu %lu", src_len, dst_len);
 
     *result_lenp = 0;
@@ -491,10 +491,10 @@ cleanup:
     return ret;
 }
 
-static int percona_sizing_cbc(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
+static int sequoiadb_sizing_cbc(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
     size_t *expansion_constantp)
 {
-    PERCONA_ENCRYPTOR *pe = (PERCONA_ENCRYPTOR*)encryptor;
+    SEQUOIADB_ENCRYPTOR *pe = (SEQUOIADB_ENCRYPTOR*)encryptor;
     DBG_MSG("entering sizing");
     (void)session;              /* Unused parameters */
 
@@ -505,10 +505,10 @@ static int percona_sizing_cbc(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
     return 0;
 }
 
-static int percona_sizing_gcm(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
+static int sequoiadb_sizing_gcm(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
     size_t *expansion_constantp)
 {
-    PERCONA_ENCRYPTOR *pe = (PERCONA_ENCRYPTOR*)encryptor;
+    SEQUOIADB_ENCRYPTOR *pe = (SEQUOIADB_ENCRYPTOR*)encryptor;
     DBG_MSG("entering sizing");
     (void)session;              /* Unused parameters */
 
@@ -516,14 +516,14 @@ static int percona_sizing_gcm(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
     return 0;
 }
 
-static int percona_customize(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
+static int sequoiadb_customize(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
     WT_CONFIG_ARG *encrypt_config, WT_ENCRYPTOR **customp)
 {
-    PERCONA_ENCRYPTOR *pe = (PERCONA_ENCRYPTOR*)encryptor;
+    SEQUOIADB_ENCRYPTOR *pe = (SEQUOIADB_ENCRYPTOR*)encryptor;
     DBG_MSG("entering customize");
     DBG dump_config_arg(pe, session, encrypt_config);
-    PERCONA_ENCRYPTOR *cpe;
-    if ((cpe = calloc(1, sizeof(PERCONA_ENCRYPTOR))) == NULL)
+    SEQUOIADB_ENCRYPTOR *cpe;
+    if ((cpe = calloc(1, sizeof(SEQUOIADB_ENCRYPTOR))) == NULL)
             return errno;
     *cpe = *pe;
     // new instance passed to parse_customization_config because it should fill encryption key field
@@ -536,10 +536,10 @@ static int percona_customize(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
     return 0;
 }
 
-static int percona_sessioncreate(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
+static int sequoiadb_sessioncreate(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
     WT_CONFIG_ARG *encrypt_config)
 {
-    PERCONA_ENCRYPTOR *pe = (PERCONA_ENCRYPTOR*)encryptor;
+    SEQUOIADB_ENCRYPTOR *pe = (SEQUOIADB_ENCRYPTOR*)encryptor;
     DBG_MSG("entering sessioncreate");
     DBG dump_config_arg(pe, session, encrypt_config);
     // get/generate encryption key
@@ -552,15 +552,15 @@ static int percona_sessioncreate(WT_ENCRYPTOR *encryptor, WT_SESSION *session,
     return ret;
 }
 
-static int percona_terminate(WT_ENCRYPTOR *encryptor, WT_SESSION *session)
+static int sequoiadb_terminate(WT_ENCRYPTOR *encryptor, WT_SESSION *session)
 {
-    PERCONA_ENCRYPTOR *pe = (PERCONA_ENCRYPTOR*)encryptor;
+    SEQUOIADB_ENCRYPTOR *pe = (SEQUOIADB_ENCRYPTOR*)encryptor;
     DBG_MSG("entering terminate");
     free(encryptor);
     return 0;
 }
 
-static int init_from_config(PERCONA_ENCRYPTOR *pe, WT_CONFIG_ARG *config)
+static int init_from_config(SEQUOIADB_ENCRYPTOR *pe, WT_CONFIG_ARG *config)
 {
     WT_EXTENSION_API *wt_api = pe->wt_api;
     bool cipherMode = false;
@@ -580,16 +580,16 @@ static int init_from_config(PERCONA_ENCRYPTOR *pe, WT_CONFIG_ARG *config)
             if (!strncmp("AES256-CBC", v.str, (int)v.len)) {
                 cipherMode = true;
                 pe->cipher = EVP_aes_256_cbc();
-                pe->encryptor.encrypt = percona_encrypt_cbc;
-                pe->encryptor.decrypt = percona_decrypt_cbc;
-                pe->encryptor.sizing = percona_sizing_cbc;
+                pe->encryptor.encrypt = sequoiadb_encrypt_cbc;
+                pe->encryptor.decrypt = sequoiadb_decrypt_cbc;
+                pe->encryptor.sizing = sequoiadb_sizing_cbc;
             }
             else if (!strncmp("AES256-GCM", v.str, (int)v.len)) {
                 cipherMode = true;
                 pe->cipher = EVP_aes_256_gcm();
-                pe->encryptor.encrypt = percona_encrypt_gcm;
-                pe->encryptor.decrypt = percona_decrypt_gcm;
-                pe->encryptor.sizing = percona_sizing_gcm;
+                pe->encryptor.encrypt = sequoiadb_encrypt_gcm;
+                pe->encryptor.decrypt = sequoiadb_decrypt_gcm;
+                pe->encryptor.sizing = sequoiadb_sizing_gcm;
             }
             else
                 return (report_error(pe, NULL, EINVAL, "specified cipher mode is not supported"));
@@ -607,21 +607,21 @@ static int init_from_config(PERCONA_ENCRYPTOR *pe, WT_CONFIG_ARG *config)
     return 0;
 }
 
-int percona_encryption_extension_init(WT_CONNECTION *connection, WT_CONFIG_ARG *config) {
+int sequoiadb_encryption_extension_init(WT_CONNECTION *connection, WT_CONFIG_ARG *config) {
     int ret = 0;
-    PERCONA_ENCRYPTOR *pe;
+    SEQUOIADB_ENCRYPTOR *pe;
     WT_SESSION *session = NULL; // NULL session pointer for the DBG_MSG macro
 
-    if ((pe = calloc(1, sizeof(PERCONA_ENCRYPTOR))) == NULL)
+    if ((pe = calloc(1, sizeof(SEQUOIADB_ENCRYPTOR))) == NULL)
             return errno;
 
     pe->wt_api = connection->get_extension_api(connection);
-    DBG_MSG("hello from the percona_encryption_extension_init");
+    DBG_MSG("hello from the sequoiadb_encryption_extension_init");
 
     DBG dump_config_arg(pe, NULL, config);
 
-    pe->encryptor.customize = percona_customize;
-    pe->encryptor.terminate = percona_terminate;
+    pe->encryptor.customize = sequoiadb_customize;
+    pe->encryptor.terminate = sequoiadb_terminate;
     pe->encryptor.sessioncreate = NULL;
 
     ret = init_from_config(pe, config);
@@ -639,7 +639,7 @@ int percona_encryption_extension_init(WT_CONNECTION *connection, WT_CONFIG_ARG *
     // thus pe->key is filled with zeros
     // actual encryption keys are loaded by 'customize' callback
 
-    return connection->add_encryptor(connection, "percona", (WT_ENCRYPTOR*)pe, NULL);
+    return connection->add_encryptor(connection, "sequoiadb", (WT_ENCRYPTOR*)pe, NULL);
 
 failure:
     free(pe);
@@ -653,8 +653,8 @@ failure:
 // existing encryptor with old encryption key for specific keyid.
 // This function configures encryptor to give it a chance to get new
 // encryption key.)
-int percona_encryption_extension_drop_keyid(void *vp) {
-    PERCONA_ENCRYPTOR *pe = vp;
-    pe->encryptor.sessioncreate = percona_sessioncreate;
+int sequoiadb_encryption_extension_drop_keyid(void *vp) {
+    SEQUOIADB_ENCRYPTOR *pe = vp;
+    pe->encryptor.sessioncreate = sequoiadb_sessioncreate;
     return 0;
 }

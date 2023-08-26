@@ -40,7 +40,7 @@ Copyright (C) 2018-present Percona and/or its affiliates. All rights reserved.
 #include "mongo/util/assert_util.h"
 #include "mongo/util/debug_util.h"
 
-#include <third_party/wiredtiger/ext/encryptors/percona/encryption_keydb_c_api.h>
+#include <third_party/wiredtiger/ext/encryptors/sequoiadb/encryption_keydb_c_api.h>
 
 
 namespace mongo {
@@ -202,8 +202,8 @@ void EncryptionKeyDB::init() {
         // keys DB will always use CBC cipher because wiredtiger_open internally calls
         // encryption extension's encrypt function which depends on the GCM encryption counter
         // loaded later (see 'load parameters' section below)
-        ss << "extensions=[local=(entry=percona_encryption_extension_init,early_load=true,config=(cipher=AES256-CBC" << (_rotation ? ",rotation=true" : ",rotation=false") << "))],";
-        ss << "encryption=(name=percona,keyid=\"\"),";
+        ss << "extensions=[local=(entry=sequoiadb_encryption_extension_init,early_load=true,config=(cipher=AES256-CBC" << (_rotation ? ",rotation=true" : ",rotation=false") << "))],";
+        ss << "encryption=(name=sequoiadb,keyid=\"\"),";
         // logging configured; updates durable on application or system failure
         // https://source.wiredtiger.com/3.0.0/tune_durability.html
         ss << "log=(enabled,file_max=5MB),transaction_sync=(enabled=true,method=fsync),";
@@ -421,7 +421,7 @@ int EncryptionKeyDB::delete_key_by_id(const std::string&  keyid) {
     // DB is dropped just after mongod is started and before any read/write operations)
     auto it = _encryptors.find(keyid);
     if (it != _encryptors.end()) {
-        percona_encryption_extension_drop_keyid(it->second);
+        sequoiadb_encryption_extension_drop_keyid(it->second);
         _encryptors.erase(it);
     }
 

@@ -33,7 +33,7 @@ Copyright (C) 2018-present Percona and/or its affiliates. All rights reserved.
 
 #include "mongo/db/storage/keydb_api.h"
 
-namespace percona {
+namespace sequoiadb {
 
 /**
  * Storage engine extension interface.
@@ -41,4 +41,4 @@ namespace percona {
 class EngineExtension : public KeyDBAPI {
 };
 
-}  // end of percona namespace.
+}  // end of sequoiadb namespace.

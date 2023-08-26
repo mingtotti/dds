@@ -2605,7 +2605,7 @@ if env.TargetOSIs('windows'):
     env.Depends("mongod.res", generatedDbManifest)
 
 # Do not discard encryption extension's entry point
-env.Append( LINKFLAGS=["-upercona_encryption_extension_init"] );
+env.Append( LINKFLAGS=["-usequoiadb_encryption_extension_init"] );
 
 env.Program(
     target="mongod",

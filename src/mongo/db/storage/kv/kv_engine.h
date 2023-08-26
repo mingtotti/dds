@@ -52,7 +52,7 @@ class OperationContext;
 class RecoveryUnit;
 class SnapshotManager;
 
-class KVEngine : public percona::EngineExtension {
+class KVEngine : public sequoiadb::EngineExtension {
 public:
     /**
      * During the startup process, the storage engine is one of the first components to be started

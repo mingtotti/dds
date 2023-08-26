@@ -62,8 +62,8 @@ enum ExitCode : int {
     EXIT_TEST = 101,
     EXIT_AUDIT_ROTATE_ERROR = 102,  // The startup rotation of audit logs failed
 
-    // Percona specific exit codes
-    EXIT_PERCONA_DATA_AT_REST_ENCRYPTION_ERROR = 1001
+    // sequoiadb specific exit codes
+    EXIT_SEQUOIADB_DATA_AT_REST_ENCRYPTION_ERROR = 1001
 };
 
 }  // namespace mongo

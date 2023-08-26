@@ -35,7 +35,7 @@ namespace mongo {
 class TenantDatabaseName;
 }
 
-namespace percona {
+namespace sequoiadb {
 
 /**
  * The interface which provides the ability to execute KeyDB-related
@@ -52,4 +52,4 @@ struct KeyDBAPI {
     }
 };
 
-}  // namespace percona
+}  // namespace sequoiadb

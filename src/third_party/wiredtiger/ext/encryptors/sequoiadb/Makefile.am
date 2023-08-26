@@ -7,8 +7,8 @@ AM_CPPFLAGS = -I$(top_builddir) -I$(top_srcdir)/src/include
 # libwiredtiger_lz4_la_LDFLAGS = -avoid-version -module
 # endif
 
-lib_LTLIBRARIES = libwiredtiger_percona.la
-libwiredtiger_percona_la_LDFLAGS = -avoid-version -module
+lib_LTLIBRARIES = libwiredtiger_sequoiadb.la
+libwiredtiger_sequoiadb_la_LDFLAGS = -avoid-version -module
 
-libwiredtiger_percona_la_SOURCES = encryption_extension.c
-libwiredtiger_percona_la_LIBADD = -lencrypt
+libwiredtiger_sequoiadb_la_SOURCES = encryption_extension.c
+libwiredtiger_sequoiadb_la_LIBADD = -lencrypt
