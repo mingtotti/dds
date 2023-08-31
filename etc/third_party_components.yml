@@ -140,7 +140,7 @@ components:
     homepage_url: http://site.icu-project.org/
     open_hub_url: https://www.openhub.net/p/icu4c
     release_monitoring_id: 16134
-    local_directory_path: src/third_party/icu4c-57.1
+    local_directory_path: src/third_party/icu4c-73.2
     team_owner: "Query"
     vulnerability_suppression: TODO SERVER-49211
     upgrade_suppression: TODO SERVER-49211

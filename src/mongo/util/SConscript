@@ -633,9 +633,9 @@ if not use_system_version_of_library("icu"):
         target="icu_init.cpp",
         source=[
             "generate_icu_init_cpp.py",
-            ("$BUILD_DIR/third_party/icu4c-57.1/source/mongo_sources/icudt57l.dat"
+            ("$BUILD_DIR/third_party/icu4c-73.2/source/mongo_sources/icudt73l.dat"
                 if endian == "little"
-                else "$BUILD_DIR/third_party/icu4c-57.1/source/mongo_sources/icudt57b.dat"),
+                else "$BUILD_DIR/third_party/icu4c-73.2/source/mongo_sources/icudt73b.dat"),
         ],
         action="$PYTHON ${SOURCES[0]} -o $TARGET -i ${SOURCES[1]}",
     )
@@ -644,7 +644,7 @@ if not use_system_version_of_library("icu"):
     icuEnv.InjectThirdParty("icu")
     # Since we are injecting the third-party ICU headers, we must also copy the same defines that we
     # use to configure ICU when building ICU sources. See comment in
-    # src/third_party/icu4c-57.1/source/SConscript.
+    # src/third_party/icu4c-73.2/source/SConscript.
     icuEnv.Append(
         CPPDEFINES=[
             ('UCONFIG_NO_BREAK_ITERATION', 1),
