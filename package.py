@@ -1,0 +1,267 @@
+#coding=utf-8
+
+import os
+import sys
+import argparse
+import glob
+import platform
+import subprocess
+import shutil
+import tarfile
+import re
+
+CPU_ARCH = platform.machine()
+ROOT_PATH = os.path.abspath(os.path.dirname(__file__))
+DEFAULT_OUTPUT_PATH = os.path.join(ROOT_PATH, 'output')
+LOG_FILE = None
+DDS_VERSION = None
+
+
+# options parse
+class OptionsMgr:
+    def __init__(self):
+        self.__parser = argparse.ArgumentParser()
+        build_group = self.__parser.add_argument_group('build arguments')
+        build_group.add_argument(
+            '--outputPath', type = str, default=DEFAULT_OUTPUT_PATH,
+            help = 'Output Path'
+        )
+
+        build_group.add_argument(
+            '--toolsPath', type = str,
+            help = 'Archive Tools Path'
+        )
+
+        build_group.add_argument(
+            '--ccPath', type = str,
+            help = 'Cluster Configuration Tool Path'
+        )
+
+        build_group.add_argument(
+            '--packDbg', action='store_true',
+            help = 'Pack DDS Debug Infomation'
+        )
+
+        build_group.add_argument(
+            '--logfile', type = str,
+            help = 'Package Log File'
+        )
+
+    def parse_args(self):
+        self.args = self.__parser.parse_args()
+
+    def get_output_path(self):
+        return self.args.outputPath
+    
+    def get_tools_path(self):
+        return self.args.toolsPath
+    
+    def get_cc_path(self):
+        return self.args.ccPath
+    
+    def need_pack_dbg(self):
+        return self.args.packDbg
+
+    def get_logfile(self):
+        return self.args.logfile
+
+def init_log(log_file):
+    global LOG_FILE
+    LOG_FILE = log_file
+    # remove the old log file
+    if LOG_FILE is not None and os.path.exists(LOG_FILE):
+        os.remove(LOG_FILE)
+
+def print_log(log_content):
+    if LOG_FILE:
+        with open(LOG_FILE, 'a', encoding='utf-8') as log_file:
+            log_file.write(log_content)
+            log_file.write('\n')
+            log_file.flush()
+    else:
+        print(log_content)
+
+def err_exit(rs, err_msg):
+    if rs != 0:
+        print_log('Return code: {}'.format(rs))
+        print_log(err_msg)
+        sys.exit(1)
+
+def run_command(cmd):
+    print_log('Run command: {}'.format(cmd))
+    cmdRes = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=True)
+    if 0 == cmdRes.returncode:
+        print_log(cmdRes.stdout.decode('utf-8'))
+    else:
+        print_log(cmdRes.stderr.decode('utf-8'))
+        err_msg = 'Run command {} failed'.format(cmd)
+        err_exit(cmdRes.returncode, err_msg)
+
+def copy_file(src, target):
+    files = glob.glob(src)
+    for file in files:
+        cmd = 'cp -r {} {}'.format(file, target)
+        run_command(cmd)
+
+def remove_file(src):
+   if os.path.exists(src):
+      print_log('Remove file {}'.format(src))
+      if os.path.isdir(src):
+         shutil.rmtree(src)
+      else:
+         os.remove(src)
+
+def find_and_copy_libs(opt_mgr):
+    binary_file_path = os.path.join(ROOT_PATH, "build/install/bin/mongod")
+    lib_output_path = os.path.join(opt_mgr.get_output_path(), 'sequoiadb-dds/lib')
+    res = subprocess.run(['ldd', binary_file_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    if 0 == res.returncode:
+        libs = {}
+        lines = res.stdout.decode('utf-8').split('\n')
+        for line in lines:
+            parts = line.split()
+            if len(parts) == 4 and parts[1] == "=>":
+                lib_name = parts[0]
+                lib_path = parts[2]
+                libs[lib_name] = lib_path
+        
+        libssl_path = libs.get('libssl.so.3')
+        libcrypto_path = libs.get('libcrypto.so.3')
+        if not libssl_path or not libcrypto_path:
+            err_exit(1, 'Shared library does not exist')
+        
+        copy_file(libssl_path, lib_output_path)
+        copy_file(libcrypto_path, lib_output_path)
+    else:
+        err_exit(res.returncode, 'Run command ldd failed')
+
+def extract_and_copy_tools(opt_mgr):
+    print_log('Start extracting archive tools')
+    if CPU_ARCH == 'x86_64':
+        archive_tools_path = os.path.join(opt_mgr.get_tools_path(), 'dds-tools-linux_x86_64.tar.gz')
+    elif CPU_ARCH == 'aarch64':
+        archive_tools_path = os.path.join(opt_mgr.get_tools_path(), 'dds-tools-linux_aarch64.tar.gz')
+    else:
+        archive_tools_path = None
+    
+    if archive_tools_path and os.path.exists(archive_tools_path):
+        archive_output_path = os.path.join(opt_mgr.get_output_path(), 'sequoiadb-dds/bin')
+        with tarfile.open(archive_tools_path, 'r:gz') as tar:
+            tar.extractall(opt_mgr.get_output_path())
+        if CPU_ARCH == 'x86_64':
+            copy_file(os.path.join(opt_mgr.get_output_path(), 'dds-tools-linux_x86_64/*'), archive_output_path)
+        elif CPU_ARCH == 'aarch64':
+            copy_file(os.path.join(opt_mgr.get_output_path(), 'dds-tools-linux_aarch64/*'), archive_output_path)
+    else:
+        err_exit(1, 'Archive tools does not exist')
+
+    print_log('Finish extracting archive tools')
+
+def check_env():
+    global GIT_VERSION, DDS_VERSION, GIT_RELEASE
+    run_command('python3 --version')
+    run_command('ldd --version')
+    run_command('build/install/bin/mongo --version')
+
+    # get dds version
+    with open('VERSION', 'r') as file:
+        for line in file:
+            if 'SequoiaDB(DDS) version:' in line:
+                DDS_VERSION = line.split('SequoiaDB(DDS) version:')[1].strip()
+                print_log('DDS Version: {}'.format(DDS_VERSION))
+                break
+    if DDS_VERSION is None:
+        err_exit(1, "Get DDS Version failed")
+
+def pack_dds(opt_mgr):
+    print_log("Start packing dds")
+
+    # init output env
+    dds_path = os.path.join(opt_mgr.get_output_path(), 'sequoiadb-dds')
+    remove_file(dds_path)
+    os.makedirs(dds_path)
+
+    dirs = ['bin', 'conf', 'lib', 'script', 'licenses']
+    for dir in dirs:
+        os.makedirs(os.path.join(dds_path, dir))
+    bin_path = os.path.join(dds_path, 'bin')
+    
+    # copy dds compiled product
+    copy_file(os.path.join(ROOT_PATH, "build/install/bin/*"), bin_path)
+
+    # copy archive tools
+    if opt_mgr.get_tools_path():
+        extract_and_copy_tools(opt_mgr)
+
+    # TODO:copy cc tool
+
+    # copy libs
+    find_and_copy_libs(opt_mgr)
+
+    # copy license file
+    copy_file(os.path.join(ROOT_PATH, 'licenses/license_en.txt'), os.path.join(dds_path, 'licenses'))
+    # copy version file
+    copy_file(os.path.join(ROOT_PATH, 'VERSION'), dds_path)
+
+    # TODO:copy script dir
+    
+    # make tar file
+    print_log("Start making dds tar file")
+    tar_file = os.path.join(opt_mgr.get_output_path(), 'sequoiadb-dds.tar.gz')
+    with tarfile.open(tar_file, 'w:gz') as tar:
+        tar.add(dds_path, arcname = os.path.basename(dds_path))
+    print_log("Finish making dds tar file")
+
+    print_log("Finish packing dds")
+
+def pack_dds_dbginfo(opt_mgr):
+    print_log("Start packing debug info")
+
+    # init output env
+    dbg_path = os.path.join(opt_mgr.get_output_path(), 'dbginfo')
+    remove_file(dbg_path)
+    os.makedirs(dbg_path)
+    
+    # find debug info files
+    debug_files = ['mongod.debug', 'mongos.debug', 'mongo.debug']
+    found_files = []
+    find_path = os.path.join(ROOT_PATH, 'build')
+    for root, _, files in os.walk(find_path):
+        for file in debug_files:
+            if file in files:
+                found_file_path = os.path.join(root, file)
+                found_files.append(found_file_path)
+    
+    if len(found_files) != len(debug_files):
+        err_exit(1, "Not all debug info files were found")
+    
+    # copy all debug info files
+    for file_path in found_files:
+        copy_file(file_path, dbg_path)
+
+    # make tar file
+    print_log("Start making debug info tar file")
+    file_name = 'sequoiadb-dds-dbginfo-{}-linux-{}'.format(DDS_VERSION, CPU_ARCH)
+    tar_name = file_name + '.tar.gz'
+    with tarfile.open(os.path.join(opt_mgr.get_output_path(), tar_name), 'w:gz') as tar:
+        tar.add(dbg_path, arcname = file_name)
+    print_log("Finish making debug info tar file")
+
+    print_log("Finish packing debug info")
+
+
+def main():
+    opt_mgr = OptionsMgr()
+    opt_mgr.parse_args()
+    init_log(opt_mgr.get_logfile())
+    check_env()
+    if not os.path.exists(opt_mgr.get_output_path()):
+        os.makedirs(opt_mgr.get_output_path())
+    pack_dds(opt_mgr)
+
+    if opt_mgr.need_pack_dbg():
+        pack_dds_dbginfo(opt_mgr)
+
+if __name__ == "__main__":
+    sys.exit(main())
