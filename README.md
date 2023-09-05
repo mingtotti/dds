@@ -1,6 +1,6 @@
-# ![Logo](docs/leaf.svg) MongoDB README
+# SequoiaDB DDS README
 
-Welcome to MongoDB!
+Welcome to SequoiaDB DDS!
 
 ## Components
 
@@ -8,13 +8,22 @@ Welcome to MongoDB!
   - `mongos` - Sharding router.
   - `mongo`  - The database shell (uses interactive javascript).
 
-## Utilities
-
-  `install_compass` - Installs MongoDB Compass for your platform.
-
 ## Building
 
-  See [Building MongoDB](docs/building.md).
+  编译示例:
+
+  ```bash
+    python3 build.py install-devcore compiledb -j 20
+  ```
+
+  参数说明
+  | Parameter | Description |
+  | --------- | :---------: |
+  | install-devcore | 仅编译mongod/mongos/mongo |
+  | compiledb | 生成compile_commands.json供vscode clangd使用 |
+  | -j | 线程数，不能超过CPU核数 |
+
+  More Details see [Building](docs/building.md).
 
 ## Running
 
@@ -35,17 +44,6 @@ Welcome to MongoDB!
     > help
   ```
 
-## Installing Compass
-
-  You can install compass using the `install_compass` script packaged with MongoDB:
-
-  ```bash
-    $ ./install_compass
-  ```
-
-  This will download the appropriate MongoDB Compass package for your platform
-  and install it.
-
 ## Drivers
 
   Client drivers for most programming languages are available at
@@ -65,27 +63,10 @@ Welcome to MongoDB!
 
   https://docs.mongodb.com/manual/
 
-## Cloud Hosted MongoDB
-
-  https://www.mongodb.com/cloud/atlas
-
-## Forums
-
-  - https://community.mongodb.com
-
-      Technical questions about using MongoDB.
-
-  - https://community.mongodb.com/c/server-dev
-
-      Technical questions about building and developing MongoDB.
-
-## Learn MongoDB
-
-  https://university.mongodb.com/
 
 ## LICENSE
 
-  MongoDB is free and the source is available. Versions released prior to
+  SequoiaDB DDS is free and the source is available. Versions released prior to
   October 16, 2018 are published under the AGPL. All versions released after
   October 16, 2018, including patch fixes for prior versions, are published
   under the [Server Side Public License (SSPL) v1](LICENSE-Community.txt).
