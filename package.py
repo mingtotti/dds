@@ -23,27 +23,27 @@ class OptionsMgr:
         self.__parser = argparse.ArgumentParser()
         build_group = self.__parser.add_argument_group('build arguments')
         build_group.add_argument(
-            '--outputPath', type = str, default=DEFAULT_OUTPUT_PATH,
+            '--output-path', type = str, default=DEFAULT_OUTPUT_PATH,
             help = 'Output Path'
         )
 
         build_group.add_argument(
-            '--toolsPath', type = str,
+            '--tools-path', type = str,
             help = 'Archive Tools Path'
         )
 
         build_group.add_argument(
-            '--ccPath', type = str,
+            '--cc-path', type = str,
             help = 'Cluster Configuration Tool Path'
         )
 
         build_group.add_argument(
-            '--packDbg', action='store_true',
+            '--pack-dbg', action='store_true',
             help = 'Pack DDS Debug Infomation'
         )
 
         build_group.add_argument(
-            '--logfile', type = str,
+            '--log', type = str,
             help = 'Package Log File'
         )
 
@@ -51,19 +51,19 @@ class OptionsMgr:
         self.args = self.__parser.parse_args()
 
     def get_output_path(self):
-        return self.args.outputPath
+        return self.args.output_path
     
     def get_tools_path(self):
-        return self.args.toolsPath
+        return self.args.tools_path
     
     def get_cc_path(self):
-        return self.args.ccPath
+        return self.args.cc_path
     
     def need_pack_dbg(self):
-        return self.args.packDbg
+        return self.args.pack_dbg
 
-    def get_logfile(self):
-        return self.args.logfile
+    def get_log(self):
+        return self.args.log
 
 def init_log(log_file):
     global LOG_FILE
@@ -254,7 +254,7 @@ def pack_dds_dbginfo(opt_mgr):
 def main():
     opt_mgr = OptionsMgr()
     opt_mgr.parse_args()
-    init_log(opt_mgr.get_logfile())
+    init_log(opt_mgr.get_log())
     check_env()
     if not os.path.exists(opt_mgr.get_output_path()):
         os.makedirs(opt_mgr.get_output_path())

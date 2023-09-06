@@ -2,7 +2,7 @@ import sys
 import subprocess
 from datetime import datetime
 
-DDS_VERSION = 3.4.0
+DDS_VERSION = '3.4.0'
 
 def generate_version_file(argv):
     # get git version
