@@ -185,10 +185,15 @@ def pack_dds(opt_mgr):
     dirs = ['bin', 'conf', 'lib', 'script', 'licenses']
     for dir in dirs:
         os.makedirs(os.path.join(dds_path, dir))
+
     bin_path = os.path.join(dds_path, 'bin')
-    
-    # copy dds compiled product
-    copy_file(os.path.join(ROOT_PATH, "build/install/bin/*"), bin_path)
+    # copy the specified files to the bin directory
+    files_need_copy = ['mongo', 'mongod', 'mongos']
+    src_bin_path = os.path.join(ROOT_PATH, "build/install/bin")
+    files_in_directory = os.listdir(src_bin_path)
+    for file in files_in_directory:
+        if file in files_need_copy:
+            copy_file(os.path.join(src_bin_path, file), bin_path)
 
     # copy archive tools
     if opt_mgr.get_tools_path():
