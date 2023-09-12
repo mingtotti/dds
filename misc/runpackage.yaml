@@ -1,0 +1,109 @@
+####################################################################
+# Decription:
+#   Used for package framework, define all the action in install
+####################################################################
+# Action scope:
+#   all: takes effect on all installaction
+#   upgrade: only takes effect in upgrade
+#   reinstall: takes effect in upgrade and cover
+
+installInformation:
+  # productname is shortName, can only contain alphanumeric characters
+  productname: sequoiadds
+  productfullname: SequoiaDB(DDS) Server
+  # SYS parameters provided by package framwork
+  installerfilename: sequoiadb-dds-${SYS_PRODUCT_VERSION}-${SYS_PLATFORM}${SYS_ENTERPRISE}${SYS_HYBRID}-installer.${SYS_PLATFORM_EXEC_SUFFIX}
+  supportmultversion: false
+  rootinstallonly: true
+  # file name in /etc/default
+  sysconfig: sequoiadb-dds
+  # registered environment variable
+  path: '${SYS_INSTALL_DIR}/bin: '
+  libpath: '${SYS_INSTALL_DIR}/lib: '
+  user:
+    enable: true
+    name: sdbadmin
+    groupname: sdbadmin_group
+    password: Admin@1024
+  # registered initd and systemd service
+  service:
+    enable: false
+    name: sequoiadb-dds
+    systemd: '${SYS_INSTALL_DIR}/script/sequoiadb-dds.service'
+preInstallAction:
+  enable: true
+  actions:
+    # unpack file into ${SYS_TMP_DIR}, provided by package framwork
+    - name: unpackFile
+      parameters:
+        - '${SYS_ORIGIN_DIR}/script/compatible.sh'
+        - '${SYS_ORIGIN_DIR}/script/version.conf'
+      cmd: null
+      scope: upgrade
+      enable: true
+installCheck:
+  enable: true
+  actions:
+    # freeDiskSpace/umask/hostName/etcHosts action provided by package framwork
+    # check freeDiskSpace have enough space for install sequoadb-dds
+    - { name: freeDiskSpace, parameters: [ { name: size, value: 15GB } ], scope: all, enable: true }
+    # check whether umask is 0022
+    - { name: umask, parameters: [ { name: mode, value: 0022 } ], scope: all, enable: true }
+    # check etcHosts and hostName. Temporarily disable
+    - { name: hostName, scope: all, enable: false }
+    - { name: etcHosts,  scope: all, enable: false }
+runtimeCheck:
+  enable: true
+  actions:
+    - name: checkCompatibility
+      cmd: '${SYS_TMP_DIR}/compatible.sh'
+      parameters:
+        - '${SYS_PERV_PRODUCT_VERSION} ${SYS_PRODUCT_VERSION}'
+      enable: true
+      scope: upgrade
+    - name: stopService
+      cmd: '${SYS_INSTALL_DIR}/script/service_control.sh'
+      parameters:
+        - name: stopService
+          value: true
+        - name: force
+          value:
+            from: force
+            type: BOOL
+            default: false
+            description:
+              - cn: 是否强制停止？
+              - en: Force stop?
+            explanation:
+              - cn: 强制停止已有的节点进程。
+              - en: Force stop the existing node process.
+        - name: path
+          value: '${SYS_INSTALL_DIR}/bin'
+      enable: true
+      # includes upgrade and cover
+      scope: reinstall
+
+postInstallAction:
+  actions:
+    - name: startService
+      cmd: '${SYS_INSTALL_DIR}/script/service_control.sh'
+      parameters:
+        - name: startService
+          value: true
+        - name: path
+          value: '${SYS_INSTALL_DIR}/bin'
+      scope: all
+      enable: true
+
+preUninstallAction:
+  enable: true
+  actions:
+    - name: stopService
+      cmd: '${SYS_INSTALL_DIR}/script/service_control.sh'
+      parameters:
+        - name: stopService
+          value: true
+        - name: path
+          value: '${SYS_INSTALL_DIR}/bin'
+      enable: true
+      scope: all

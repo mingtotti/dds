@@ -6,19 +6,18 @@
 
 EXEC_PATH=""
 CTL_TOOL=""
-DO_FORCE_STOP_SERVICE=0
+FORCE_STOP=0
 DO_START_SERVICE=0
 DO_STOP_SERVICE=0
 
 function stopService()
 {
-   $CTL_TOOL stop --all > /dev/null 2>&1
-   test $? -ne 0 && exit $?
-}
-
-function forceStopService()
-{
-   $CTL_TOOL stop --all --force > /dev/null 2>&1
+   # CI packaging framework may return 1/0 or true/false
+   if [ "$FORCE_STOP" == "1" ] || [ "$FORCE_STOP" == "true" ]; then
+      $CTL_TOOL stop --all --force > /dev/null 2>&1
+   else
+      $CTL_TOOL stop --all > /dev/null 2>&1
+   fi
    test $? -ne 0 && exit $?
 }
 
@@ -30,7 +29,7 @@ function startService()
 
 main()
 {
-   ARGS=`getopt -o h --long path:,startService:,stopService:,forceStopService:: -n 'service_control.sh' -- "$@"`
+   ARGS=`getopt -o h --long path:,startService:,stopService:,force: -n 'service_control.sh' -- "$@"`
    ret=$?
    test $ret -ne 0 && return $ret
    eval set -- "${ARGS}"
@@ -47,7 +46,7 @@ main()
          --stopService )      DO_STOP_SERVICE=$2
                               shift 2
                               ;;
-         --forceStopService ) DO_FORCE_STOP_SERVICE=$2
+         --force )            FORCE_STOP=$2
                               shift 2
                               ;;
          -- )                 shift
@@ -59,21 +58,13 @@ main()
       esac
    done
 
-   # InstallBuild will copy sdb_dds_ctl into /tmp directory,
-   # make sure it have the right permission
    if [ "$EXEC_PATH" == "" ]; then
       exit 1
    fi
    CTL_TOOL="$EXEC_PATH/sdb_dds_ctl"
-   chmod 0755 $CTL_TOOL
 
    if [ "$DO_START_SERVICE" == "true" ]; then
       startService
-      exit 0
-   fi
-   
-   if [ "$DO_FORCE_STOP_SERVICE" == "true" ]; then
-      forceStopService
       exit 0
    fi
    
