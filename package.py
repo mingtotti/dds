@@ -187,6 +187,7 @@ def pack_dds(opt_mgr):
         os.makedirs(os.path.join(dds_path, dir))
 
     bin_path = os.path.join(dds_path, 'bin')
+
     # copy the specified files to the bin directory
     files_need_copy = ['mongo', 'mongod', 'mongos']
     src_bin_path = os.path.join(ROOT_PATH, "build/install/bin")
@@ -199,17 +200,26 @@ def pack_dds(opt_mgr):
     if opt_mgr.get_tools_path():
         extract_and_copy_tools(opt_mgr)
 
-    # TODO:copy cc tool
-
     # copy libs
     find_and_copy_libs(opt_mgr)
 
     # copy license file
     copy_file(os.path.join(ROOT_PATH, 'licenses/license_en.txt'), os.path.join(dds_path, 'licenses'))
+
     # copy version file
     copy_file(os.path.join(ROOT_PATH, 'VERSION'), dds_path)
 
-    # TODO:copy script dir
+    # copy the specified files to the script directory
+    script_path = os.path.join(dds_path, 'script')
+    script_files_need_copy = ['compatible.sh', 'service_control.sh', 'version.conf']
+    src_srcipt_path = os.path.join(ROOT_PATH, "script")
+    files_in_directory = os.listdir(src_srcipt_path)
+    for file in files_in_directory:
+        if file in script_files_need_copy:
+            copy_file(os.path.join(src_srcipt_path, file), script_path)
+
+    # copy ctl tools
+    copy_file(os.path.join(src_srcipt_path, "sdb_dds_ctl"), bin_path)
     
     # make tar file
     print_log("Start making dds tar file")
@@ -247,7 +257,7 @@ def pack_dds_dbginfo(opt_mgr):
 
     # make tar file
     print_log("Start making debug info tar file")
-    file_name = 'sequoiadb-dds-dbginfo-{}-linux-{}'.format(DDS_VERSION, CPU_ARCH)
+    file_name = 'sequoiadb-dds-dbginfo-{}-linux_{}'.format(DDS_VERSION, CPU_ARCH)
     tar_name = file_name + '.tar.gz'
     with tarfile.open(os.path.join(opt_mgr.get_output_path(), tar_name), 'w:gz') as tar:
         tar.add(dbg_path, arcname = file_name)
