@@ -1,33 +1,31 @@
-/*======
-This file is part of Percona Server for MongoDB.
-
-Copyright (C) 2022-present Percona and/or its affiliates. All rights reserved.
-
-    This program is free software: you can redistribute it and/or modify
-    it under the terms of the Server Side Public License, version 1,
-    as published by MongoDB, Inc.
-
-    This program is distributed in the hope that it will be useful,
-    but WITHOUT ANY WARRANTY; without even the implied warranty of
-    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-    Server Side Public License for more details.
-
-    You should have received a copy of the Server Side Public License
-    along with this program. If not, see
-    <http://www.mongodb.com/licensing/server-side-public-license>.
-
-    As a special exception, the copyright holders give permission to link the
-    code of portions of this program with the OpenSSL library under certain
-    conditions as described in each individual source file and distribute
-    linked combinations including the program with the OpenSSL library. You
-    must comply with the Server Side Public License in all respects for
-    all of the code used other than as permitted herein. If you modify file(s)
-    with this exception, you may extend this exception to your version of the
-    file(s), but you are not obligated to do so. If you do not wish to do so,
-    delete this exception statement from your version. If you delete this
-    exception statement from all source files in the program, then also delete
-    it in the license file.
-======= */
+/**
+ *    Copyright (C) 2018-present MongoDB, Inc.
+ *
+ *    This program is free software: you can redistribute it and/or modify
+ *    it under the terms of the Server Side Public License, version 1,
+ *    as published by MongoDB, Inc.
+ *
+ *    This program is distributed in the hope that it will be useful,
+ *    but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *    Server Side Public License for more details.
+ *
+ *    You should have received a copy of the Server Side Public License
+ *    along with this program. If not, see
+ *    <http://www.mongodb.com/licensing/server-side-public-license>.
+ *
+ *    As a special exception, the copyright holders give permission to link the
+ *    code of portions of this program with the OpenSSL library under certain
+ *    conditions as described in each individual source file and distribute
+ *    linked combinations including the program with the OpenSSL library. You
+ *    must comply with the Server Side Public License in all respects for
+ *    all of the code used other than as permitted herein. If you modify file(s)
+ *    with this exception, you may extend this exception to your version of the
+ *    file(s), but you are not obligated to do so. If you do not wish to do so,
+ *    delete this exception statement from your version. If you delete this
+ *    exception statement from all source files in the program, then also delete
+ *    it in the license file.
+ */sssssssssssssssssssssss
 
 #include <string.h>    // for `::strerror`
 #include <sys/stat.h>  // for `::chmod`
@@ -128,54 +126,6 @@ private:
     std::map<std::string, std::vector<std::string>> _keys;
 };
 
-class FakeReadVaultSecret : public ReadVaultSecret {
-public:
-    explicit FakeReadVaultSecret(FakeVaultServer& server, const VaultSecretId& id)
-        : ReadVaultSecret(id), _server(server) {}
-
-
-    std::pair<std::string, std::uint64_t> _read(const VaultSecretId& id) const override {
-        return _server.readRawKey(id);
-    }
-
-private:
-    FakeVaultServer& _server;
-};
-
-class FakeSaveVaultSecret : public SaveVaultSecret {
-public:
-    explicit FakeSaveVaultSecret(FakeVaultServer& server, const std::string& secretPath)
-        : SaveVaultSecret(secretPath), _server(server) {}
-
-    std::unique_ptr<KeyId> operator()(const Key& key) const override {
-        return std::make_unique<VaultSecretId>(_server.saveKey(secretPath(), key));
-    }
-
-private:
-    FakeVaultServer& _server;
-};
-
-class FakeVaultSecretOperationFactory : public VaultSecretOperationFactory {
-public:
-    FakeVaultSecretOperationFactory(FakeVaultServer& server,
-                                    bool rotateMasterKey,
-                                    const std::string& providedSecretPath,
-                                    const std::optional<std::uint64_t>& providedSecretVersion)
-        : VaultSecretOperationFactory(rotateMasterKey, providedSecretPath, providedSecretVersion),
-          _server(server) {}
-
-private:
-    std::unique_ptr<ReadKey> _doCreateRead(const VaultSecretId& id) const override {
-        return std::make_unique<FakeReadVaultSecret>(_server, id);
-    }
-
-    std::unique_ptr<SaveKey> _doCreateSave(const std::string& secretPath) const override {
-        return std::make_unique<FakeSaveVaultSecret>(_server, secretPath);
-    }
-
-    FakeVaultServer& _server;
-};
-
 class FakeKmipServer {
 public:
     std::optional<Key> readKey(const KmipKeyId& id) const {
@@ -195,52 +145,6 @@ public:
 
 private:
     std::vector<Key> _keys;
-};
-
-class FakeReadKmipKey : public ReadKmipKey {
-public:
-    FakeReadKmipKey(FakeKmipServer& server, const KmipKeyId& id)
-        : ReadKmipKey(id), _server(server) {}
-
-    std::optional<KeyKeyIdPair> operator()() const override {
-        if (auto key = _server.readKey(kmipKeyId()); key) {
-            return KeyKeyIdPair{*key, kmipKeyId().clone()};
-        }
-        return std::nullopt;
-    }
-
-private:
-    FakeKmipServer& _server;
-};
-
-class FakeSaveKmipKey : public SaveKmipKey {
-public:
-    FakeSaveKmipKey(FakeKmipServer& server) : _server(server) {}
-
-    std::unique_ptr<KeyId> operator()(const Key& key) const override {
-        return std::make_unique<KmipKeyId>(_server.saveKey(key));
-    }
-
-private:
-    FakeKmipServer& _server;
-};
-
-class FakeKmipKeyOperationFactory : public KmipKeyOperationFactory {
-public:
-    FakeKmipKeyOperationFactory(FakeKmipServer& server,
-                                bool rotateMasterKey,
-                                const std::string& providedKeyId)
-        : KmipKeyOperationFactory(rotateMasterKey, providedKeyId), _server(server) {}
-
-private:
-    std::unique_ptr<ReadKey> _doCreateRead(const KmipKeyId& id) const override {
-        return std::make_unique<FakeReadKmipKey>(_server, id);
-    }
-    std::unique_ptr<SaveKey> _doCreateSave() const override {
-        return std::make_unique<FakeSaveKmipKey>(_server);
-    }
-
-    FakeKmipServer& _server;
 };
 
 class FakeMasterKeyProviderFactory {

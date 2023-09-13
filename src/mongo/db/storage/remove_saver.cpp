@@ -71,12 +71,6 @@ RemoveSaver::RemoveSaver(const string& a,
     ss << why << "." << terseCurrentTimeForFilename() << "." << NUM++ << ".bson";
     _file /= ss.str();
 
-    // TODO: disable encryption for remove saver
-    // auto encryptionHooks = EncryptionHooks::get(getGlobalServiceContext());
-    // if (encryptionHooks->enabled()) {
-    //     _protector = encryptionHooks->getDataProtector();
-    //     _file += encryptionHooks->getProtectedPathSuffix();
-    // }
 }
 
 RemoveSaver::~RemoveSaver() {
