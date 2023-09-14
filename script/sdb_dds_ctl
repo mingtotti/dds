@@ -492,13 +492,13 @@ function check_list(){
     if [ "${PORT}" != "" ]; then
         ls "${CONF_LCOAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
         test $? -ne 0 && echo "[ERROR] Failed to find port \"${PORT}\" yaml file" >&2 && exit 9
-    elif [ "${ROLE}" != "" ]; then
-        case "${ROLE}" in
-            config | shard | router | replset | standalone )      ;;  
-            * )         echo "[ERROR] Unrecognized role \"${ROLE}\", the value of \"--role\" can only be <router|config|shard|replset|standalone>" >&2
-                        exit 1
-                        ;;
-        esac
+    # elif [ "${ROLE}" != "" ]; then
+    #     case "${ROLE}" in
+    #         config | shard | router | replset | standalone )      ;;  
+    #         * )         echo "[ERROR] Unrecognized role \"${ROLE}\", the value of \"--role\" can only be <router|config|shard|replset|standalone>" >&2
+    #                     exit 1
+    #                     ;;
+    #     esac
     fi
 }
 
@@ -506,30 +506,30 @@ function list(){
     local file_array=(``)
     if [ "${PORT}" != "" ]; then
         file_array=("${PORT}.yaml")
-    elif [ "${ROLE}" != "" ]; then
-        case "${ROLE}" in
-            config )        file_array=(`grep -rlE '^ *clusterRole *: *configsvr *$' "${CONF_LCOAL_PATH}" | awk -F '/' '{print $NF}'`)
-                            ;;
-            shard )         file_array=(`grep -rlE '^ *clusterRole *: *shardsvr *$' "${CONF_LCOAL_PATH}" | awk -F '/' '{print $NF}'`)
-                            ;;
-            router )        file_array=(`grep -rlE '^ *configDB *:.*' "${CONF_LCOAL_PATH}" | awk -F '/' '{print $NF}'`) 
-                            ;;
-            replset )       if [ "`grep -rlE '^ *replSetName' ${CONF_LCOAL_PATH}`" != "" ]; then
-                                file_array=(`grep -rlE '^ *replSetName' "${CONF_LCOAL_PATH}" | xargs grep -L '^ *clusterRole' | awk -F '/' '{print $NF}'`) 
-                            else
-                                file_array=()
-                            fi
-                            ;;
-            standalone )    if [ "`grep -rlLE '^ *replSetName' ${CONF_LCOAL_PATH}`" != "" ]; then
-                                file_array=(`grep -rlLE '^ *replSetName' ${CONF_LCOAL_PATH} | xargs grep -L '^ *sharding' | awk -F '/' '{print $NF}'`)
-                            else
-                                file_array=()
-                            fi
-                            ;;
-            * )             echo "[ERROR] Unrecognized role \"${ROLE}\"" >&2
-                            exit 1
-                            ;;
-        esac
+    # elif [ "${ROLE}" != "" ]; then
+    #     case "${ROLE}" in
+    #         config )        file_array=(`grep -rlE '^ *clusterRole *: *configsvr *$' "${CONF_LCOAL_PATH}" | awk -F '/' '{print $NF}'`)
+    #                         ;;
+    #         shard )         file_array=(`grep -rlE '^ *clusterRole *: *shardsvr *$' "${CONF_LCOAL_PATH}" | awk -F '/' '{print $NF}'`)
+    #                         ;;
+    #         router )        file_array=(`grep -rlE '^ *configDB *:.*' "${CONF_LCOAL_PATH}" | awk -F '/' '{print $NF}'`) 
+    #                         ;;
+    #         replset )       if [ "`grep -rlE '^ *replSetName' ${CONF_LCOAL_PATH}`" != "" ]; then
+    #                             file_array=(`grep -rlE '^ *replSetName' "${CONF_LCOAL_PATH}" | xargs grep -L '^ *clusterRole' | awk -F '/' '{print $NF}'`) 
+    #                         else
+    #                             file_array=()
+    #                         fi
+    #                         ;;
+    #         standalone )    if [ "`grep -rlLE '^ *replSetName' ${CONF_LCOAL_PATH}`" != "" ]; then
+    #                             file_array=(`grep -rlLE '^ *replSetName' ${CONF_LCOAL_PATH} | xargs grep -L '^ *sharding' | awk -F '/' '{print $NF}'`)
+    #                         else
+    #                             file_array=()
+    #                         fi
+    #                         ;;
+    #         * )             echo "[ERROR] Unrecognized role \"${ROLE}\"" >&2
+    #                         exit 1
+    #                         ;;
+    #     esac
     else
         file_array=(`ls "${CONF_LCOAL_PATH}/"`)
     fi
@@ -864,7 +864,7 @@ function show_help(){
     echo "Usage:"
     echo "sdb_dds_ctl start <--port=<PORT>|--all> [--execAsCurUser]"
     echo "sdb_dds_ctl stop <--port=<PORT>|--all> [--force] [--execAsCurUser]"
-    echo "sdb_dds_ctl list [--port=<PORT>|--role=<router|config|shard|replset|standalone>] [--execAsCurUser]"
+    echo "sdb_dds_ctl list [--port=<PORT>] [--execAsCurUser]"
     echo "sdb_dds_ctl init <--config=<FILE>> [--execAsCurUser]"
     echo "sdb_dds_ctl initdb <--dbpath=<PATH>> [--port=<PORT>] [--replname=<NAME>] [--bindip=<IP>] [--execAsCurUser]"
     echo "sdb_dds_ctl remove <--port=<PORT>> [--execAsCurUser]"
@@ -874,7 +874,7 @@ function show_help(){
     echo "   [ stop ]                               stop node"
     echo "   [ list ]                               list node status"
     echo "   [ init ]                               init node with config file"
-    echo "   [ initdb ]                             init mongod node with command options"
+    echo "   [ initdb ]                             init db node with command options"
     echo "   [ remove ]                             remove the stopped node"
     echo ""
     echo "Command options"
@@ -882,7 +882,7 @@ function show_help(){
     echo "-v [ --version ]                          version"
     echo "   [ --port ]                             used in \"start|stop|list|remove|initdb\", specify node port"
     echo "                                          default 27017 in \"initdb\""
-    echo "   [ --role ]                             used in \"list\", specify node role"
+#    echo "   [ --role ]                             used in \"list\", specify node role"
     echo "   [ --dbpath ]                           used in \"initdb\", sepcify dbpath"
     echo "   [ --replname ]                         used in \"initdb\", sepcify replname, if not, will create an standalone node"
     echo "   [ --bindip ]                           used in \"initdb\", sepcify which hosts can access this node, default 0.0.0.0"
@@ -900,7 +900,7 @@ function show_help(){
 PARAMETER_COUNT=$#
 test $# -eq 0 && { show_help && exit 1; }
 
-ARGS=`getopt -o hv --long all,config:,execAsCurUser,force,port:,role:,dbpath:,replname:,bindip:,help,version -n "${ME}" -- "$@"`
+ARGS=`getopt -o hv --long all,config:,execAsCurUser,force,port:,dbpath:,replname:,bindip:,help,version -n "${ME}" -- "$@"`
 rc=$?
 test $rc -ne 0 && exit $rc
 
@@ -938,9 +938,9 @@ do
         --port )                            PORT="${2}"
                                             shift 2
                                             ;;
-        --role )                            ROLE="${2}"
-                                            shift 2
-                                            ;;
+        # --role )                            ROLE="${2}"
+        #                                     shift 2
+        #                                     ;;
         --dbpath )                          INIT_DBPATH="${2}"
                                             shift 2
                                             ;;
