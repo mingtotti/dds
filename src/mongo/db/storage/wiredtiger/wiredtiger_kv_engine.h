@@ -40,10 +40,12 @@
 #include "mongo/bson/ordering.h"
 #include "mongo/bson/timestamp.h"
 #include "mongo/db/concurrency/d_concurrency.h"
+#include "mongo/db/encryption/master_key_provider.h"
 #include "mongo/db/storage/backup_block.h"
 #include "mongo/db/storage/durable_catalog.h"
 #include "mongo/db/storage/kv/kv_engine.h"
 #include "mongo/db/storage/storage_engine.h"
+#include "mongo/db/storage/wiredtiger/encryption_keydb.h"
 #include "mongo/db/storage/wiredtiger/wiredtiger_oplog_manager.h"
 #include "mongo/db/storage/wiredtiger/wiredtiger_session_cache.h"
 #include "mongo/db/storage/wiredtiger/wiredtiger_util.h"
@@ -110,7 +112,9 @@ public:
                        bool durable,
                        bool ephemeral,
                        bool repair,
-                       bool readOnly);
+                       bool readOnly,
+                       const encryption::MasterKeyProviderFactory& keyProviderFactory =
+                           encryption::MasterKeyProvider::create);
 
     ~WiredTigerKVEngine();
 
@@ -191,6 +195,8 @@ public:
                             bool isForceUpdateMetadata) override;
 
     Status alterMetadata(StringData uri, StringData config);
+
+    void keydbDropDatabase(const TenantDatabaseName& tenantDbName) override;
 
     void flushAllFiles(OperationContext* opCtx, bool callerHoldsReadLock) override;
 
@@ -290,6 +296,10 @@ public:
     bool haveDropsQueued() const;
 
     void syncSizeInfo(bool sync) const;
+
+    EncryptionKeyDB* getEncryptionKeyDB() {
+        return _encryptionKeyDB.get();
+    }
 
     /*
      * The oplog manager is always accessible, but this method will start the background thread to
@@ -453,6 +463,7 @@ private:
     StorageEngine::OldestActiveTransactionTimestampCallback
         _oldestActiveTransactionTimestampCallback;
 
+    std::unique_ptr<EncryptionKeyDB> _encryptionKeyDB;
     WT_CONNECTION* _conn;
     WiredTigerFileVersion _fileVersion;
     WiredTigerEventHandler _eventHandler;

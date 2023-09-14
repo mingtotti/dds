@@ -43,8 +43,10 @@
 #include "mongo/config.h"
 #include "mongo/db/auth/cluster_auth_mode.h"
 #include "mongo/db/cluster_auth_mode_option_gen.h"
+#include "mongo/db/encryption/encryption_options.h"
 #include "mongo/db/global_settings.h"
 #include "mongo/db/keyfile_option_gen.h"
+#include "mongo/db/mongod_options_encryption_gen.h"
 #include "mongo/db/mongod_options_general_gen.h"
 #include "mongo/db/mongod_options_legacy_gen.h"
 #include "mongo/db/mongod_options_replication_gen.h"
@@ -90,6 +92,7 @@ Status addMongodOptions(moe::OptionSection* options) try {
     uassertStatusOK(addMongodReplicationOptions(options));
     uassertStatusOK(addMongodShardingOptions(options));
     uassertStatusOK(addMongodStorageOptions(options));
+    uassertStatusOK(addMongodEncryptionOptions(options));
     uassertStatusOK(addMongodLegacyOptions(options));
     uassertStatusOK(addKeyfileServerOption(options));
     uassertStatusOK(addClusterAuthModeServerOption(options));
@@ -173,6 +176,15 @@ Status validateMongodOptions(const moe::Environment& params) {
         }
     }
 #endif
+
+    if (params.count("security.enableEncryption")) {
+        // One of the master key sources must be provided
+        if (!params.count("security.encryptionKeyFile")) {
+            return Status(ErrorCodes::BadValue,
+                          "security.encryptionKeyFile is required when "
+                          "security.enableEncryption is specified");
+        }
+    }
 
     if (params.count("storage.queryableBackupMode")) {
         // Command line options that are disallowed when --queryableBackupMode is specified.
@@ -443,6 +455,18 @@ Status storeMongodOptions(const moe::Environment& params) {
 
     if (params.count("storage.groupCollections")) {
         storageGlobalParams.groupCollections = params["storage.groupCollections"].as<bool>();
+    }
+
+    if (params.count("security.enableEncryption")) {
+        encryptionGlobalParams.enableEncryption = params["security.enableEncryption"].as<bool>();
+    }
+
+    if (params.count("security.encryptionCipherMode")) {
+        encryptionGlobalParams.encryptionCipherMode = params["security.encryptionCipherMode"].as<std::string>();
+    }
+
+    if (params.count("security.encryptionKeyFile")) {
+        encryptionGlobalParams.encryptionKeyFile = params["security.encryptionKeyFile"].as<std::string>();
     }
 
     if (params.count("storage.journal.enabled")) {

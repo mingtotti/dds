@@ -140,6 +140,15 @@ configs:
         arg_vartype: Int
         condition:
             preprocessor: '!defined(_WIN32)'
+    'security.relaxPermChecks':
+        description: >-
+            allow group read and write flags to be set for files specified with
+            --keyFile and --encryptionKeyFile
+        short_name: relaxPermChecks
+        arg_vartype: Switch
+        condition:
+            preprocessor: '!defined(_WIN32)'
+        hidden: true
     'processManagement.fork':
         description: 'Fork server process'
         short_name: fork

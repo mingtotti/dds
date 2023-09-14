@@ -62,6 +62,8 @@ struct StorageEngineOptions {
 };
 
 class StorageEngineImpl final : public StorageEngineInterface, public StorageEngine {
+    void keydbDropDatabase(const TenantDatabaseName& tenantDbName) override;
+
 public:
     StorageEngineImpl(OperationContext* opCtx,
                       std::unique_ptr<KVEngine> engine,

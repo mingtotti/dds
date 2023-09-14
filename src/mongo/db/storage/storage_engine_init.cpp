@@ -33,14 +33,19 @@
 
 #include "mongo/db/storage/storage_engine_init.h"
 
+#include <cstdlib>
 #include <map>
 #include <memory>
 
 #include "mongo/base/init.h"
+#include "mongo/bson/bsonmisc.h"
 #include "mongo/bson/bsonobjbuilder.h"
 #include "mongo/db/concurrency/lock_state.h"
+#include "mongo/db/encryption/encryption_options.h"
+#include "mongo/db/encryption/key_id.h"
 #include "mongo/db/operation_context.h"
 #include "mongo/db/storage/control/storage_control.h"
+#include "mongo/db/storage/master_key_rotation_completed.h"
 #include "mongo/db/storage/recovery_unit_noop.h"
 #include "mongo/db/storage/storage_engine_change_context.h"
 #include "mongo/db/storage/storage_engine_lock_file.h"
@@ -53,6 +58,7 @@
 #include "mongo/logv2/log.h"
 #include "mongo/util/assert_util.h"
 #include "mongo/util/concurrency/ticketholder.h"
+#include "mongo/util/quick_exit.h"
 #include "mongo/util/str.h"
 
 namespace mongo {
@@ -63,6 +69,37 @@ namespace {
  * as appropriate.
  */
 void createLockFile(ServiceContext* service);
+
+void writeMetadata(std::unique_ptr<StorageEngineMetadata> metadata,
+                   const StorageEngine::Factory* factory,
+                   const StorageGlobalParams& params,
+                   const encryption::KeyId* futureConfigured,
+                   StorageEngineInitFlags initFlags) {
+    if ((initFlags & StorageEngineInitFlags::kSkipMetadataFile) != StorageEngineInitFlags{}) {
+        return;
+    }
+    bool metadataNeedsWriting = false;
+    BSONObj options = metadata ? metadata->getStorageEngineOptions()
+                               : factory->createMetadataOptions(params);
+    if (!metadata) {
+        metadataNeedsWriting = true;
+        metadata = std::make_unique<StorageEngineMetadata>(storageGlobalParams.dbpath);
+        metadata->setStorageEngine(factory->getCanonicalName().toString());
+    }
+    if (futureConfigured) {
+        metadataNeedsWriting = true;
+        BSONObjBuilder bob(options.removeField("encryption"));
+        BSONObjBuilder sub = bob.subobjStart("encryption");
+        futureConfigured->serializeToStorageEngineEncryptionOptions(&sub);
+        sub.done();
+        options = bob.obj();
+    }
+    metadata->setStorageEngineOptions(options);
+    if (metadataNeedsWriting) {
+        invariant(!storageGlobalParams.readOnly);
+        uassertStatusOK(metadata->write());
+    }
+}
 }  // namespace
 
 StorageEngine::LastShutdownState initializeStorageEngine(OperationContext* opCtx,
@@ -134,6 +171,11 @@ StorageEngine::LastShutdownState initializeStorageEngine(OperationContext* opCtx
                           << storageGlobalParams.engine,
             factory);
 
+    uassert(28709,
+            str::stream() << "Cannot start server. The 'enableEncryption' option"
+                          << " is only supported by the wiredTiger storage engine",
+            !encryptionGlobalParams.enableEncryption || storageGlobalParams.engine == "wiredTiger");
+
     if (storageGlobalParams.readOnly) {
         uassert(34368,
                 str::stream()
@@ -193,6 +235,13 @@ StorageEngine::LastShutdownState initializeStorageEngine(OperationContext* opCtx
         }
     }
 
+    // copy the identifier of the configured key (if any) from the metadata to
+    // the special storage for further use during the `WiredTigerKVEngine`
+    // construction
+    if (auto keyId = metadata ? metadata->keyId() : nullptr; keyId) {
+        encryption::WtKeyIds::instance().configured = keyId->clone();
+    }
+
     ScopeGuard guard([&] {
         auto& lockFile = StorageEngineLockFile::get(service);
         if (lockFile) {
@@ -201,17 +250,33 @@ StorageEngine::LastShutdownState initializeStorageEngine(OperationContext* opCtx
     });
 
     auto& lockFile = StorageEngineLockFile::get(service);
-    if ((initFlags & StorageEngineInitFlags::kForRestart) == StorageEngineInitFlags{}) {
-        auto storageEngine = std::unique_ptr<StorageEngine>(
-            factory->create(opCtx, storageGlobalParams, lockFile ? &*lockFile : nullptr));
-        service->setStorageEngine(std::move(storageEngine));
-    } else {
-        auto storageEngineChangeContext = StorageEngineChangeContext::get(service);
-        auto token = storageEngineChangeContext->killOpsForStorageEngineChange(service);
-        auto storageEngine = std::unique_ptr<StorageEngine>(
-            factory->create(opCtx, storageGlobalParams, lockFile ? &*lockFile : nullptr));
-        storageEngineChangeContext->changeStorageEngine(
-            service, std::move(token), std::move(storageEngine));
+    try {
+        if ((initFlags & StorageEngineInitFlags::kForRestart) == StorageEngineInitFlags{}) {
+            auto storageEngine = std::unique_ptr<StorageEngine>(factory->create(
+                opCtx, storageGlobalParams, lockFile ? &*lockFile : nullptr));
+            service->setStorageEngine(std::move(storageEngine));
+        } else {
+            auto storageEngineChangeContext = StorageEngineChangeContext::get(service);
+            auto token = storageEngineChangeContext->killOpsForStorageEngineChange(service);
+            auto storageEngine = std::unique_ptr<StorageEngine>(factory->create(
+                opCtx, storageGlobalParams, lockFile ? &*lockFile : nullptr));
+            storageEngineChangeContext->changeStorageEngine(
+                service, std::move(token), std::move(storageEngine));
+        }
+    } catch (const MasterKeyRotationCompleted&) {
+        const encryption::WtKeyIds& keyIds = encryption::WtKeyIds::instance();
+        invariant(keyIds.decryption && keyIds.futureConfigured);
+        // Write metadata because KMIP master key ID has been updated.
+        writeMetadata(std::move(metadata),
+                      factory,
+                      storageGlobalParams,
+                      keyIds.futureConfigured.get(),
+                      initFlags);
+        LOGV2(29111,
+              "Rotated master encryption key",
+              "oldKeyIdentifier"_attr = *keyIds.decryption,
+              "newKeyIdentifier"_attr = *keyIds.futureConfigured);
+        throw;
     }
 
     if (lockFile) {
@@ -219,14 +284,11 @@ StorageEngine::LastShutdownState initializeStorageEngine(OperationContext* opCtx
     }
 
     // Write a new metadata file if it is not present.
-    if (!metadata.get() &&
-        (initFlags & StorageEngineInitFlags::kSkipMetadataFile) == StorageEngineInitFlags{}) {
-        invariant(!storageGlobalParams.readOnly);
-        metadata.reset(new StorageEngineMetadata(storageGlobalParams.dbpath));
-        metadata->setStorageEngine(factory->getCanonicalName().toString());
-        metadata->setStorageEngineOptions(factory->createMetadataOptions(storageGlobalParams));
-        uassertStatusOK(metadata->write());
-    }
+    writeMetadata(std::move(metadata),
+                  factory,
+                  storageGlobalParams,
+                  encryption::WtKeyIds::instance().futureConfigured.get(),
+                  initFlags);
 
     guard.dismiss();
 

@@ -25,6 +25,7 @@ env.SConscript(
         'commands',
         'concurrency',
         'cst',
+        'encryption',
         'exec',
         'free_mon',
         'fts',
@@ -409,6 +410,7 @@ env.Library(
         "global_settings.cpp",
     ],
     LIBDEPS=[
+        'encryption/encryption_options',
         'repl/repl_settings',
         'service_context',
     ],
@@ -419,6 +421,7 @@ env.Library(
     target="mongod_options",
     source=[
         "mongod_options.cpp",
+        'mongod_options_encryption.idl',
         'mongod_options_general.idl',
         'mongod_options_legacy.idl',
         'mongod_options_replication.idl',
@@ -2600,6 +2603,9 @@ if env.TargetOSIs('windows'):
 
     env.Alias('generated-sources', generatedDbManifest)
     env.Depends("mongod.res", generatedDbManifest)
+
+# Do not discard encryption extension's entry point
+env.Append( LINKFLAGS=["-usequoiadb_encryption_extension_init"] );
 
 env.Program(
     target="mongod",
