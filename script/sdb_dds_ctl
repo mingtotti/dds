@@ -11,6 +11,7 @@
 #   8     failed to stop node
 #   9     failed to find port
 #   10    failed to init node
+#   11    unknown user
 
 ME=$(basename "$0")
 CONFIG_FILE=
@@ -30,6 +31,9 @@ PORT_ARRAY=()
 PORT_COUNT=0
 JOB_COUNT_I=0
 
+# stop node wait
+TIMEOUTLIMIT=60
+
 function check_user()
 {
     ls "${SYS_CONF_FILE}" > /dev/null
@@ -41,7 +45,7 @@ function check_user()
     
     if [[ "${cur_user}" != "${DDS_USER}" && "${cur_user}" != "root" && "${EXEC_AS_CUR_USER}" != "true" ]]; then
         echo "[ERROR] ${ME} requires USER [${DDS_USER}] permission" >&2
-        exit 77
+        exit 11
     fi
 }
 
@@ -80,35 +84,40 @@ function check_start_or_stop(){
         exit 3
     fi
 
-    if [[ "${PORT}" != "" && "${IS_ALL_PORT}" == "true" ]]; then
-        echo "[ERROR] \"--port\" and \"--all\" cannot be specified at the same time" >&2
-        exit 3
+    if [ "${PORT}" != "" ]; then
+        if [ "${IS_ALL_PORT}" == "false" ]; then
+            ls "${CONF_LCOAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
+            test $? -ne 0 && echo "[ERROR] Failed to find port \"${PORT}\" yaml file" >&2 && exit 9
+        else
+            echo "[ERROR] \"--port\" and \"--all\" cannot be specified at the same time" >&2
+            exit 3
+        fi
     fi
 }
 
 function start(){
     local rc=0
     if [ "${PORT}" != "" ]; then
-        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${PORT}.yaml" | grep -v "grep" | awk '{print $2}'`
+        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${PORT}.yaml" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" != "" && echo "[INFO] \"${PORT}\" is already running" && return 0
         local yaml="${CONF_LCOAL_PATH}/${PORT}.yaml"
-        local mongo_type=`grep -E '^ *clusterRole *: *(shard|config)svr *$' "${yaml}"`
-        if [ "${mongo_type}" != "" ]; then
-            exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} &"
+        local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
+        if [ "${mongo_type}" == "" ]; then
+            exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --fork &"
         else
-            exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongos --config ${yaml} &"
+            exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongos --config ${yaml} --fork &"
         fi
         sleep 3
         #local is_not_init_mongos=`ps -ef | grep -w "${JOB_PIDS[0]}" | grep mongos | wc -l`
         if [ "${JOB_PIDS[0]}" == "" ]; then
             pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${PORT}.yaml" | grep -v "grep" | awk '{print $2}'`
             if [ "${pid}" == "" ]; then
-                echo "[ERROR] Failed to start node \"${PORT}\""
+                echo "[ERROR] Failed to start node \"${PORT}\"" >&2
             else
                 echo "[INFO] \"${PORT}\" is successfully started"
             fi
-        elif [ `ps -ef | grep -w "${JOB_PIDS[0]}" | grep mongos | wc -l` -gt 1 ]; then
-            echo "[Warning] \"${PORT}\" may be an uninitialized router"
+        elif [ `ps -ef | grep -w "${JOB_PIDS[0]}" | grep -v "grep" | grep -E "mongos|mongod" | wc -l` -gt 1 ]; then
+            echo "[WARNING] \"${PORT}\" may be an waiting node"
             echo "[INFO] \"${PORT}\" is successfully started"
             return 0
         else
@@ -117,80 +126,144 @@ function start(){
             echo "[INFO] \"${PORT}\" is successfully started"
         fi
         return 0
-    elif [ "${IS_ALL_PORT}" == "true" ]; then
-        local mongos=(`grep -rE '^ *configDB *:.*' "${CONF_LCOAL_PATH}" | awk '{print $1}' | awk -F '/' '{print $NF}' | sed 's/\(.*\):$/\1/'`)
-        local conf=(`grep -rE '^ *clusterRole *: *configsvr *$' "${CONF_LCOAL_PATH}" | awk '{print $1}' | awk -F '/' '{print $NF}' | sed 's/\(.*\):$/\1/'`)
-        local shard=(`grep -rE '^ *clusterRole *: *shardsvr *$' "${CONF_LCOAL_PATH}" | awk '{print $1}' | awk -F '/' '{print $NF}' | sed 's/\(.*\):$/\1/'`)
-        file_array=(${conf[*]} ${shard[*]} ${mongos[*]})
+    fi
+    local mongos=()
+    local conf=()
+    local shard=()
+    local standalone=()
+    local replset=()
+    if [ "${IS_ALL_PORT}" == "true" ]; then
+        mongos=(`grep -rlE '^ *configDB *:.*' ${CONF_LCOAL_PATH} | awk -F '/' '{print $NF}'`)
+        conf=(`grep -rlE '^ *clusterRole *: *configsvr *$' ${CONF_LCOAL_PATH} | awk -F '/' '{print $NF}'`)
+        shard=(`grep -rlE '^ *clusterRole *: *shardsvr *$' ${CONF_LCOAL_PATH} | awk -F '/' '{print $NF}'`)
+        if [ "`grep -rlE '^ *replSetName' ${CONF_LCOAL_PATH}`" != "" ]; then
+            replset=(`grep -rlE '^ *replSetName' ${CONF_LCOAL_PATH} | xargs grep -L '^ *clusterRole' | awk -F '/' '{print $NF}'`)
+        fi
+        if [ "`grep -rlLE '^ *replSetName' ${CONF_LCOAL_PATH}`" != "" ]; then
+           standalone=(`grep -rlLE '^ *replSetName' ${CONF_LCOAL_PATH} | xargs grep -L '^ *sharding' | awk -F '/' '{print $NF}'`)
+        fi
     fi
 
     local fname
+    local wait_time=0
     # start conf
     for fname in "${conf[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | awk '{print $2}'`
+        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" != "" && echo "[INFO] \"${fname%%.yaml*}\" is already running" && continue
+        wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         start_one "${CONF_LCOAL_PATH}/${fname}"
         test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LCOAL_PATH}/${fname}" >&2 && rc=7
     done
+
+    sleep $wait_time
+    wait_time=0
 
     # start shard
     for fname in "${shard[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | awk '{print $2}'`
+        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" != "" && echo "[INFO] \"${fname%%.yaml*}\" is already running" && continue
+        wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         start_one "${CONF_LCOAL_PATH}/${fname}"
         test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LCOAL_PATH}/${fname}" >&2 && rc=7
     done
+
+    sleep $wait_time
+    wait_time=0
 
     # start mongos
     for fname in "${mongos[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | awk '{print $2}'`
+        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" != "" && echo "[INFO] \"${fname%%.yaml*}\" is already running" && continue
+        wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         start_one "${CONF_LCOAL_PATH}/${fname}"
         test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LCOAL_PATH}/${fname}" >&2 && rc=7
     done
 
-    sleep 1
-    local time=0
+    sleep $wait_time
+    wait_time=0
+
+    # start replset
+    for fname in "${replset[@]}"
+    do
+        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        test "${pid}" != "" && echo "[INFO] \"${fname%%.yaml*}\" is already running" && continue
+        wait_time=$((wait_time + 1))
+        PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
+        PORT_COUNT=$((PORT_COUNT + 1))
+        start_one "${CONF_LCOAL_PATH}/${fname}"
+        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LCOAL_PATH}/${fname}" >&2 && rc=7
+    done
+
+    sleep $wait_time
+    wait_time=0
+
+    # start standalone
+    for fname in "${standalone[@]}"
+    do
+        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        test "${pid}" != "" && echo "[INFO] \"${fname%%.yaml*}\" is already running" && continue
+        wait_time=$((wait_time + 1))
+        PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
+        PORT_COUNT=$((PORT_COUNT + 1))
+        start_one "${CONF_LCOAL_PATH}/${fname}"
+        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LCOAL_PATH}/${fname}" >&2 && rc=7
+    done
+
     for ((i = 0; i < $JOB_COUNT; i++))
     do
         if [ "${JOB_PIDS[$i]}" == "" ]; then
             local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${PORT_ARRAY[$i]}.yaml" | grep -v "grep" | awk '{print $2}'`
             if [ "${pid}" == "" ]; then
-                echo "[ERROR] Failed to start node \"${PORT_ARRAY[$i]}\""
-                echo "[ERROR] Please check you user and run \"sdb_dds_ctl start --port=${PORT_ARRAY[$i]}\" to get more infomations"
+                echo "[ERROR] Failed to start node \"${PORT_ARRAY[$i]}\"" >&2
+                echo "[ERROR] Please check you user and run \"sdb_dds_ctl start --port=${PORT_ARRAY[$i]}\" to get more infomations" >&2
+                rc=7
                 continue
             else
                 echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
                 continue
             fi
-        elif [ `ps -ef | grep -w "${JOB_PIDS[$i]}" | grep mongos | wc -l` -gt 1 ]; then
-            echo "[Warning] \"${PORT_ARRAY[$i]}\" may be an uninitialized router"
+        elif [ `ps -ef | grep -w "${JOB_PIDS[$i]}" | grep -v "grep" | grep "mongos" | wc -l` -gt 1 ]; then
+            local time=0
+            while true
+            do
+                test `ps -ef | grep -w "${JOB_PIDS[$i]}" | grep -v "grep" | grep "mongos" | wc -l` -gt 1 || break
+                sleep 1
+                time=$((time + 1))
+                test $time -eq 10 && echo "[WARNING] \"${PORT_ARRAY[$i]}\" may be an waiting node" && break
+            done
             echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
             return 0
         fi
         wait ${JOB_PIDS[$i]}
-        test $rc -ne 0 && test $rc -ne 14 && echo "[ERROR] Failed to start node \"${PORT_ARRAY[$i]}\"" && rc=7 && continue
-        echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
+        test $rc -ne 0 && echo "[ERROR] Failed to start node \"${PORT_ARRAY[$i]}\"" >&2 && rc=7 && continue
+        pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${PORT_ARRAY[$i]}.yaml" | grep -v "grep" | awk '{print $2}'`
+        if [ "${pid}" == "" ]; then
+            echo "[ERROR] Failed to start node \"${PORT_ARRAY[$i]}\"" >&2
+            echo "[ERROR] Please check you user and run \"sdb_dds_ctl start --port=${PORT_ARRAY[$i]}\" to get more infomations" >&2
+            rc=7
+        else
+            echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
+        fi
     done
     return $rc
 }
 
 function start_one(){
     local yaml="${1}"
-    local mongo_type=`grep -E '^ *clusterRole *: *(shard|config)svr *$' "${yaml}"`
-    if [ "${mongo_type}" != "" ]; then
-        exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} >/dev/null 2>&1 &"
+    local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
+    if [ "${mongo_type}" == "" ]; then
+        exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --fork >/dev/null 2>&1 &"
     else
-        exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongos --config ${yaml} >/dev/null 2>&1 &"
+        exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongos --config ${yaml} --fork >/dev/null 2>&1 &"
     fi
     return $?
 }
@@ -199,16 +272,24 @@ function stop(){
     local rc=0
     if [ "${PORT}" != "" ]; then
         local yaml="${CONF_LCOAL_PATH}/${PORT}.yaml"
-        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | awk '{print $2}'`
-        test "${pid}" == "" && echo "[INFO] \"${PORT}\" is not running" && exit 0
+        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        local is_uninit="false"
+        test "${pid}" == "" && echo "[INFO] \"${PORT}\" is not running" && return 0
+        # uninit mongos will have more than one process
+        test `echo "${pid}" | wc -l` -gt 1 && pid=`echo $pid` && is_uninit="true"
 
-        local mongo_type=`grep -E '^ *clusterRole *: *(shard|config)svr *$' "${yaml}"`
-        if [ "${mongo_type}" != "" ]; then
-                exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --shutdown &"
+        if [ "${STOP_BY_FORCE}" == "true" ]; then
+            local port=`echo "${yaml%%.yaml}" | awk -F '/' '{print $NF}'`
+            exec_cmd "kill -9 $pid > /dev/null 2>&1"
+            test $? -ne 0 && echo "[ERROR] Failed to stop node \"${port}\"" && return 8
+            echo "[INFO] \"${port}\" is successfully stoped"
+            return 0
+        fi
+
+        local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
+        if [[ "${mongo_type}" == "" && "${is_uninit}" == "false" ]]; then
+            exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --shutdown &"
         else
-            local pid=`ps -ef | grep "${INSTALL_PATH}/bin/mongos --config ${yaml}" | grep -v "grep" | awk '{print $2}'`
-            # uninit mongos will have more than one process
-            test `echo "${pid}" | wc -l` -gt 1 && pid=`echo $pid`
             exec_cmd_with_pid "kill -15 $pid &"
         fi
 
@@ -217,7 +298,7 @@ function stop(){
             local is_stoping=`ps -ef | grep "${yaml}" | grep "\-\-shutdown"`
             local is_mongos=`ps -ef | grep "${yaml}" | grep "mongos"`
             if [[ "${pid}" != "" && "${is_stoping}" == "" && "${is_mongos}" == "" ]]; then
-                echo "[ERROR] Failed to stop node \"${PORT}\"" && exit 8
+                echo "[ERROR] Failed to stop node \"${PORT}\"" >&2 && exit 8
             fi
         fi
         while true
@@ -228,51 +309,101 @@ function stop(){
             fi
             sleep 1
             time=$((time + 1))
-            test $time -eq 20 && echo "[WARNING] Stop node \"${PORT}\" takes a long time, please use \"sdb_dds_ctl list\" check whether the node is stopped" && rc=8 && break
-        done &
-        wait
-        return 0
-    elif [ "${IS_ALL_PORT}" == "true" ]; then
-        local mongos=(`grep -rE '^ *configDB *:.*' "${CONF_LCOAL_PATH}" | awk '{print $1}' | awk -F '/' '{print $NF}' | sed 's/\(.*\):$/\1/'`)
-        local conf=(`grep -rE '^ *clusterRole *: *configsvr *$' "${CONF_LCOAL_PATH}" | awk '{print $1}' | awk -F '/' '{print $NF}' | sed 's/\(.*\):$/\1/'`)
-        local shard=(`grep -rE '^ *clusterRole *: *shardsvr *$' "${CONF_LCOAL_PATH}" | awk '{print $1}' | awk -F '/' '{print $NF}' | sed 's/\(.*\):$/\1/'`)
+            test $time -eq $TIMEOUTLIMIT && echo "[WARNING] Stop node \"${PORT}\" takes a long time, please use \"sdb_dds_ctl list\" check whether the node is stopped" && rc=8 && break
+        done
+        return $rc
+    fi
+    local mongos=()
+    local conf=()
+    local shard=()
+    local standalone=()
+    local replset=()
+    if [ "${IS_ALL_PORT}" == "true" ]; then
+        mongos=(`grep -rlE '^ *configDB *:.*' ${CONF_LCOAL_PATH} | awk -F '/' '{print $NF}'`)
+        conf=(`grep -rlE '^ *clusterRole *: *configsvr *$' ${CONF_LCOAL_PATH} | awk -F '/' '{print $NF}'`)
+        shard=(`grep -rlE '^ *clusterRole *: *shardsvr *$' ${CONF_LCOAL_PATH} | awk -F '/' '{print $NF}'`)
+        if [ "`grep -rlE '^ *replSetName' ${CONF_LCOAL_PATH}`" != "" ]; then
+            replset=(`grep -rlE '^ *replSetName' ${CONF_LCOAL_PATH} | xargs grep -L '^ *clusterRole' | awk -F '/' '{print $NF}'`)
+        fi
+        if [ "`grep -rlLE '^ *replSetName' ${CONF_LCOAL_PATH}`" != "" ]; then
+           standalone=(`grep -rlLE '^ *replSetName' ${CONF_LCOAL_PATH} | xargs grep -L '^ *sharding' | awk -F '/' '{print $NF}'`)
+        fi
     fi
 
-    # stop mongos
     local fname
+    local wait_time=0
+    # stop mongos
     for fname in "${mongos[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | awk '{print $2}'`
+        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
+        wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         stop_one "${CONF_LCOAL_PATH}/${fname}"
         test $? -ne 0 && echo "[ERROR] Failed to stop router node with \"${fname}\"" >&2 && rc=8
     done
 
+    sleep $wait_time
+    wait_time=0
+
     # stop shard
     for fname in "${shard[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | awk '{print $2}'`
+        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
+        wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         stop_one "${CONF_LCOAL_PATH}/${fname}"
         test $? -ne 0 && echo "[ERROR] Failed to stop shard node with \"${fname}\"" >&2 && rc=8
     done
 
+    sleep $wait_time
+    wait_time=0
+
     # stop conf
     for fname in "${conf[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | awk '{print $2}'`
+        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
+        wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         stop_one "${CONF_LCOAL_PATH}/${fname}"
         test $? -ne 0 && echo "[ERROR] Failed to stop conf node with \"${fname}\"" >&2 && rc=8
     done
 
-    sleep 1
+    sleep $wait_time
+    wait_time=0
+
+    # stop replset
+    for fname in "${replset[@]}"
+    do
+        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
+        wait_time=$((wait_time + 1))
+        PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
+        PORT_COUNT=$((PORT_COUNT + 1))
+        stop_one "${CONF_LCOAL_PATH}/${fname}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop conf node with \"${fname}\"" >&2 && rc=8
+    done
+
+    sleep $wait_time
+    wait_time=0
+
+    # stop standalone
+    for fname in "${standalone[@]}"
+    do
+        local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
+        wait_time=$((wait_time + 1))
+        PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
+        PORT_COUNT=$((PORT_COUNT + 1))
+        stop_one "${CONF_LCOAL_PATH}/${fname}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop conf node with \"${fname}\"" >&2 && rc=8
+    done
+
     local time=0
     for ((i = 0; i < $JOB_COUNT; i++))
     do
@@ -283,9 +414,10 @@ function stop(){
 
             local mongod_is_stoping=`ps -ef | grep "${CONF_LCOAL_PATH}/${local_port}.yaml" | grep "\-\-shutdown"`
             local is_mongos=`ps -ef | grep "${CONF_LCOAL_PATH}/${local_port}.yaml" | grep "mongos"`
-            if [[ "${is_stoping}" == "" && "${is_mongos}" == "" ]]; then
-                echo "[ERROR] Failed to stop node \"${local_port}\"" && rc=8 
-                echo "[ERROR] Please check you user and run \"sdb_dds_ctl stop --port=${local_port}\" to get more infomations"
+            if [[ "${mongod_is_stoping}" == "" && "${is_mongos}" == "" ]]; then
+                echo "[ERROR] Failed to stop node \"${local_port}\"" >&2
+                echo "[ERROR] Please check you user and run \"sdb_dds_ctl stop --port=${local_port}\" to get more infomations" >&2
+                rc=8
                 continue
             fi
         # else
@@ -295,46 +427,58 @@ function stop(){
 
         while true
         do
-            local mongod_is_alive=`ps -ef | grep "${CONF_LCOAL_PATH}/${local_port}.yaml" | grep -v "grep" | grep -v "\-\-shutdown"`
-            local mongod_is_stoping=`ps -ef | grep "${CONF_LCOAL_PATH}/${local_port}.yaml" | grep -v "grep" | grep "\-\-shutdown"`
-            local is_mongos=`ps -ef | grep "${CONF_LCOAL_PATH}/${local_port}.yaml" | grep "mongos"`
+            local check_list=`ps -ef | grep "${CONF_LCOAL_PATH}/${local_port}.yaml" | grep -v "grep"`
+            local mongod_is_alive=`echo "${check_list}" | grep -v "\-\-shutdown"`
+            local mongod_is_stoping=`echo "${check_list}" | grep "\-\-shutdown"`
+            local is_mongos=`echo "${check_list}" | grep "mongos"`
             if [[ "${mongod_is_alive}" == "" ]]; then
                 echo "[INFO] \"${local_port}\" is successfully stoped"
+                time=0
                 break
             fi
             sleep 1
             time=$((time + 1))
-            test $time -eq 20 && echo "[WARNING] Stop node \"${local_port}\" takes a long time, please use \"sdb_dds_ctl list\" check whether the node is stopped" && rc=8 && break
+            test $time -eq $TIMEOUTLIMIT && echo "[WARNING] Stop node \"${local_port}\" takes a long time, please use \"sdb_dds_ctl list\" check whether the node is stopped" >&2 && rc=8 && time=0 && break
             if [[ "${mongod_is_stoping}" == "" && "${mongod_is_alive}" != "" && "${is_mongos}" == "" ]]; then
-                echo "[ERROR] Failed to stop node \"${local_port}\""
-                echo "[ERROR] Please check you user and run \"sdb_dds_ctl stop --port=${local_port}\" to get more infomations"
+                echo "[ERROR] Failed to stop node \"${local_port}\"" >&2
+                echo "[ERROR] Please check you user and run \"sdb_dds_ctl stop --port=${local_port}\" to get more infomations" >&2
+                rc=8
+                time=0
                 break
             fi
-        done &
-        wait
+        done
     done
+
+    local mongod_is_stoping=`ps -ef | grep "mongod \-\-config" | grep "${CONF_LCOAL_PATH}" | grep ".yaml \-\-shutdown"`
+    if [ "${mongod_is_stoping}" != "" ]; then
+        local stoping_pid=`echo "${mongod_is_stoping}" | awk '{print $2}'`
+        test `echo "${stoping_pid}" | wc -l` -gt 1 && stoping_pid=`echo $stoping_pid`
+        exec_cmd "kill -15 $stoping_pid >/dev/null 2>&1 &"
+        test $? -ne 0 && rc=8 && echo "[ERROR] Failed to clean db shutdown process" >&2
+    fi
+
     return $rc
 }
 
 function stop_one(){
     local yaml="${1}"
-    local mongo_type=`grep -E '^ *clusterRole *: *(shard|config)svr *$' "${yaml}"`
+    local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
     local rc=0
+    local pid=`ps -ef | grep "\-\-config ${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+    test `echo "${pid}" | wc -l` -gt 1 && pid=`echo $pid`
 
     if [ "${STOP_BY_FORCE}" == "true" ]; then
-        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | awk '{print $2}'`
         local port=`echo "${yaml%%.yaml}" | awk -F '/' '{print $NF}'`
         exec_cmd "kill -9 $pid > /dev/null 2>&1"
-        test $? -ne 0 && return 8
+        test $? -ne 0 && echo "[ERROR] Failed to stop node \"${port}\"" >&2 && return 8
+        echo "[INFO] \"${port}\" is successfully stoped"
         return 0
     fi
 
-    if [ "${mongo_type}" != "" ]; then
+    if [ "${mongo_type}" == "" ]; then
         exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --shutdown >/dev/null 2>&1 &"
     else
-        local pid=`ps -ef | grep "${INSTALL_PATH}/bin/mongos --config ${yaml}" | grep -v "grep" | awk '{print $2}'`
-        # uninit mongos will have more than one process
-        test `echo "${pid}" | wc -l` -gt 1 && pid=`echo $pid`
+        # uninit mongos/d will have more than one process
         exec_cmd_with_pid "kill -15 $pid >/dev/null 2>&1 &"
     fi
     return $?
@@ -343,11 +487,11 @@ function stop_one(){
 function check_list(){
     if [ "${PORT}" != "" ]; then
         ls "${CONF_LCOAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
-        test $? -ne 0 && echo "[ERROR] Failed to find port \"${PORT}\" yaml file" && exit 9
+        test $? -ne 0 && echo "[ERROR] Failed to find port \"${PORT}\" yaml file" >&2 && exit 9
     elif [ "${TYPE}" != "" ]; then
         case "${TYPE}" in
-            conf | shard | router )      ;;  
-            * )         echo "[ERROR] Unrecognized type \"${TYPE}\"" >&2
+            config | shard | router | replset | standalone )      ;;  
+            * )         echo "[ERROR] Unrecognized type \"${TYPE}\", the value of \"--type\" can only be <router|conf|shard>" >&2
                         exit 1
                         ;;
         esac
@@ -360,20 +504,32 @@ function list(){
         file_array=("${PORT}.yaml")
     elif [ "${TYPE}" != "" ]; then
         case "${TYPE}" in
-            conf )      file_array=(`grep -rE '^ *clusterRole *: *configsvr *$' "${CONF_LCOAL_PATH}" | awk '{print $1}' | awk -F '/' '{print $NF}' | sed 's/\(.*\):$/\1/'`)
-                        ;;
-            shard )     file_array=(`grep -rE '^ *clusterRole *: *shardsvr *$' "${CONF_LCOAL_PATH}" | awk '{print $1}' | awk -F '/' '{print $NF}' | sed 's/\(.*\):$/\1/'`)
-                        ;;
-            router )    file_array=(`grep -rE '^ *configDB *:.*' "${CONF_LCOAL_PATH}" | awk '{print $1}' | awk -F '/' '{print $NF}' | sed 's/\(.*\):$/\1/'`) 
-                        ;;
-            * )         echo "[ERROR] Unrecognized type \"${TYPE}\"" >&2
-                        exit 1
-                        ;;
-        esac  
+            config )        file_array=(`grep -rlE '^ *clusterRole *: *configsvr *$' "${CONF_LCOAL_PATH}" | awk -F '/' '{print $NF}'`)
+                            ;;
+            shard )         file_array=(`grep -rlE '^ *clusterRole *: *shardsvr *$' "${CONF_LCOAL_PATH}" | awk -F '/' '{print $NF}'`)
+                            ;;
+            router )        file_array=(`grep -rlE '^ *configDB *:.*' "${CONF_LCOAL_PATH}" | awk -F '/' '{print $NF}'`) 
+                            ;;
+            replset )       if [ "`grep -rlE '^ *replSetName' ${CONF_LCOAL_PATH}`" != "" ]; then
+                                file_array=(`grep -rlE '^ *replSetName' "${CONF_LCOAL_PATH}" | xargs grep -L '^ *clusterRole' | awk -F '/' '{print $NF}'`) 
+                            else
+                                file_array=()
+                            fi
+                            ;;
+            standalone )    if [ "`grep -rlLE '^ *replSetName' ${CONF_LCOAL_PATH}`" != "" ]; then
+                                file_array=(`grep -rlLE '^ *replSetName' ${CONF_LCOAL_PATH} | xargs grep -L '^ *sharding' | awk -F '/' '{print $NF}'`)
+                            else
+                                file_array=()
+                            fi
+                            ;;
+            * )             echo "[ERROR] Unrecognized type \"${TYPE}\"" >&2
+                            exit 1
+                            ;;
+        esac
     else
         file_array=(`ls "${CONF_LCOAL_PATH}/"`)
     fi
-    printf "%-10s %-10s %-15s %-10s %-10s %-20s %-15s %-10s\n" "pid" "port" "replSetName" "type" "character" "start_time" "status" "dbpath"
+    printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" "pid" "port" "replSetName" "cluster_role" "type" "start_time" "status" "dbpath"
     for fname in "${file_array[@]}"
     do
         list_one "${CONF_LCOAL_PATH}/${fname}"
@@ -383,10 +539,10 @@ function list(){
 function list_one(){
     local yaml="${1}"
     local port=`echo "${yaml%%.yaml}" | awk -F '/' '{print $NF}'`
-    local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | awk '{print $2}'`
+    local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
     local replSetName=`grep -E '^ *replSetName *:' "${yaml}" | sed 's/^ *replSetName *: *"\+\(.*\)"\+ */\1/'`
+    local cluster_role
     local type
-    local character
     local dbpath
     local logpath
     local status
@@ -405,33 +561,36 @@ function list_one(){
     #shard cluster
     if [[ `grep -E '^ *sharding *: *$' "${yaml}"` != "" ]]; then
         if [[ `grep -E '^ *clusterRole *: *shardsvr *$' "${yaml}"` != "" ]]; then
-            type="shard"
-            character="db"
+            cluster_role="shard"
+            type="db"
         elif [[ `grep -E '^ *clusterRole *: *configsvr *$' "${yaml}"` != "" ]]; then
-            type="conf"
-            character="db"
+            cluster_role="config"
+            type="db"
         else
-            type="-"
-            character="router"
+            cluster_role="-"
+            type="router"
         fi
     # other
+    elif [[ `grep -E '^ *replSetName *:.*' "${yaml}"` != "" ]]; then
+        cluster_role="replset"
+        type="db"
     else
-        type="-"
-        character="db"
+        cluster_role="standalone"
+        type="db"
     fi
 
-    test `echo "${pid}" | wc -l` -gt 1 && character="router" && pid="-" && start_time='-' && status="uninitialized"
+    test `echo "${pid}" | wc -l` -gt 1 && pid="-" && start_time='-' && status="waiting"
     dbpath=`get_dbpath_from_yaml "${yaml}"`
     test "${dbpath}" == "" && dbpath="-"
-    printf "%-10s %-10s %-15s %-10s %-10s %-20s %-15s %-10s\n" $pid $port $replSetName $type $character $start_time "${status}" $dbpath 
+    printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath 
 }
 
 function check_remove(){
     if [ "${PORT}" != "" ]; then
         ls "${CONF_LCOAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
-        test $? -ne 0 && echo "[ERROR] Failed to find port \"${PORT}\" yaml file" && exit 9
+        test $? -ne 0 && echo "[ERROR] Failed to find port \"${PORT}\" yaml file" >&2 && exit 9
     else
-        echo "[ERROR] Nothing to remove" && exit 1
+        echo "[WARNING] Nothing to remove" && exit 1
     fi
 }
 
@@ -454,6 +613,9 @@ function remove(){
 function remove_one(){
     local yaml="${1}"
     local rc=0
+    local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | awk '{print $2}'`
+    test "${pid}" != "" && echo "[ERROR] \"${PORT}\" is running" && exit 6
+
     local dbpath=`get_dbpath_from_yaml "${yaml}"`
     rc=$?
     test $rc -ne 0 && echo "[ERROR] Failed to find dbpath with port \"${PORT}\"" >&2 && exit 6
@@ -464,64 +626,63 @@ function remove_one(){
 
     exec_cmd "rm -f ${yaml}"
     rc=$?
-    test $rc -ne 0 && echo "[ERROR] Failed to remove .yaml \"${yaml}\"" >&2 && exit 6
+    test $rc -ne 0 && echo "[ERROR] Failed to remove yaml file \"${yaml}\"" >&2 && exit 6
 
     if [ "${dbpath}" != "" ]; then
         exec_cmd "rm -rf ${dbpath}"
         rc=$?
         test $rc -ne 0 && echo "[ERROR] Failed to remove dbpath \"${dbpath}\"" >&2 && exit 6
+    else
+        echo "[WARNING] Unable to find dbpath in file \"${yaml}\""
     fi
 
-    if [ "${logpath}" != "" ]; then
-        exec_cmd "rm -f ${logpath}"
-        rc=$?
-        test $rc -ne 0 && echo "[ERROR] Failed to remove logpath \"${logpath}\"" >&2 && exit 6
-    fi
+    test "${dbpath}" == "${logpath%/*}" && return $rc
 
-    # remove all mongod.log.<date>
-    if [ "${logpath}" != "" ]; then
-        exec_cmd "rm -f ${logpath}".*
+    # -f, is a normal file
+    if [[ "${logpath}" != "" && -f "${logpath}" ]]; then
+        # remove the entire directory with where the log files reside
+        exec_cmd "rm -rf ${logpath%/*}"
         rc=$?
-        test $rc -ne 0 && echo "[ERROR] Failed to remove logpath \"${logpath}.*\"" >&2 && exit 6
+        test $rc -ne 0 && echo "[ERROR] Failed to remove logpath \"${logpath%/*}\"" >&2 && exit 6
+    else
+        echo "[WARNING] Unable to find logpath in file \"${yaml}\""
     fi
 
     return $rc
 }
 
 function check_init(){
-    local port=`grep -E '^ *port *: *[0-9]+ *$'  "${CONFIG_FILE}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
-    local yaml="${CONF_LCOAL_PATH}/${port}.yaml"
     if [ "${CONFIG_FILE}" != "" ]; then
         ls "${CONFIG_FILE}" > /dev/null 2>&1
-        test $? -ne 0 && echo "[ERROR] File \"${CONFIG_FILE}\" does not exist" && exit 9
+        test $? -ne 0 && echo "[ERROR] File \"${CONFIG_FILE}\" does not exist" >&2 && exit 9
     else
-        echo "[ERROR] Nothing to init" && exit 1
+        echo "[ERROR] Nothing to init" >&2 && exit 1
     fi
 
+    local port=`grep -E '^ *port *: *[0-9]+ *$' "${CONFIG_FILE}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
+    test "${port}" == "" && echo "[ERROR] Unable to find port in file \"${CONFIG_FILE}\"" >&2 && exit 9
+    local yaml="${CONF_LCOAL_PATH}/${port}.yaml"
     ls "${yaml}" > /dev/null 2>&1
-    test $? -eq 0 && echo "[ERROR] Port \"${port}\" already in use" && exit 9
+    test $? -eq 0 && echo "[ERROR] Port \"${port}\" already in use" >&2 && exit 9
 }
 
 function init(){
     local port=`grep -E '^ *port *: *[0-9]+ *$'  "${CONFIG_FILE}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
     local yaml="${CONF_LCOAL_PATH}/${port}.yaml"
-
-    test -e "${CONF_LCOAL_PATH}" || exec_cmd "mkdir ${CONF_LCOAL_PATH}"
-    test $? -ne 0 && echo "[ERROR] Failed to mkdir path \"${CONF_LCOAL_PATH}\"" && exit 4
-
     local dbpath=`get_dbpath_from_yaml "${CONFIG_FILE}"`
     local dbpath_is_create="false"
     if [ "${dbpath}" != "" ]; then
         exec_cmd "ls ${dbpath} > /dev/null 2>&1"
         if [ $? == 0 ]; then
             if [ `exec_cmd "ls "${dbpath}" | wc -l"` -ne 0 ]; then
-                echo "[ERROR] The data path directory \"${dbpath}\" is not empty" && exit 5
+                echo "[ERROR] The data path directory \"${dbpath}\" is not empty" >&2 && exit 5
             fi
         else
             dbpath_is_create="true"
         fi
+    else
+        echo "[WARNING] Unable to find dbpath in file \"${CONFIG_FILE}\""
     fi
-
     
     local logpath=`get_logpath_from_yaml "${CONFIG_FILE}"`
     local logpath_is_create="false"
@@ -530,20 +691,22 @@ function init(){
         exec_cmd "ls ${logpath%/*} > /dev/null 2>&1"
         if [ $? == 0 ]; then
             if [ `exec_cmd "ls ${logpath%/*} | wc -l"` -ne 0 ]; then 
-                echo "[ERROR] The log path directory \"${logpath%/*}\" is not empty" && exit 5
+                echo "[ERROR] The log path directory \"${logpath%/*}\" is not empty" >&2 && exit 5
             fi
         else
             logpath_is_create="true"
         fi
+    else
+        echo "[WARNING] Unable to find logpath in file \"${CONFIG_FILE}\""
     fi
 
     exec_cmd "cp ${CONFIG_FILE} ${yaml}"
-    test $? -ne 0 && echo "[ERROR] Failed to init node with \"${CONFIG_FILE}\"" && exit 10
+    test $? -ne 0 && echo "[ERROR] Failed to init node with \"${CONFIG_FILE}\"" >&2 && exit 10
 
     if [ "${dbpath}" != "" ]; then
         exec_cmd "mkdir -p ${dbpath}"
         if [ $? -ne 0 ]; then
-            echo "[ERROR] Failed to mkdir \"${dbpath}\""
+            echo "[ERROR] Failed to mkdir \"${dbpath}\"" >&2
             exec_cmd "rm -f ${CONF_LCOAL_PATH}/${port}.yaml"
             exit 4
         fi
@@ -552,7 +715,7 @@ function init(){
     if [ "${logpath}" != "" ]; then
         exec_cmd "mkdir -p ${logpath%/*}"
         if [ $? -ne 0 ]; then
-            echo "[ERROR] Failed to mkdir \"${logpath%/*}\""
+            echo "[ERROR] Failed to mkdir \"${logpath%/*}\"" >&2
             exec_cmd "rm -f ${CONF_LCOAL_PATH}/${port}.yaml"
             test "${dbpath_is_create}" == "true" && exec_cmd "rm -rf ${dbpath}"
             exit 4
@@ -560,7 +723,7 @@ function init(){
 
         exec_cmd "touch ${logpath}"
         if [ $? -ne 0 ]; then
-            echo "[ERROR] Failed to touch \"${logpath}\""
+            echo "[ERROR] Failed to touch \"${logpath}\"" >&2
             exec_cmd "rm -f ${CONF_LCOAL_PATH}/${port}.yaml"
             test "${dbpath_is_create}" == "true" && exec_cmd "rm -rf ${dbpath}"
             test "${logpath_is_create}" == "true" && exec_cmd "rm -rf ${dbpath}"
@@ -571,9 +734,17 @@ function init(){
     echo "[INFO] Initialized port \"${port}\" successfully"
 }
 
+# check <install_path>/conf/local/
+function check_local_path(){
+    if [ ! -e "${CONF_LCOAL_PATH}" ]; then
+        echo "[ERROR] The config path \"${CONF_LCOAL_PATH}\" does not exist" >&2
+        exit 4
+    fi
+}
+
 function get_dbpath_from_yaml(){
     local yaml="${1}"
-    local dbpath=`grep -E '^ *dbPath *:' "${yaml}" | sed 's/^ *dbPath *: *"\+\(.*\)"\+ */\1/'`
+    local dbpath=`grep -E '^ *dbPath *:' "${yaml}" | sed 's/^ *dbPath *: *\(.*\) *$/\1/' | sed 's/"\(.*\)"/\1/'`
     local rc=$?
     echo "${dbpath}"
     return $rc
@@ -582,7 +753,7 @@ function get_dbpath_from_yaml(){
 function get_logpath_from_yaml(){
     local yaml="${1}"
     # with mongod.log
-    local logpath=`grep -E '^ *path *:' "${yaml}" | sed 's/^ *path *: *"\+\(.*\)"\+ */\1/'`
+    local logpath=`grep -E '^ *path *:' "${yaml}" | sed 's/^ *path *: *\(.*\) *$/\1/' | sed 's/"\(.*\)"/\1/'`
     local rc=$?
     echo "${logpath}"
     return $rc
@@ -590,6 +761,7 @@ function get_logpath_from_yaml(){
 
 function show_version(){
     cat "${INSTALL_PATH}/VERSION"
+    echo ""
 }
 
 function show_help(){
@@ -669,15 +841,15 @@ do
         -- )                                shift 1
                                             break
                                             ;;
-        * )                                 echo "Internal error!"
+        * )                                 echo "[ERROR] Internal error!" >&2
                                             exit 1
                                             ;;
     esac
 done
 
 if [ $# -gt 1 ]; then
-    echo "${ME}: too many arguments: $*" >&2
-    echo "Try '${ME} --help' for more information."
+    echo "[ERROR] ${ME}: too many arguments: $*" >&2
+    echo "[INFO] Try '${ME} --help' for more information."
     exit 1
 fi
 
@@ -700,12 +872,13 @@ case "${MODE}" in
     stop )      check_start_or_stop
                 shift 1
                 ;;
-    * )         echo "${ME}: unrecognized operation mode \"$1\"" >&2
-                echo "Try '${ME} --help' for more information."
+    * )         echo "[ERROR] ${ME}: unrecognized operation mode \"$1\"" >&2
+                echo "[INFO] Try '${ME} --help' for more information."
                 exit 1
                 ;;
 esac
 
 check_user
+check_local_path
 $MODE
-exit 0
+exit $?
