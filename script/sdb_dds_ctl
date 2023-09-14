@@ -18,9 +18,13 @@ CONFIG_FILE=
 IS_ALL_PORT="false"
 EXEC_AS_CUR_USER="false"
 STOP_BY_FORCE="false"
+ROLE=
 MODE=
 DDS_USER=
 PORT=
+INIT_DBPATH=
+INIT_BINDIP=
+INIT_REPLNAME=
 
 INSTALL_PATH=
 CONF_LCOAL_PATH=
@@ -282,7 +286,7 @@ function stop(){
             local port=`echo "${yaml%%.yaml}" | awk -F '/' '{print $NF}'`
             exec_cmd "kill -9 $pid > /dev/null 2>&1"
             test $? -ne 0 && echo "[ERROR] Failed to stop node \"${port}\"" && return 8
-            echo "[INFO] \"${port}\" is successfully stoped"
+            echo "[INFO] \"${port}\" is successfully stopped"
             return 0
         fi
 
@@ -305,7 +309,7 @@ function stop(){
         do
             local is_stop=`ps -ef | grep "${CONF_LCOAL_PATH}/${PORT}.yaml" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
             if [[ "${is_stop}" == "" ]]; then
-                echo "[INFO] \"${PORT}\" is successfully stoped" && break
+                echo "[INFO] \"${PORT}\" is successfully stopped" && break
             fi
             sleep 1
             time=$((time + 1))
@@ -410,7 +414,7 @@ function stop(){
         local local_port=${PORT_ARRAY[$i]}
         if [ "${JOB_PIDS[$i]}" == "" ]; then
             local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${local_port}.yaml" | grep -v "grep" | awk '{print $2}'`
-            test "${pid}" == "" && echo "[INFO] \"${local_port}\" is successfully stoped" && continue
+            test "${pid}" == "" && echo "[INFO] \"${local_port}\" is successfully stopped" && continue
 
             local mongod_is_stoping=`ps -ef | grep "${CONF_LCOAL_PATH}/${local_port}.yaml" | grep "\-\-shutdown"`
             local is_mongos=`ps -ef | grep "${CONF_LCOAL_PATH}/${local_port}.yaml" | grep "mongos"`
@@ -432,7 +436,7 @@ function stop(){
             local mongod_is_stoping=`echo "${check_list}" | grep "\-\-shutdown"`
             local is_mongos=`echo "${check_list}" | grep "mongos"`
             if [[ "${mongod_is_alive}" == "" ]]; then
-                echo "[INFO] \"${local_port}\" is successfully stoped"
+                echo "[INFO] \"${local_port}\" is successfully stopped"
                 time=0
                 break
             fi
@@ -471,7 +475,7 @@ function stop_one(){
         local port=`echo "${yaml%%.yaml}" | awk -F '/' '{print $NF}'`
         exec_cmd "kill -9 $pid > /dev/null 2>&1"
         test $? -ne 0 && echo "[ERROR] Failed to stop node \"${port}\"" >&2 && return 8
-        echo "[INFO] \"${port}\" is successfully stoped"
+        echo "[INFO] \"${port}\" is successfully stopped"
         return 0
     fi
 
@@ -488,10 +492,10 @@ function check_list(){
     if [ "${PORT}" != "" ]; then
         ls "${CONF_LCOAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
         test $? -ne 0 && echo "[ERROR] Failed to find port \"${PORT}\" yaml file" >&2 && exit 9
-    elif [ "${TYPE}" != "" ]; then
-        case "${TYPE}" in
+    elif [ "${ROLE}" != "" ]; then
+        case "${ROLE}" in
             config | shard | router | replset | standalone )      ;;  
-            * )         echo "[ERROR] Unrecognized type \"${TYPE}\", the value of \"--type\" can only be <router|conf|shard>" >&2
+            * )         echo "[ERROR] Unrecognized role \"${ROLE}\", the value of \"--role\" can only be <router|config|shard|replset|standalone>" >&2
                         exit 1
                         ;;
         esac
@@ -502,8 +506,8 @@ function list(){
     local file_array=(``)
     if [ "${PORT}" != "" ]; then
         file_array=("${PORT}.yaml")
-    elif [ "${TYPE}" != "" ]; then
-        case "${TYPE}" in
+    elif [ "${ROLE}" != "" ]; then
+        case "${ROLE}" in
             config )        file_array=(`grep -rlE '^ *clusterRole *: *configsvr *$' "${CONF_LCOAL_PATH}" | awk -F '/' '{print $NF}'`)
                             ;;
             shard )         file_array=(`grep -rlE '^ *clusterRole *: *shardsvr *$' "${CONF_LCOAL_PATH}" | awk -F '/' '{print $NF}'`)
@@ -522,7 +526,7 @@ function list(){
                                 file_array=()
                             fi
                             ;;
-            * )             echo "[ERROR] Unrecognized type \"${TYPE}\"" >&2
+            * )             echo "[ERROR] Unrecognized role \"${ROLE}\"" >&2
                             exit 1
                             ;;
         esac
@@ -540,7 +544,7 @@ function list_one(){
     local yaml="${1}"
     local port=`echo "${yaml%%.yaml}" | awk -F '/' '{print $NF}'`
     local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
-    local replSetName=`grep -E '^ *replSetName *:' "${yaml}" | sed 's/^ *replSetName *: *"\+\(.*\)"\+ */\1/'`
+    local replSetName=`grep -E '^ *replSetName *:' "${yaml}" | sed 's/^ *replSetName *: *\(.*\) */\1/' | sed 's/"\(.*\)"/\1/'`
     local cluster_role
     local type
     local dbpath
@@ -592,6 +596,32 @@ function check_remove(){
     else
         echo "[WARNING] Nothing to remove" && exit 1
     fi
+
+    local yaml="${CONF_LCOAL_PATH}/${PORT}.yaml"
+    # check is mongos
+    local is_mongos=`grep -rlE '^ *configDB *:.*' "${yaml}"`
+    # check dbpath
+    local dbpath=`get_dbpath_from_yaml "${yaml}"`
+    test $? -ne 0 && echo "[ERROR] Unable to find dbpath in file \"${yaml}\"" >&2 && exit 6
+    if [[ "${dbpath}" != "" ]]; then
+        exec_cmd "test -w ${dbpath}"
+        test $? -ne 0 && echo "[ERROR] There is no permission to delete \"${dbpath}\"" && exit 6
+    elif [ "${is_mongos}" == "" ]; then
+        echo "[ERROR] Unable to find dbpath in file \"${yaml}\"" >&2 && exit 6
+    fi
+
+    # check log type
+    local is_syslog=`cat "${yaml}" | grep "destination" | grep "syslog"`
+    # check logpath
+    local logpath=`get_logpath_from_yaml "${yaml}"`
+    test $? -ne 0 && echo "[ERROR] Unable to find logpath in file \"${yaml}\"" >&2 && exit 6
+    if [ "${logpath}" != "" ]; then
+        # without mongod.log
+        exec_cmd "test -w ${logpath%/*}"
+        test $? -ne 0 && echo "[ERROR] There is no permission to delete \"${logpath%/*}\"" && exit 6
+    elif [[ "${is_syslog}" == "" && "${is_mongos}" != "" ]]; then
+        echo "[ERROR] Unable to find logpath in file \"${yaml}\"" >&2 && exit 5
+    fi
 }
 
 function remove(){
@@ -617,12 +647,7 @@ function remove_one(){
     test "${pid}" != "" && echo "[ERROR] \"${PORT}\" is running" && exit 6
 
     local dbpath=`get_dbpath_from_yaml "${yaml}"`
-    rc=$?
-    test $rc -ne 0 && echo "[ERROR] Failed to find dbpath with port \"${PORT}\"" >&2 && exit 6
-
     local logpath=`get_logpath_from_yaml "${yaml}"`
-    rc=$?
-    test $rc -ne 0 && echo "[ERROR] Failed to find logpath with port \"${PORT}\"" >&2 && exit 6
 
     exec_cmd "rm -f ${yaml}"
     rc=$?
@@ -632,8 +657,6 @@ function remove_one(){
         exec_cmd "rm -rf ${dbpath}"
         rc=$?
         test $rc -ne 0 && echo "[ERROR] Failed to remove dbpath \"${dbpath}\"" >&2 && exit 6
-    else
-        echo "[WARNING] Unable to find dbpath in file \"${yaml}\""
     fi
 
     test "${dbpath}" == "${logpath%/*}" && return $rc
@@ -644,14 +667,13 @@ function remove_one(){
         exec_cmd "rm -rf ${logpath%/*}"
         rc=$?
         test $rc -ne 0 && echo "[ERROR] Failed to remove logpath \"${logpath%/*}\"" >&2 && exit 6
-    else
-        echo "[WARNING] Unable to find logpath in file \"${yaml}\""
     fi
 
     return $rc
 }
 
 function check_init(){
+    # check --config file exist
     if [ "${CONFIG_FILE}" != "" ]; then
         ls "${CONFIG_FILE}" > /dev/null 2>&1
         test $? -ne 0 && echo "[ERROR] File \"${CONFIG_FILE}\" does not exist" >&2 && exit 9
@@ -659,33 +681,36 @@ function check_init(){
         echo "[ERROR] Nothing to init" >&2 && exit 1
     fi
 
+    # check port in --config file
     local port=`grep -E '^ *port *: *[0-9]+ *$' "${CONFIG_FILE}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
     test "${port}" == "" && echo "[ERROR] Unable to find port in file \"${CONFIG_FILE}\"" >&2 && exit 9
+
+    # check port.yaml does not exist in conf/local
     local yaml="${CONF_LCOAL_PATH}/${port}.yaml"
     ls "${yaml}" > /dev/null 2>&1
     test $? -eq 0 && echo "[ERROR] Port \"${port}\" already in use" >&2 && exit 9
-}
 
-function init(){
-    local port=`grep -E '^ *port *: *[0-9]+ *$'  "${CONFIG_FILE}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
-    local yaml="${CONF_LCOAL_PATH}/${port}.yaml"
+    # check is mongos
+    local is_mongos=`grep -rlE '^ *configDB *:.*' "${CONFIG_FILE}"`
+    # check dbpath
     local dbpath=`get_dbpath_from_yaml "${CONFIG_FILE}"`
-    local dbpath_is_create="false"
-    if [ "${dbpath}" != "" ]; then
+    test $? -ne 0 && echo "[ERROR] Unable to find dbpath in file \"${CONFIG_FILE}\"" >&2 && exit 10
+    if [[ "${dbpath}" != "" ]]; then
         exec_cmd "ls ${dbpath} > /dev/null 2>&1"
         if [ $? == 0 ]; then
             if [ `exec_cmd "ls "${dbpath}" | wc -l"` -ne 0 ]; then
                 echo "[ERROR] The data path directory \"${dbpath}\" is not empty" >&2 && exit 5
             fi
-        else
-            dbpath_is_create="true"
         fi
-    else
-        echo "[WARNING] Unable to find dbpath in file \"${CONFIG_FILE}\""
+    elif [ "${is_mongos}" == "" ]; then
+        echo "[ERROR] Unable to find dbpath in file \"${CONFIG_FILE}\"" >&2 && exit 10
     fi
-    
+
+    # check log type
+    local is_syslog=`cat "${CONFIG_FILE}" | grep "destination" | grep "syslog"`
+    # check logpath
     local logpath=`get_logpath_from_yaml "${CONFIG_FILE}"`
-    local logpath_is_create="false"
+    test $? -ne 0 && echo "[ERROR] Unable to find logpath in file \"${CONFIG_FILE}\"" >&2 && exit 10
     if [ "${logpath}" != "" ]; then
         # without mongod.log
         exec_cmd "ls ${logpath%/*} > /dev/null 2>&1"
@@ -693,12 +718,19 @@ function init(){
             if [ `exec_cmd "ls ${logpath%/*} | wc -l"` -ne 0 ]; then 
                 echo "[ERROR] The log path directory \"${logpath%/*}\" is not empty" >&2 && exit 5
             fi
-        else
-            logpath_is_create="true"
         fi
-    else
-        echo "[WARNING] Unable to find logpath in file \"${CONFIG_FILE}\""
+    elif [[ "${is_syslog}" == "" && "${is_mongos}" != "" ]]; then
+        echo "[ERROR] Unable to find logpath in file \"${CONFIG_FILE}\"" >&2 && exit 5
     fi
+}
+
+function init(){
+    local port=`grep -E '^ *port *: *[0-9]+ *$'  "${CONFIG_FILE}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
+    local yaml="${CONF_LCOAL_PATH}/${port}.yaml"
+    local dbpath=`get_dbpath_from_yaml "${CONFIG_FILE}"`
+    local dbpath_is_create="false"
+    local logpath=`get_logpath_from_yaml "${CONFIG_FILE}"`
+    local is_syslog=`cat "${CONFIG_FILE}" | grep "destination" | grep "syslog"`
 
     exec_cmd "cp ${CONFIG_FILE} ${yaml}"
     test $? -ne 0 && echo "[ERROR] Failed to init node with \"${CONFIG_FILE}\"" >&2 && exit 10
@@ -707,16 +739,17 @@ function init(){
         exec_cmd "mkdir -p ${dbpath}"
         if [ $? -ne 0 ]; then
             echo "[ERROR] Failed to mkdir \"${dbpath}\"" >&2
-            exec_cmd "rm -f ${CONF_LCOAL_PATH}/${port}.yaml"
+            exec_cmd "rm -f ${yaml}"
             exit 4
         fi
+        dbpath_is_create="true"
     fi
 
     if [ "${logpath}" != "" ]; then
         exec_cmd "mkdir -p ${logpath%/*}"
         if [ $? -ne 0 ]; then
             echo "[ERROR] Failed to mkdir \"${logpath%/*}\"" >&2
-            exec_cmd "rm -f ${CONF_LCOAL_PATH}/${port}.yaml"
+            exec_cmd "rm -f ${yaml}"
             test "${dbpath_is_create}" == "true" && exec_cmd "rm -rf ${dbpath}"
             exit 4
         fi
@@ -724,14 +757,77 @@ function init(){
         exec_cmd "touch ${logpath}"
         if [ $? -ne 0 ]; then
             echo "[ERROR] Failed to touch \"${logpath}\"" >&2
-            exec_cmd "rm -f ${CONF_LCOAL_PATH}/${port}.yaml"
+            exec_cmd "rm -f ${yaml}"
             test "${dbpath_is_create}" == "true" && exec_cmd "rm -rf ${dbpath}"
-            test "${logpath_is_create}" == "true" && exec_cmd "rm -rf ${dbpath}"
+            exec_cmd "rm -rf ${logpath%/*}"
             exit 4
         fi
+    elif [[ "${dbpath}" != "" && "${is_syslog}" == "" ]]; then
+        exec_cmd "echo '' >> ${yaml}"
+        exec_cmd "echo 'systemLog:' >> ${yaml}"
+        exec_cmd "echo '  path: ${dbpath}/mongod.log' >> ${yaml}"
     fi
 
     echo "[INFO] Initialized port \"${port}\" successfully"
+}
+
+function check_initdb(){
+    test "${INIT_DBPATH}" == "" && echo "[ERROR] \"initdb\" needs to be uesd with \"--dbpath\"" >&2 && exit 1
+    exec_cmd "ls ${INIT_DBPATH} > /dev/null 2>&1"
+    if [ $? == 0 ]; then
+        exec_cmd "test -w ${INIT_DBPATH}"
+        test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${INIT_DBPATH}\"" && exit 10
+        if [ `exec_cmd "ls "${INIT_DBPATH}" | wc -l"` -ne 0 ]; then
+            echo "[ERROR] The dapath directory \"${INIT_DBPATH}\" is not empty" >&2 && exit 10
+        fi
+    fi
+
+    test "${PORT}" == "" && PORT="27017"
+    ls "${CONF_LCOAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
+    test $? -eq 0 && echo "[ERROR] Port \"${PORT}\" already in use" >&2 && exit 10
+
+    test "${INIT_BINDIP}" == "" && INIT_BINDIP="0.0.0.0"
+
+    exec_cmd "test -w ${CONF_LCOAL_PATH}"
+    test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${CONF_LCOAL_PATH}\"" && exit 10
+}
+
+function initdb(){
+    local yaml="${CONF_LCOAL_PATH}/${PORT}.yaml"
+    local logpath="${INIT_DBPATH}/mongod.log"
+    
+    exec_cmd "touch ${yaml}"
+    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${yaml}\"" >&2 && exit 10
+
+    exec_cmd "mkdir -p ${INIT_DBPATH}"
+    test $? -ne 0 && echo "[ERROR] Failed to mkdir path \"${INIT_DBPATH}\"" >&2 && exec_cmd "rm -f ${yaml}" && exit 10
+
+    local cur_path=`pwd`
+    local real_dbpath
+    cd "${INIT_DBPATH}" && real_dbpath=`pwd` && cd "${cur_path}"
+    test $? -ne 0 && echo "[ERROR] Failed to get path \"${INIT_DBPATH}\" full name" >&2 && exec_cmd "rm -f ${yaml}" && exit 10
+
+    exec_cmd "touch ${real_dbpath}/mongod.log"
+    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${real_dbpath}/mongod.log\"" >&2 && exec_cmd "rm -rf ${yaml} ${real_dbpath}" && exit 10
+
+    exec_cmd "echo 'systemLog:' >> ${yaml}"
+    exec_cmd "echo '  destination: file' >> ${yaml}"
+    exec_cmd "echo '  path: ${real_dbpath}/mongod.log' >> ${yaml}"
+    exec_cmd "echo '  logAppend: true' >> ${yaml}"
+    exec_cmd "echo 'storage:' >> ${yaml}"
+    exec_cmd "echo '  dbPath: ${real_dbpath}' >> ${yaml}"
+    exec_cmd "echo 'processManagement:' >> ${yaml}"
+    exec_cmd "echo '  fork: true' >> ${yaml}"
+    exec_cmd "echo 'net:' >> ${yaml}"
+    exec_cmd "echo '  bindIp: ${INIT_BINDIP}' >> ${yaml}"
+    exec_cmd "echo '  port: ${PORT}' >> ${yaml}"
+
+    if [ "${INIT_REPLNAME}" != "" ]; then
+        exec_cmd "echo 'replication:' >> ${yaml}"
+        exec_cmd "echo '  replSetName: ${INIT_REPLNAME}' >> ${yaml}"
+    fi
+
+    echo "[INFO] Initialized port \"${PORT}\" successfully"
 }
 
 # check <install_path>/conf/local/
@@ -768,15 +864,28 @@ function show_help(){
     echo "Usage:"
     echo "sdb_dds_ctl start <--port=<PORT>|--all> [--execAsCurUser]"
     echo "sdb_dds_ctl stop <--port=<PORT>|--all> [--force] [--execAsCurUser]"
-    echo "sdb_dds_ctl list [--port=<PORT>|--type=<router|conf|shard>] [--execAsCurUser]"
+    echo "sdb_dds_ctl list [--port=<PORT>|--role=<router|config|shard|replset|standalone>] [--execAsCurUser]"
     echo "sdb_dds_ctl init <--config=<FILE>> [--execAsCurUser]"
+    echo "sdb_dds_ctl initdb <--dbpath=<PATH>> [--port=<PORT>] [--replname=<NAME>] [--bindip=<IP>] [--execAsCurUser]"
     echo "sdb_dds_ctl remove <--port=<PORT>> [--execAsCurUser]"
+    echo ""
+    echo "Action"
+    echo "   [ start ]                              start node"
+    echo "   [ stop ]                               stop node"
+    echo "   [ list ]                               list node status"
+    echo "   [ init ]                               init node with config file"
+    echo "   [ initdb ]                             init mongod node with command options"
+    echo "   [ remove ]                             remove the stopped node"
     echo ""
     echo "Command options"
     echo "-h [ --help ]                             help"
     echo "-v [ --version ]                          version"
-    echo "   [ --port ]                             used in \"start|stop|list|remove\", specify a node to operate"
-    echo "   [ --type ] <router|conf|shard>         used in \"list\", specify node type"
+    echo "   [ --port ]                             used in \"start|stop|list|remove|initdb\", specify node port"
+    echo "                                          default 27017 in \"initdb\""
+    echo "   [ --role ]                             used in \"list\", specify node role"
+    echo "   [ --dbpath ]                           used in \"initdb\", sepcify dbpath"
+    echo "   [ --replname ]                         used in \"initdb\", sepcify replname, if not, will create an standalone node"
+    echo "   [ --bindip ]                           used in \"initdb\", sepcify which hosts can access this node, default 0.0.0.0"
     echo "   [ --force ]                            used in \"stop\", specify stop node by force"
     echo "   [ --all ]                              used in \"start|stop\", specify all nodes"
     echo "   [ --execAsCurUser ]                    run command as current user, instead of admin user"
@@ -791,7 +900,7 @@ function show_help(){
 PARAMETER_COUNT=$#
 test $# -eq 0 && { show_help && exit 1; }
 
-ARGS=`getopt -o hv --long all,config:,execAsCurUser,force,port:,type:,help,version -n "${ME}" -- "$@"`
+ARGS=`getopt -o hv --long all,config:,execAsCurUser,force,port:,role:,dbpath:,replname:,bindip:,help,version -n "${ME}" -- "$@"`
 rc=$?
 test $rc -ne 0 && exit $rc
 
@@ -829,7 +938,16 @@ do
         --port )                            PORT="${2}"
                                             shift 2
                                             ;;
-        --type )                            TYPE="${2}"
+        --role )                            ROLE="${2}"
+                                            shift 2
+                                            ;;
+        --dbpath )                          INIT_DBPATH="${2}"
+                                            shift 2
+                                            ;;
+        --replname )                        INIT_REPLNAME="${2}"
+                                            shift 2
+                                            ;;
+        --bindip )                          INIT_BINDIP="${2}"
                                             shift 2
                                             ;;
         -h | --help )                       show_help
@@ -853,11 +971,16 @@ if [ $# -gt 1 ]; then
     exit 1
 fi
 
+check_user
+check_local_path
 
 #process other argument
 MODE="${1}"
 case "${MODE}" in
     init )      check_init
+                shift 1
+                ;;
+    initdb )    check_initdb
                 shift 1
                 ;;
     list )      check_list
@@ -878,7 +1001,5 @@ case "${MODE}" in
                 ;;
 esac
 
-check_user
-check_local_path
 $MODE
 exit $?
