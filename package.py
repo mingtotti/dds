@@ -111,6 +111,12 @@ def remove_file(src):
       else:
          os.remove(src)
 
+def chmod(src, privilege):
+    files = glob.glob(src)
+    for file in files:
+        cmd = 'chmod {} {}'.format(privilege, file)
+        run_command(cmd)
+
 def find_and_copy_libs(opt_mgr):
     binary_file_path = os.path.join(ROOT_PATH, "build/install/bin/mongod")
     lib_output_path = os.path.join(opt_mgr.get_output_path(), 'sequoiadb-dds/lib')
@@ -163,6 +169,7 @@ def check_env():
     run_command('python3 --version')
     run_command('ldd --version')
     run_command('build/install/bin/mongo --version')
+    os.umask(0o022)
 
     # get dds version
     with open('VERSION', 'r') as file:
@@ -180,11 +187,11 @@ def pack_dds(opt_mgr):
     # init output env
     dds_path = os.path.join(opt_mgr.get_output_path(), 'sequoiadb-dds')
     remove_file(dds_path)
-    os.makedirs(dds_path)
+    os.makedirs(dds_path, mode=0o755)
 
-    dirs = ['bin', 'conf', 'lib', 'script', 'licenses']
+    dirs = ['bin', 'conf/local', 'lib', 'script', 'licenses']
     for dir in dirs:
-        os.makedirs(os.path.join(dds_path, dir))
+        os.makedirs(os.path.join(dds_path, dir), mode=0o755)
 
     bin_path = os.path.join(dds_path, 'bin')
 
@@ -220,7 +227,15 @@ def pack_dds(opt_mgr):
 
     # copy ctl tools
     copy_file(os.path.join(src_srcipt_path, "sdb_dds_ctl"), bin_path)
-    
+
+    # change file mode
+    chmod(os.path.join(dds_path, 'VERSION'), '0644')
+    chmod(os.path.join(bin_path, '*'), '0755')
+    chmod(os.path.join(script_path, '*.sh'), '0755')
+    chmod(os.path.join(script_path, 'version.conf'), '0644')
+    chmod(os.path.join(dds_path, 'licenses/*'), '0644')
+    chmod(os.path.join(dds_path, 'lib/*'), '0755')
+
     # make tar file
     print_log("Start making dds tar file")
     tar_file = os.path.join(opt_mgr.get_output_path(), 'sequoiadb-dds.tar.gz')
@@ -236,7 +251,7 @@ def pack_dds_dbginfo(opt_mgr):
     # init output env
     dbg_path = os.path.join(opt_mgr.get_output_path(), 'dbginfo')
     remove_file(dbg_path)
-    os.makedirs(dbg_path)
+    os.makedirs(dbg_path, mode=0o755)
     
     # find debug info files
     debug_files = ['mongod.debug', 'mongos.debug', 'mongo.debug']
@@ -255,6 +270,9 @@ def pack_dds_dbginfo(opt_mgr):
     for file_path in found_files:
         copy_file(file_path, dbg_path)
 
+    # change file mode
+    chmod(os.path.join(dbg_path, '*.debug'), '0755')
+
     # make tar file
     print_log("Start making debug info tar file")
     file_name = 'sequoiadb-dds-dbginfo-{}-linux_{}'.format(DDS_VERSION, CPU_ARCH)
@@ -272,7 +290,7 @@ def main():
     init_log(opt_mgr.get_log())
     check_env()
     if not os.path.exists(opt_mgr.get_output_path()):
-        os.makedirs(opt_mgr.get_output_path())
+        os.makedirs(opt_mgr.get_output_path(), mode=0o755)
     pack_dds(opt_mgr)
 
     if opt_mgr.need_pack_dbg():
