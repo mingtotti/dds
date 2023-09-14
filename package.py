@@ -47,6 +47,11 @@ class OptionsMgr:
             help = 'Package Log File'
         )
 
+        build_group.add_argument(
+            '--pigz', action='store_true',
+            help = 'Enable pigz for rapid compression.(Need to install pigz first)'
+        )
+
     def parse_args(self):
         self.args = self.__parser.parse_args()
 
@@ -64,6 +69,9 @@ class OptionsMgr:
 
     def get_log(self):
         return self.args.log
+
+    def get_pigz(self):
+        return self.args.pigz
 
 def init_log(log_file):
     global LOG_FILE
@@ -164,11 +172,13 @@ def extract_and_copy_tools(opt_mgr):
 
     print_log('Finish extracting archive tools')
 
-def check_env():
+def check_env(opt_mgr):
     global GIT_VERSION, DDS_VERSION, GIT_RELEASE
     run_command('python3 --version')
     run_command('ldd --version')
     run_command('build/install/bin/mongo --version')
+    if (opt_mgr.get_pigz()):
+        run_command('pigz --version')
     os.umask(0o022)
 
     # get dds version
@@ -239,6 +249,9 @@ def pack_dds(opt_mgr):
     # make tar file
     print_log("Start making dds tar file")
     tar_file = os.path.join(opt_mgr.get_output_path(), 'sequoiadb-dds.tar.gz')
+    if (opt_mgr.get_pigz()):
+        run_command('tar --use-compress-program=pigz -cf {} -C {} {}'
+                    .format(tar_file, os.path.dirname(dds_path), os.path.basename(dds_path)))
     with tarfile.open(tar_file, 'w:gz') as tar:
         tar.add(dds_path, arcname = os.path.basename(dds_path))
     print_log("Finish making dds tar file")
@@ -249,7 +262,8 @@ def pack_dds_dbginfo(opt_mgr):
     print_log("Start packing debug info")
 
     # init output env
-    dbg_path = os.path.join(opt_mgr.get_output_path(), 'dbginfo')
+    file_name = 'sequoiadb-dds-dbginfo-{}-linux_{}'.format(DDS_VERSION, CPU_ARCH)
+    dbg_path = os.path.join(opt_mgr.get_output_path(), file_name)
     remove_file(dbg_path)
     os.makedirs(dbg_path, mode=0o755)
     
@@ -275,10 +289,14 @@ def pack_dds_dbginfo(opt_mgr):
 
     # make tar file
     print_log("Start making debug info tar file")
-    file_name = 'sequoiadb-dds-dbginfo-{}-linux_{}'.format(DDS_VERSION, CPU_ARCH)
     tar_name = file_name + '.tar.gz'
-    with tarfile.open(os.path.join(opt_mgr.get_output_path(), tar_name), 'w:gz') as tar:
-        tar.add(dbg_path, arcname = file_name)
+    tar_file = os.path.join(opt_mgr.get_output_path(), tar_name)
+    if (opt_mgr.get_pigz()):
+        run_command('tar --use-compress-program=pigz -cf {} -C {} {}'
+                    .format(tar_file, os.path.dirname(dbg_path), os.path.basename(dbg_path)))
+    else:
+        with tarfile.open(tar_file, 'w:gz') as tar:
+            tar.add(dbg_path, arcname = file_name)
     print_log("Finish making debug info tar file")
 
     print_log("Finish packing debug info")
@@ -288,7 +306,7 @@ def main():
     opt_mgr = OptionsMgr()
     opt_mgr.parse_args()
     init_log(opt_mgr.get_log())
-    check_env()
+    check_env(opt_mgr)
     if not os.path.exists(opt_mgr.get_output_path()):
         os.makedirs(opt_mgr.get_output_path(), mode=0o755)
     pack_dds(opt_mgr)
