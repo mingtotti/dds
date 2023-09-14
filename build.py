@@ -37,10 +37,13 @@ def generate_version_file(argv):
         file.write('SequoiaDB(DDS) version: {}\n'.format(DDS_VERSION))
         file.write('Release: {}\n'.format(git_release))
         file.write('Git version: {}\n'.format(git_version))
-        file.write(time_string)
         # generate compile type
         if "--dbg" in argv:
-            file.write('(Debug)')
+            last_string = time_string + '(Debug)'
+        else:
+            last_string = time_string
+        file.write(last_string + '\n')
+
 
 
 def main():
