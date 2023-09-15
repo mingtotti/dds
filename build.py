@@ -47,7 +47,9 @@ def generate_version_file(argv):
 
 
 def main():
-    subprocess.run("python3 buildscripts/scons.py --variables-files=env.py --disable-warnings-as-errors " + " ".join(sys.argv[1:]), shell=True )
+    build_process = subprocess.run("python3 buildscripts/scons.py --variables-files=env.py --disable-warnings-as-errors " + " ".join(sys.argv[1:]), shell=True )
+    if build_process.returncode:
+        sys.exit(build_process.returncode)
     generate_version_file(sys.argv)
 
 if __name__ == '__main__':
