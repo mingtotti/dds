@@ -25,7 +25,7 @@
  *    delete this exception statement from your version. If you delete this
  *    exception statement from all source files in the program, then also delete
  *    it in the license file.
- */sssssssssssssssssssssss
+ */
 
 #include <string.h>    // for `::strerror`
 #include <sys/stat.h>  // for `::chmod`
