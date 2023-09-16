@@ -38,7 +38,6 @@ PORT_ARRAY=()
 PORT_COUNT=0
 JOB_COUNT_I=0
 
-
 # stop node wait
 TIMEOUTLIMIT=60
 
@@ -658,7 +657,6 @@ function remove_one(){
     test $rc -ne 0 && echo "[ERROR] Failed to remove yaml file \"${yaml}\"" >&2 && exit 6
 
     if [ "${dbpath}" != "" ]; then
-        #echo "${dbpath}/*"
         exec_cmd "rm -rf ${dbpath}"
         rc=$?
         test $rc -ne 0 && echo "[ERROR] Failed to remove dbpath \"${dbpath}\"" >&2 && exit 6
@@ -669,7 +667,6 @@ function remove_one(){
     # -f, is a normal file
     if [[ "${logpath}" != "" && -f "${logpath}" ]]; then
         # remove the entire directory with where the log files reside
-        #echo "${logpath%/*}/*"
         exec_cmd "rm -rf ${logpath%/*}"
         rc=$?
         test $rc -ne 0 && echo "[ERROR] Failed to remove logpath \"${logpath%/*}\"" >&2 && exit 6
@@ -714,7 +711,7 @@ function check_init(){
 
     # check log type
     local is_syslog=`cat "${CONFIG_FILE}" | grep "destination" | grep "syslog"`
-    #check logpath
+    # check logpath
     local logpath=`get_logpath_from_yaml "${CONFIG_FILE}"`
     test $? -ne 0 && echo "[ERROR] Unable to find logpath in file \"${CONFIG_FILE}\"" >&2 && exit 10
     if [ "${logpath}" != "" ]; then
@@ -867,7 +864,7 @@ function check_initrt(){
         fi
     fi
 
-    test "${PORT}" == "" && PORT="28017"
+    test "${PORT}" == "" && PORT="27017"
     ls "${CONF_LCOAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
     test $? -eq 0 && echo "[ERROR] Port \"${PORT}\" already in use" >&2 && exit 10
 
@@ -962,7 +959,7 @@ function show_help(){
     echo "-h [ --help ]                             help"
     echo "-v [ --version ]                          version"
     echo "   [ --port ]                             used in \"start|stop|list|remove|initdb\", specify node port"
-    echo "                                          default 27017 in \"initdb\", default 28017 in \"initrt\""
+    echo "                                          default 27017 in \"initdb|initrt\""
     echo "   [ --all ]                              used in \"start|stop\", specify all nodes"
     echo "   [ --force ]                            used in \"stop\", specify stop node by force"
     echo "   [ --config ]                           used in \"init\", specify yaml file to init a node"
