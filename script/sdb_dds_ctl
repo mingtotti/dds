@@ -550,7 +550,7 @@ function list_one(){
     local replSetName=`grep -E '^ *replSetName *:' "${yaml}" | sed 's/^ *replSetName *: *\(.*\) */\1/' | sed 's/"\(.*\)"/\1/'`
     local cluster_role
     local type
-    local dbpath
+    local dbpath=`get_dbpath_from_yaml "${yaml}"`
     local logpath
     local status
     local start_time=`ps -eo lstart,pid | grep -w "${pid}$" | awk '{print $1,$2,$3,$4,$5}'`
@@ -576,6 +576,8 @@ function list_one(){
         else
             cluster_role="-"
             type="router"
+            local logpath=`get_logpath_from_yaml "${yaml}"`
+            dbpath="${logpath%/*}"
         fi
     # other
     elif [[ `grep -E '^ *replSetName *:.*' "${yaml}"` != "" ]]; then
@@ -587,7 +589,6 @@ function list_one(){
     fi
 
     test `echo "${pid}" | wc -l` -gt 1 && pid="-" && start_time='-' && status="waiting"
-    dbpath=`get_dbpath_from_yaml "${yaml}"`
     test "${dbpath}" == "" && dbpath="-"
     printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath 
 }
@@ -829,8 +830,6 @@ function initdb(){
     exec_cmd "echo '  logAppend: true' >> ${yaml}"
     exec_cmd "echo 'storage:' >> ${yaml}"
     exec_cmd "echo '  dbPath: ${real_dbpath}' >> ${yaml}"
-    exec_cmd "echo 'processManagement:' >> ${yaml}"
-    exec_cmd "echo '  fork: true' >> ${yaml}"
     exec_cmd "echo 'net:' >> ${yaml}"
     exec_cmd "echo '  bindIp: ${INIT_BINDIP}' >> ${yaml}"
     exec_cmd "echo '  port: ${PORT}' >> ${yaml}"
@@ -876,7 +875,6 @@ function check_initrt(){
 
 function initrt(){
     local yaml="${CONF_LCOAL_PATH}/${PORT}.yaml"
-    local logpath="${INIT_DBPATH}/mongod.log"
     
     exec_cmd "touch ${yaml}"
     test $? -ne 0 && echo "[ERROR] Failed to touch file \"${yaml}\"" >&2 && exit 10
@@ -889,15 +887,13 @@ function initrt(){
     cd "${INIT_DBPATH}" && real_dbpath=`pwd` && cd "${cur_path}"
     test $? -ne 0 && echo "[ERROR] Failed to get path \"${INIT_DBPATH}\" full name" >&2 && exec_cmd "rm -f ${yaml}" && exit 10
 
-    exec_cmd "touch ${real_dbpath}/mongod.log"
-    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${real_dbpath}/mongod.log\"" >&2 && exec_cmd "rm -rf ${yaml} ${real_dbpath}" && exit 10
+    exec_cmd "touch ${real_dbpath}/mongos.log"
+    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${real_dbpath}/mongos.log\"" >&2 && exec_cmd "rm -rf ${yaml} ${real_dbpath}" && exit 10
 
     exec_cmd "echo 'systemLog:' >> ${yaml}"
     exec_cmd "echo '  destination: file' >> ${yaml}"
-    exec_cmd "echo '  path: ${real_dbpath}/mongod.log' >> ${yaml}"
+    exec_cmd "echo '  path: ${real_dbpath}/mongos.log' >> ${yaml}"
     exec_cmd "echo '  logAppend: true' >> ${yaml}"
-    exec_cmd "echo 'processManagement:' >> ${yaml}"
-    exec_cmd "echo '  fork: true' >> ${yaml}"
     exec_cmd "echo 'net:' >> ${yaml}"
     exec_cmd "echo '  bindIp: ${INIT_BINDIP}' >> ${yaml}"
     exec_cmd "echo '  port: ${PORT}' >> ${yaml}"
@@ -958,7 +954,7 @@ function show_help(){
     echo "Command options"
     echo "-h [ --help ]                             help"
     echo "-v [ --version ]                          version"
-    echo "   [ --port ]                             used in \"start|stop|list|remove|initdb\", specify node port"
+    echo "   [ --port ]                             used in \"start|stop|list|remove|initdb|initrt\", specify node port"
     echo "                                          default 27017 in \"initdb|initrt\""
     echo "   [ --all ]                              used in \"start|stop\", specify all nodes"
     echo "   [ --force ]                            used in \"stop\", specify stop node by force"
