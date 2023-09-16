@@ -25,6 +25,9 @@ PORT=
 INIT_DBPATH=
 INIT_BINDIP=
 INIT_REPLNAME=
+INIT_SHARDSVR="false"
+INIT_CONFIGSVR="false"
+INIT_CONFIGDB=
 
 INSTALL_PATH=
 CONF_LCOAL_PATH=
@@ -34,6 +37,7 @@ JOB_PIDS=()
 PORT_ARRAY=()
 PORT_COUNT=0
 JOB_COUNT_I=0
+
 
 # stop node wait
 TIMEOUTLIMIT=60
@@ -654,6 +658,7 @@ function remove_one(){
     test $rc -ne 0 && echo "[ERROR] Failed to remove yaml file \"${yaml}\"" >&2 && exit 6
 
     if [ "${dbpath}" != "" ]; then
+        #echo "${dbpath}/*"
         exec_cmd "rm -rf ${dbpath}"
         rc=$?
         test $rc -ne 0 && echo "[ERROR] Failed to remove dbpath \"${dbpath}\"" >&2 && exit 6
@@ -664,6 +669,7 @@ function remove_one(){
     # -f, is a normal file
     if [[ "${logpath}" != "" && -f "${logpath}" ]]; then
         # remove the entire directory with where the log files reside
+        #echo "${logpath%/*}/*"
         exec_cmd "rm -rf ${logpath%/*}"
         rc=$?
         test $rc -ne 0 && echo "[ERROR] Failed to remove logpath \"${logpath%/*}\"" >&2 && exit 6
@@ -708,7 +714,7 @@ function check_init(){
 
     # check log type
     local is_syslog=`cat "${CONFIG_FILE}" | grep "destination" | grep "syslog"`
-    # check logpath
+    #check logpath
     local logpath=`get_logpath_from_yaml "${CONFIG_FILE}"`
     test $? -ne 0 && echo "[ERROR] Unable to find logpath in file \"${CONFIG_FILE}\"" >&2 && exit 10
     if [ "${logpath}" != "" ]; then
@@ -773,12 +779,22 @@ function init(){
 
 function check_initdb(){
     test "${INIT_DBPATH}" == "" && echo "[ERROR] \"initdb\" needs to be uesd with \"--dbpath\"" >&2 && exit 1
+
+    if [[ "${INIT_CONFIGSVR}" == "true" && "${INIT_SHARDSVR}" == "true" ]]; then
+        echo "[ERROR] \"--shardsvr\" and \"--configsvr\" cannot be specified at the same time" >&2
+        exit 1
+    fi
+
+    if [[ "${INIT_CONFIGSVR}" == "true" || "${INIT_SHARDSVR}" == "true" ]]; then
+        test "${INIT_REPLNAME}" == "" && echo "[ERROR] \"--shardsvr\" or \"--configsvr\" must be used with \"--replname\"" >&2 && exit 1
+    fi
+
     exec_cmd "ls ${INIT_DBPATH} > /dev/null 2>&1"
     if [ $? == 0 ]; then
         exec_cmd "test -w ${INIT_DBPATH}"
         test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${INIT_DBPATH}\"" && exit 10
         if [ `exec_cmd "ls "${INIT_DBPATH}" | wc -l"` -ne 0 ]; then
-            echo "[ERROR] The dapath directory \"${INIT_DBPATH}\" is not empty" >&2 && exit 10
+            echo "[ERROR] The dbpath directory \"${INIT_DBPATH}\" is not empty" >&2 && exit 10
         fi
     fi
 
@@ -827,6 +843,70 @@ function initdb(){
         exec_cmd "echo '  replSetName: ${INIT_REPLNAME}' >> ${yaml}"
     fi
 
+    if [ "${INIT_CONFIGSVR}" == "true" ]; then
+        exec_cmd "echo 'sharding:' >> ${yaml}"
+        exec_cmd "echo '  clusterRole: configsvr' >> ${yaml}"
+    elif [ "${INIT_SHARDSVR}" == "true" ]; then
+        exec_cmd "echo 'sharding:' >> ${yaml}"
+        exec_cmd "echo '  clusterRole: shardsvr' >> ${yaml}"
+    fi
+
+    echo "[INFO] Initialized port \"${PORT}\" successfully"
+}
+
+function check_initrt(){
+    test "${INIT_DBPATH}" == "" && echo "[ERROR] \"initrt\" needs to be uesd with \"--dbpath\"" >&2 && exit 1
+    test "${INIT_CONFIGDB}" == "" && echo "[ERROR] \"initrt\" needs to be uesd with \"--configdb\"" >&2 && exit 1
+
+    exec_cmd "ls ${INIT_DBPATH} > /dev/null 2>&1"
+    if [ $? == 0 ]; then
+        exec_cmd "test -w ${INIT_DBPATH}"
+        test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${INIT_DBPATH}\"" && exit 10
+        if [ `exec_cmd "ls "${INIT_DBPATH}" | wc -l"` -ne 0 ]; then
+            echo "[ERROR] The dbpath directory \"${INIT_DBPATH}\" is not empty" >&2 && exit 10
+        fi
+    fi
+
+    test "${PORT}" == "" && PORT="28017"
+    ls "${CONF_LCOAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
+    test $? -eq 0 && echo "[ERROR] Port \"${PORT}\" already in use" >&2 && exit 10
+
+    test "${INIT_BINDIP}" == "" && INIT_BINDIP="0.0.0.0"
+
+    exec_cmd "test -w ${CONF_LCOAL_PATH}"
+    test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${CONF_LCOAL_PATH}\"" && exit 10
+}
+
+function initrt(){
+    local yaml="${CONF_LCOAL_PATH}/${PORT}.yaml"
+    local logpath="${INIT_DBPATH}/mongod.log"
+    
+    exec_cmd "touch ${yaml}"
+    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${yaml}\"" >&2 && exit 10
+
+    exec_cmd "mkdir -p ${INIT_DBPATH}"
+    test $? -ne 0 && echo "[ERROR] Failed to mkdir path \"${INIT_DBPATH}\"" >&2 && exec_cmd "rm -f ${yaml}" && exit 10
+
+    local cur_path=`pwd`
+    local real_dbpath
+    cd "${INIT_DBPATH}" && real_dbpath=`pwd` && cd "${cur_path}"
+    test $? -ne 0 && echo "[ERROR] Failed to get path \"${INIT_DBPATH}\" full name" >&2 && exec_cmd "rm -f ${yaml}" && exit 10
+
+    exec_cmd "touch ${real_dbpath}/mongod.log"
+    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${real_dbpath}/mongod.log\"" >&2 && exec_cmd "rm -rf ${yaml} ${real_dbpath}" && exit 10
+
+    exec_cmd "echo 'systemLog:' >> ${yaml}"
+    exec_cmd "echo '  destination: file' >> ${yaml}"
+    exec_cmd "echo '  path: ${real_dbpath}/mongod.log' >> ${yaml}"
+    exec_cmd "echo '  logAppend: true' >> ${yaml}"
+    exec_cmd "echo 'processManagement:' >> ${yaml}"
+    exec_cmd "echo '  fork: true' >> ${yaml}"
+    exec_cmd "echo 'net:' >> ${yaml}"
+    exec_cmd "echo '  bindIp: ${INIT_BINDIP}' >> ${yaml}"
+    exec_cmd "echo '  port: ${PORT}' >> ${yaml}"
+    exec_cmd "echo 'sharding:' >> ${yaml}"
+    exec_cmd "echo '  configDB: \"${INIT_CONFIGDB}\"' >> ${yaml}"
+
     echo "[INFO] Initialized port \"${PORT}\" successfully"
 }
 
@@ -857,7 +937,6 @@ function get_logpath_from_yaml(){
 
 function show_version(){
     cat "${INSTALL_PATH}/VERSION"
-    echo ""
 }
 
 function show_help(){
@@ -866,7 +945,8 @@ function show_help(){
     echo "sdb_dds_ctl stop <--port=<PORT>|--all> [--force] [--execAsCurUser]"
     echo "sdb_dds_ctl list [--port=<PORT>] [--execAsCurUser]"
     echo "sdb_dds_ctl init <--config=<FILE>> [--execAsCurUser]"
-    echo "sdb_dds_ctl initdb <--dbpath=<PATH>> [--port=<PORT>] [--replname=<NAME>] [--bindip=<IP>] [--execAsCurUser]"
+    echo "sdb_dds_ctl initdb <--path=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--replname=<NAME> [--shard|--config]] [--execAsCurUser]"
+    echo "sdb_dds_ctk initrt <--path=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--configdb=<\"REPLNAME/HOST:IP[,HOST:IP,...]\">] [--execAsCurUser]"
     echo "sdb_dds_ctl remove <--port=<PORT>> [--execAsCurUser]"
     echo ""
     echo "Action"
@@ -875,21 +955,26 @@ function show_help(){
     echo "   [ list ]                               list node status"
     echo "   [ init ]                               init node with config file"
     echo "   [ initdb ]                             init db node with command options"
+    echo "   [ initrt ]                             init router node with command options"
     echo "   [ remove ]                             remove the stopped node"
     echo ""
     echo "Command options"
     echo "-h [ --help ]                             help"
     echo "-v [ --version ]                          version"
     echo "   [ --port ]                             used in \"start|stop|list|remove|initdb\", specify node port"
-    echo "                                          default 27017 in \"initdb\""
-#    echo "   [ --role ]                             used in \"list\", specify node role"
-    echo "   [ --dbpath ]                           used in \"initdb\", sepcify dbpath"
-    echo "   [ --replname ]                         used in \"initdb\", sepcify replname, if not, will create an standalone node"
-    echo "   [ --bindip ]                           used in \"initdb\", sepcify which hosts can access this node, default 0.0.0.0"
-    echo "   [ --force ]                            used in \"stop\", specify stop node by force"
+    echo "                                          default 27017 in \"initdb\", default 28017 in \"initrt\""
     echo "   [ --all ]                              used in \"start|stop\", specify all nodes"
-    echo "   [ --execAsCurUser ]                    run command as current user, instead of admin user"
+    echo "   [ --force ]                            used in \"stop\", specify stop node by force"
     echo "   [ --config ]                           used in \"init\", specify yaml file to init a node"
+#    echo "   [ --role ]                             used in \"list\", specify node role"
+    echo "   [ --dbpath ]                           used in \"initdb|initrt\", sepcify an empty path to store data and log"
+    echo "   [ --bindip ]                           used in \"initdb|initrt\", sepcify which hosts can access this node, default 0.0.0.0"
+    echo "   [ --replname ]                         used in \"initdb\", sepcify replname, if not, will create an standalone node"
+    echo "   [ --shardsvr ]                         used in \"initdb\", declare the node type is shardsvr"
+    echo "   [ --configsvr ]                        used in \"initdb\", declare the node type is configsvr"
+    echo "   [ --configdb ]                         used in \"initrt\", sepcify the config db replname, the host and the port of all nodes in the config db for router to use"
+    echo "                                          the format like --configdb=\"REPLNAME/HOST:IP[,HOST:IP,...]\""
+    echo "   [ --execAsCurUser ]                    run command as current user, instead of admin user"
 }
 
 ##################################
@@ -900,7 +985,7 @@ function show_help(){
 PARAMETER_COUNT=$#
 test $# -eq 0 && { show_help && exit 1; }
 
-ARGS=`getopt -o hv --long all,config:,execAsCurUser,force,port:,dbpath:,replname:,bindip:,help,version -n "${ME}" -- "$@"`
+ARGS=`getopt -o hv --long all,config:,execAsCurUser,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,help,version -n "${ME}" -- "$@"`
 rc=$?
 test $rc -ne 0 && exit $rc
 
@@ -950,6 +1035,15 @@ do
         --bindip )                          INIT_BINDIP="${2}"
                                             shift 2
                                             ;;
+        --shardsvr )                        INIT_SHARDSVR="true"
+                                            shift 1
+                                            ;;
+        --configsvr )                       INIT_CONFIGSVR="true"
+                                            shift 1
+                                            ;;
+        --configdb )                        INIT_CONFIGDB="${2}"
+                                            shift 2
+                                            ;;
         -h | --help )                       show_help
                                             exit 0
                                             ;;
@@ -981,6 +1075,9 @@ case "${MODE}" in
                 shift 1
                 ;;
     initdb )    check_initdb
+                shift 1
+                ;;
+    initrt )    check_initrt
                 shift 1
                 ;;
     list )      check_list
