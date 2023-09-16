@@ -536,7 +536,7 @@ function list(){
     else
         file_array=(`ls "${CONF_LCOAL_PATH}/"`)
     fi
-    printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" "pid" "port" "replSetName" "cluster_role" "type" "start_time" "status" "dbpath"
+    printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" "pid" "port" "replset_name" "cluster_role" "type" "start_time" "status" "dbpath"
     for fname in "${file_array[@]}"
     do
         list_one "${CONF_LCOAL_PATH}/${fname}"
