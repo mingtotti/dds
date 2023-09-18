@@ -938,8 +938,8 @@ function show_help(){
     echo "sdb_dds_ctl stop <--port=<PORT>|--all> [--force] [--execAsCurUser]"
     echo "sdb_dds_ctl list [--port=<PORT>] [--execAsCurUser]"
     echo "sdb_dds_ctl init <--config=<FILE>> [--execAsCurUser]"
-    echo "sdb_dds_ctl initdb <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--replname=<NAME> [--shard|--config]] [--execAsCurUser]"
-    echo "sdb_dds_ctk initrt <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--configdb=<\"REPLNAME/HOST:IP[,HOST:IP,...]\">] [--execAsCurUser]"
+    echo "sdb_dds_ctl initdb <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--replname=<NAME> [--shardsvr|--configsvr]] [--execAsCurUser]"
+    echo "sdb_dds_ctl initrt <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--configdb=<\"REPLNAME/HOST:PORT[,HOST:PORT,...]\">] [--execAsCurUser]"
     echo "sdb_dds_ctl remove <--port=<PORT>> [--execAsCurUser]"
     echo ""
     echo "Action"
@@ -966,7 +966,7 @@ function show_help(){
     echo "   [ --shardsvr ]                         used in \"initdb\", declare the node type is shardsvr"
     echo "   [ --configsvr ]                        used in \"initdb\", declare the node type is configsvr"
     echo "   [ --configdb ]                         used in \"initrt\", sepcify the config db replname, the host and the port of all nodes in the config db for router to use"
-    echo "                                          the format like --configdb=\"REPLNAME/HOST:IP[,HOST:IP,...]\""
+    echo "                                          the format like --configdb=\"REPLNAME/HOST:PORT[,HOST:PORT,...]\""
     echo "   [ --execAsCurUser ]                    run command as current user, instead of admin user"
 }
 
