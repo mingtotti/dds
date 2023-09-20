@@ -16,7 +16,6 @@
 ME=$(basename "$0")
 CONFIG_FILE=
 IS_ALL_PORT="false"
-EXEC_AS_CUR_USER="false"
 STOP_BY_FORCE="false"
 ROLE=
 MODE=
@@ -50,7 +49,7 @@ function check_user()
     . "${SYS_CONF_FILE}"
     DDS_USER="${USER}"
     
-    if [[ "${cur_user}" != "${DDS_USER}" && "${cur_user}" != "root" && "${EXEC_AS_CUR_USER}" != "true" ]]; then
+    if [[ "${cur_user}" != "${DDS_USER}" && "${cur_user}" != "root" ]]; then
         echo "[ERROR] ${ME} requires USER [${DDS_USER}] permission" >&2
         exit 11
     fi
@@ -61,9 +60,9 @@ function exec_cmd()
     local cmd="${1}"
     local cur_user=`whoami`
 
-    if [[ "${cur_user}" == "root" && "${EXEC_AS_CUR_USER}" == "false" ]]; then
+    if [[ "${cur_user}" == "root" ]]; then
         su "${DDS_USER}" -c "${cmd}"
-    elif [[ "${EXEC_AS_CUR_USER}" == "true" || "${cur_user}" == "${DDS_USER}" ]]; then
+    elif [[ "${cur_user}" == "${DDS_USER}" ]]; then
         eval "${cmd}"
     fi
     return $?
@@ -74,9 +73,9 @@ function exec_cmd_with_pid()
     local cmd="${1}"
     local cur_user=`whoami`
 
-    if [[ "${cur_user}" == "root" && "${EXEC_AS_CUR_USER}" == "false" ]]; then
+    if [[ "${cur_user}" == "root" ]]; then
         su "${DDS_USER}" -c "${cmd}"
-    elif [[ "${EXEC_AS_CUR_USER}" == "true" || "${cur_user}" == "${DDS_USER}" ]]; then
+    elif [[ "${cur_user}" == "${DDS_USER}" ]]; then
         eval "${cmd}"
     fi
     local rc=$?
@@ -119,17 +118,16 @@ function start(){
         if [ "${JOB_PIDS[0]}" == "" ]; then
             pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${PORT}.yaml" | grep -v "grep" | awk '{print $2}'`
             if [ "${pid}" == "" ]; then
-                echo "[ERROR] Failed to start node \"${PORT}\"" >&2
+                echo "[ERROR] Failed to start node \"${PORT}\"" >&2 && exit 7
             else
                 echo "[INFO] \"${PORT}\" is successfully started"
             fi
         elif [ `ps -ef | grep -w "${JOB_PIDS[0]}" | grep -v "grep" | grep -E "mongos|mongod" | wc -l` -gt 1 ]; then
             echo "[WARNING] \"${PORT}\" may be an waiting node"
             echo "[INFO] \"${PORT}\" is successfully started"
-            return 0
         else
             wait ${JOB_PIDS[0]}
-            test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LCOAL_PATH}/${PORT}.yaml" >&2 && exit 7
+            test $? -ne 0 && echo "[ERROR] Failed to start node \"${PORT}\"" >&2 && exit 7
             echo "[INFO] \"${PORT}\" is successfully started"
         fi
         return 0
@@ -248,7 +246,6 @@ function start(){
                 test $time -eq 10 && echo "[WARNING] \"${PORT_ARRAY[$i]}\" may be an waiting node" && break
             done
             echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
-            return 0
         fi
         wait ${JOB_PIDS[$i]}
         test $rc -ne 0 && echo "[ERROR] Failed to start node \"${PORT_ARRAY[$i]}\"" >&2 && rc=7 && continue
@@ -378,7 +375,7 @@ function stop(){
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         stop_one "${CONF_LCOAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to stop conf node with \"${fname}\"" >&2 && rc=8
+        test $? -ne 0 && echo "[ERROR] Failed to stop config node with \"${fname}\"" >&2 && rc=8
     done
 
     sleep $wait_time
@@ -393,7 +390,7 @@ function stop(){
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         stop_one "${CONF_LCOAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to stop conf node with \"${fname}\"" >&2 && rc=8
+        test $? -ne 0 && echo "[ERROR] Failed to stop replset node with \"${fname}\"" >&2 && rc=8
     done
 
     sleep $wait_time
@@ -408,7 +405,7 @@ function stop(){
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         stop_one "${CONF_LCOAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to stop conf node with \"${fname}\"" >&2 && rc=8
+        test $? -ne 0 && echo "[ERROR] Failed to stop standalone node with \"${fname}\"" >&2 && rc=8
     done
 
     local time=0
@@ -677,7 +674,7 @@ function remove_one(){
 }
 
 function check_init(){
-    # check --config file exist
+    # check --configfile file exist
     if [ "${CONFIG_FILE}" != "" ]; then
         ls "${CONFIG_FILE}" > /dev/null 2>&1
         test $? -ne 0 && echo "[ERROR] File \"${CONFIG_FILE}\" does not exist" >&2 && exit 9
@@ -685,7 +682,7 @@ function check_init(){
         echo "[ERROR] Nothing to init" >&2 && exit 1
     fi
 
-    # check port in --config file
+    # check port in --configfile file
     local port=`grep -E '^ *port *: *[0-9]+ *$' "${CONFIG_FILE}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
     test "${port}" == "" && echo "[ERROR] Unable to find port in file \"${CONFIG_FILE}\"" >&2 && exit 9
 
@@ -723,7 +720,7 @@ function check_init(){
                 echo "[ERROR] The log path directory \"${logpath%/*}\" is not empty" >&2 && exit 5
             fi
         fi
-    elif [[ "${is_syslog}" == "" && "${is_mongos}" != "" ]]; then
+    elif [[ "${is_syslog}" == "" ]]; then
         echo "[ERROR] Unable to find logpath in file \"${CONFIG_FILE}\"" >&2 && exit 5
     fi
 }
@@ -766,10 +763,6 @@ function init(){
             exec_cmd "rm -rf ${logpath%/*}"
             exit 4
         fi
-    elif [[ "${dbpath}" != "" && "${is_syslog}" == "" ]]; then
-        exec_cmd "echo '' >> ${yaml}"
-        exec_cmd "echo 'systemLog:' >> ${yaml}"
-        exec_cmd "echo '  path: ${dbpath}/mongod.log' >> ${yaml}"
     fi
 
     echo "[INFO] Initialized port \"${port}\" successfully"
@@ -904,7 +897,7 @@ function initrt(){
 }
 
 # check <install_path>/conf/local/
-function check_local_path(){
+function check_path(){
     if [ ! -e "${CONF_LCOAL_PATH}" ]; then
         echo "[ERROR] The config path \"${CONF_LCOAL_PATH}\" does not exist" >&2
         exit 4
@@ -934,13 +927,13 @@ function show_version(){
 
 function show_help(){
     echo "Usage:"
-    echo "sdb_dds_ctl start <--port=<PORT>|--all> [--execAsCurUser]"
-    echo "sdb_dds_ctl stop <--port=<PORT>|--all> [--force] [--execAsCurUser]"
-    echo "sdb_dds_ctl list [--port=<PORT>] [--execAsCurUser]"
-    echo "sdb_dds_ctl init <--config=<FILE>> [--execAsCurUser]"
-    echo "sdb_dds_ctl initdb <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--replname=<NAME> [--shardsvr|--configsvr]] [--execAsCurUser]"
-    echo "sdb_dds_ctl initrt <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--configdb=<\"REPLNAME/HOST:PORT[,HOST:PORT,...]\">] [--execAsCurUser]"
-    echo "sdb_dds_ctl remove <--port=<PORT>> [--execAsCurUser]"
+    echo "sdb_dds_ctl start <--port=<PORT>|--all>"
+    echo "sdb_dds_ctl stop <--port=<PORT>|--all> [--force]"
+    echo "sdb_dds_ctl list [--port=<PORT>]"
+    echo "sdb_dds_ctl init <--configfile=<FILE>>"
+    echo "sdb_dds_ctl initdb <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--replname=<NAME> [--shardsvr|--configsvr]]"
+    echo "sdb_dds_ctl initrt <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--configdb=<\"REPLNAME/HOST:PORT[,HOST:PORT,...]\">]"
+    echo "sdb_dds_ctl remove <--port=<PORT>>"
     echo ""
     echo "Action"
     echo "   [ start ]                              start node"
@@ -958,7 +951,7 @@ function show_help(){
     echo "                                          default 27017 in \"initdb|initrt\""
     echo "   [ --all ]                              used in \"start|stop\", specify all nodes"
     echo "   [ --force ]                            used in \"stop\", specify stop node by force"
-    echo "   [ --config ]                           used in \"init\", specify yaml file to init a node"
+    echo "   [ --configfile ]                       used in \"init\", specify yaml file to init a node"
 #    echo "   [ --role ]                             used in \"list\", specify node role"
     echo "   [ --dbpath ]                           used in \"initdb|initrt\", sepcify an empty path to store data and log"
     echo "   [ --bindip ]                           used in \"initdb|initrt\", sepcify which hosts can access this node, default 0.0.0.0"
@@ -967,7 +960,6 @@ function show_help(){
     echo "   [ --configsvr ]                        used in \"initdb\", declare the node type is configsvr"
     echo "   [ --configdb ]                         used in \"initrt\", sepcify the config db replname, the host and the port of all nodes in the config db for router to use"
     echo "                                          the format like --configdb=\"REPLNAME/HOST:PORT[,HOST:PORT,...]\""
-    echo "   [ --execAsCurUser ]                    run command as current user, instead of admin user"
 }
 
 ##################################
@@ -978,7 +970,7 @@ function show_help(){
 PARAMETER_COUNT=$#
 test $# -eq 0 && { show_help && exit 1; }
 
-ARGS=`getopt -o hv --long all,config:,execAsCurUser,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,help,version -n "${ME}" -- "$@"`
+ARGS=`getopt -o hv --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,help,version -n "${ME}" -- "$@"`
 rc=$?
 test $rc -ne 0 && exit $rc
 
@@ -1004,11 +996,8 @@ do
         --all )                             IS_ALL_PORT="true"
                                             shift 1
                                             ;;
-        --config )                          CONFIG_FILE="${2}"
+        --configfile )                       CONFIG_FILE="${2}"
                                             shift 2
-                                            ;;
-        --execAsCurUser )                   EXEC_AS_CUR_USER="true"
-                                            shift 1
                                             ;;
         --force )                           STOP_BY_FORCE="true"
                                             shift 1
@@ -1059,7 +1048,7 @@ if [ $# -gt 1 ]; then
 fi
 
 check_user
-check_local_path
+check_path
 
 #process other argument
 MODE="${1}"
