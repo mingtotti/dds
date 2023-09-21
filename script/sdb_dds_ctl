@@ -103,18 +103,6 @@ function check_start_or_stop(){
     fi
 }
 
-function add_guard(){
-    local yaml="${1}"
-    local port=`grep -E "^ *port *: *" "${yaml}" | sed 's/ *port *: *\([0-9]*\) *$/\1/'`
-
-    exec_cmd "touch ${INSTALL_PATH}/conf/guard/${port}"
-    if [ $? -ne 0 ]; then
-        echo "[ERROR] Failed to touch file \"${INSTALL_PATH}/conf/guard/${port}\", \"${port}\" will not be added in guard list"
-        return 4
-    fi
-    return 0
-}
-
 function start(){
     local rc=0
     if [ "${PORT}" != "" ]; then
@@ -123,9 +111,9 @@ function start(){
         local yaml="${CONF_LCOAL_PATH}/${PORT}.yaml"
         local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
         if [ "${mongo_type}" == "" ]; then
-            exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --fork &"
+            exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${PORT} &"
         else
-            exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongos --config ${yaml} --fork &"
+            exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongos --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${PORT} &"
         fi
         sleep 3
         #local is_not_init_mongos=`ps -ef | grep -w "${JOB_PIDS[0]}" | grep mongos | wc -l`
@@ -144,8 +132,6 @@ function start(){
             test $? -ne 0 && echo "[ERROR] Failed to start node \"${PORT}\"" >&2 && exit 7
             echo "[INFO] \"${PORT}\" is successfully started"
         fi
-        add_guard "${yaml}"
-        test $? -ne 0 && echo "[WARNING] Failed to add \"${PORT}\" in guard list" && return 13
         return 0
     fi
     local mongos=()
@@ -251,8 +237,6 @@ function start(){
                 continue
             else
                 echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
-                add_guard "${yaml}"
-                test $? -ne 0 && rc=7
                 continue
             fi
         elif [ `ps -ef | grep -w "${JOB_PIDS[$i]}" | grep -v "grep" | grep "mongos" | wc -l` -gt 1 ]; then
@@ -265,8 +249,6 @@ function start(){
                 test $time -eq 10 && echo "[WARNING] \"${PORT_ARRAY[$i]}\" may be an waiting node" && break
             done
             echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
-            add_guard "${yaml}"
-            test $? -ne 0 && rc=7
         fi
         wait ${JOB_PIDS[$i]}
         test $rc -ne 0 && echo "[ERROR] Failed to start node \"${PORT_ARRAY[$i]}\"" >&2 && rc=7 && continue
@@ -277,8 +259,6 @@ function start(){
             rc=7
         else
             echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
-            add_guard "${yaml}"
-            test $? -ne 0 && rc=7
         fi
     done
     return $rc
@@ -287,10 +267,11 @@ function start(){
 function start_one(){
     local yaml="${1}"
     local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
+    local port=`grep -E "^ *port *: *" "${yaml}" | sed 's/ *port *: *\([0-9]*\) *$/\1/'`
     if [ "${mongo_type}" == "" ]; then
-        exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --fork >/dev/null 2>&1 &"
+        exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${port} >/dev/null 2>&1 &"
     else
-        exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongos --config ${yaml} --fork >/dev/null 2>&1 &"
+        exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongos --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${port} >/dev/null 2>&1 &"
     fi
     return $?
 }
