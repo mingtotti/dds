@@ -64,6 +64,26 @@ public:
         return version::kVersion;
     }
 
+    int majorDDSVersion() const noexcept final {
+        return version::kMajorDDSVersion;
+    }
+
+    int minorDDSVersion() const noexcept final {
+        return version::kMinorDDSVersion;
+    }
+
+    int patchDDSVersion() const noexcept final {
+        return version::kPatchDDSVersion;
+    }
+
+    int extraDDSVersion() const noexcept final {
+        return version::kExtraDDSVersion;
+    }
+
+    StringData ddsVersion() const noexcept final {
+        return version::kDDSVersion;
+    }
+
     StringData gitVersion() const noexcept final {
         return version::kGitVersion;
     }
