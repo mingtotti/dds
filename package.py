@@ -199,7 +199,7 @@ def pack_dds(opt_mgr):
     remove_file(dds_path)
     os.makedirs(dds_path, mode=0o755)
 
-    dirs = ['bin', 'conf/local', 'lib', 'script', 'licenses']
+    dirs = ['bin', 'conf/local', 'conf/guard', 'lib', 'script', 'licenses']
     for dir in dirs:
         os.makedirs(os.path.join(dds_path, dir), mode=0o755)
 
@@ -237,6 +237,8 @@ def pack_dds(opt_mgr):
 
     # copy ctl tools
     copy_file(os.path.join(src_srcipt_path, "sdb_dds_ctl"), bin_path)
+    copy_file(os.path.join(src_srcipt_path, "sequoiadb-dds-guard.service"), script_path)
+    copy_file(os.path.join(src_srcipt_path, "sequoiadb-dds-guard"), script_path)
 
     # change file mode
     chmod(os.path.join(dds_path, 'VERSION'), '0644')

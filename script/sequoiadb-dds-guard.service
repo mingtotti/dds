@@ -1,0 +1,13 @@
+[Unit]
+Description=SequoiaDB DDS Guard
+After=network.target
+
+[Service]
+Type=simple
+KillMode=none
+PIDFile=SYS_INSTALL_DIR/conf/guard/sequoiadb-dds-guard.pid
+ExecStart=SYS_INSTALL_DIR/script/sequoiadb-dds-guard --start
+ExecStop=SYS_INSTALL_DIR/script/sequoiadb-dds-guard --stop
+
+[Install]
+WantedBy=multi-user.target
