@@ -103,6 +103,26 @@ public:
     std::vector<BuildInfoField> buildInfo() const final {
         return {};
     }
+
+    int majorDDSVersion() const noexcept final {
+        return 0;
+    }
+
+    int minorDDSVersion() const noexcept final {
+        return 0;
+    }
+
+    int patchDDSVersion() const noexcept final {
+        return 0;
+    }
+
+    int extraDDSVersion() const noexcept final {
+        return 0;
+    }
+
+    StringData ddsVersion() const noexcept final {
+        return "unknown";
+    }
 };
 
 const VersionInfoInterface* globalVersionInfo = nullptr;
@@ -244,7 +264,8 @@ void VersionInfoInterface::logBuildInfo(std::ostream* os) const {
 }
 
 std::string formatVersionString(StringData versioned, const VersionInfoInterface& provider) {
-    return format(FMT_STRING("{} version v{}"), versioned, provider.version());
+    return format(FMT_STRING("SequoiaDB(DDS) v{} (Compatible with {} version v{})"),
+                                         provider.ddsVersion(), versioned, provider.version());
 }
 
 std::string mongoShellVersion(const VersionInfoInterface& provider) {

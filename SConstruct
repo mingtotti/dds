@@ -994,6 +994,11 @@ env_vars.Add('MONGO_VERSION',
     default=version_data['version'],
     validator=validate_mongo_version)
 
+env_vars.Add('DDS_VERSION',
+    help='Sets the version string for SequoiaDB(DDS)',
+    default='',
+    validator=validate_mongo_version)
+
 env_vars.Add('MONGO_GIT_HASH',
     help='Sets the githash to store in the MongoDB version information',
     default=version_data['githash'])
@@ -5458,6 +5463,25 @@ else:
     version_parts[3] = 0
 version_parts = [ int(x) for x in version_parts[:4]]
 
+
+# init dds version parts
+dds_version_parts = [ x for x in re.match(r'^(\d+)\.(\d+)\.(\d+)-?((?:(rc|alpha)(\d?))?.*)?',
+    env['DDS_VERSION']).groups() ]
+version_extra = dds_version_parts[3] if dds_version_parts[3] else ""
+if dds_version_parts[4] == 'rc':
+    dds_version_parts[3] = int(dds_version_parts[5]) + -25
+elif dds_version_parts[4] == 'alpha':
+        if dds_version_parts[5] == '':
+            dds_version_parts[3] = -50
+        else:
+            dds_version_parts[3] = int(dds_version_parts[5]) + -50
+elif dds_version_parts[3]:
+    dds_version_parts[2] = int(dds_version_parts[2]) + 1
+    dds_version_parts[3] = -100
+else:
+    dds_version_parts[3] = 0
+dds_version_parts = [ int(x) for x in dds_version_parts[:4]]
+
 # The following symbols are exported for use in subordinate SConscript files.
 # Ideally, the SConscript files would be purely declarative.  They would only
 # import build environment objects, and would contain few or no conditional
@@ -5485,6 +5509,7 @@ Export([
     'usemozjs',
     'version_extra',
     'version_parts',
+    'dds_version_parts',
     'wiredtiger',
 ])
 

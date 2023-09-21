@@ -46,6 +46,12 @@ constexpr auto kGitVersion = "@mongo_git_hash@"_sd;
 constexpr auto kAllocator = "@buildinfo_allocator@"_sd;
 constexpr auto kJsEngine = "@buildinfo_js_engine@"_sd;
 
+constexpr auto kDDSVersion = "@dds_version@"_sd;
+constexpr int kMajorDDSVersion = @dds_version_major@;
+constexpr int kMinorDDSVersion = @dds_version_minor@;
+constexpr int kPatchDDSVersion = @dds_version_patch@;
+constexpr int kExtraDDSVersion = @dds_version_extra@;
+
 inline std::vector<StringData> modulesList() {
     return {
 @buildinfo_modules@

@@ -11,6 +11,7 @@ Import([
     "use_system_version_of_library",
     "version_extra",
     "version_parts",
+    "dds_version_parts",
 ])
 
 env = env.Clone()
@@ -51,6 +52,11 @@ generatedVersionFile = env.Substfile(
         ('@buildinfo_allocator@', env['MONGO_ALLOCATOR']),
         ('@buildinfo_modules@', module_list),
         ('@buildinfo_environment_data@', buildInfoInitializer),
+        ('@dds_version@', env['DDS_VERSION']),
+        ('@dds_version_major@', dds_version_parts[0]),
+        ('@dds_version_minor@', dds_version_parts[1]),
+        ('@dds_version_patch@', dds_version_parts[2]),
+        ('@dds_version_extra@', dds_version_parts[3]),
     ])
 env.Alias('generated-sources', generatedVersionFile)
 

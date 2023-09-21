@@ -165,6 +165,32 @@ public:
      */
     void logBuildInfo(std::ostream* os) const;
 
+
+    /**
+     * Returns the major version as configured via DDS_VERSION.
+     */
+    virtual int majorDDSVersion() const noexcept = 0;
+
+    /**
+     * Returns the minor version as configured via DDS_VERSION.
+     */
+    virtual int minorDDSVersion() const noexcept = 0;
+
+    /**
+     * Returns the patch version as configured via DDS_VERSION.
+     */
+    virtual int patchDDSVersion() const noexcept = 0;
+
+    /**
+     * Returns the extra version as configured via DDS_VERSION.
+     */
+    virtual int extraDDSVersion() const noexcept = 0;
+
+    /**
+     * Returns a string representation of DDS_VERSION.
+     */
+    virtual StringData ddsVersion() const noexcept = 0;
+
 protected:
     constexpr VersionInfoInterface() = default;
 };

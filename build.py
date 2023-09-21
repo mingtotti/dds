@@ -1,8 +1,7 @@
 import sys
 import subprocess
 from datetime import datetime
-
-DDS_VERSION = '3.4.0'
+from env import DDS_VERSION
 
 def generate_version_file(argv):
     # get git version
@@ -47,10 +46,10 @@ def generate_version_file(argv):
 
 
 def main():
+    generate_version_file(sys.argv)
     build_process = subprocess.run("python3 buildscripts/scons.py --variables-files=env.py --disable-warnings-as-errors " + " ".join(sys.argv[1:]), shell=True )
     if build_process.returncode:
         sys.exit(build_process.returncode)
-    generate_version_file(sys.argv)
 
 if __name__ == '__main__':
     main()
