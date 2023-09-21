@@ -1,0 +1,215 @@
+#!/bin/bash
+
+#   code    error message
+#   1       /etc/default/sequoiadb-dds does not exist
+#   2       check user error
+#   3       check file error
+#   4       command line usage error
+#   5       start guard error
+#   6       stop guard error
+
+
+ME=$(basename "$0")
+SYS_CONF_FILE="/etc/default/sequoiadb-dds"
+DDS_USER=
+CONF_GUARD_PATH=
+CTL_PATH=
+PIDFILE=
+START_GUARD="false"
+STOP_GUARD="false"
+GUARD_LIST=()
+
+function print_log()
+{
+   local log_level="${1}"
+   local log="${2}"
+   local date=`date "+%Y-%m-%d %H:%M:%S"`
+   echo "[${date}] [${log_level}]: ${log}"
+}
+
+function exec_cmd()
+{
+    local cmd="${1}"
+    local cur_user=`whoami`
+
+    if [[ "${cur_user}" == "root" ]]; then
+        su "${DDS_USER}" -c "${cmd}"
+    else
+        eval "${cmd}"
+    fi
+    return $?
+}
+
+function check_user()
+{
+    ls "${SYS_CONF_FILE}" > /dev/null
+    test $? -ne 0 && print_log "ERROR" "Register configuration file \"/etc/default/sequoiadb-dds\" does not exist" && exit 1
+
+    local cur_user=`whoami`
+    . "${SYS_CONF_FILE}"
+    # use in check_file()
+    INSTALL_PATH="${INSTALL_DIR}"
+    DDS_USER="${USER}"
+    
+    if [[ "${cur_user}" != "${DDS_USER}" && "${cur_user}" != "root" ]]; then
+        print_log "ERROR" "${ME} requires USER [${DDS_USER}] permission"
+        exit 2
+    fi
+}
+
+function check_file(){
+    test "${INSTALL_PATH}" == "" && print_log "ERROR" "Failed to get INSTALL_DIR from \"/etc/default/sequoiadb-dds\"" && exit 3
+    CONF_GUARD_PATH="${INSTALL_PATH}/conf/guard"
+    test ! -d "${CONF_GUARD_PATH}" && print_log "ERROR" "\"${CONF_GUARD_PATH}\" does not exist" && exit 3
+    CTL_PATH="${INSTALL_PATH}/bin/sdb_dds_ctl"
+    test ! -f "${CTL_PATH}" && print_log "ERROR" "\"${CTL_PATH}\" does not exist" && exit 3
+    PIDFILE="${CONF_GUARD_PATH}/sequoiadb-dds-guard.pid"
+}
+
+function check_guard_exist(){
+    # return
+    #  0     guard exist, echo PID
+    #  1     guard does not exist
+
+    local exist=false
+
+    if [ -f "${PIDFILE}" ]; then
+        local pid=`cat "${PIDFILE}"`
+        ps --pid $pid >> /dev/null 2>&1
+        test $? -eq 0 && { exist=true && echo $pid; }
+    fi
+
+    test true == $exist  && return 0
+    test false == $exist && return 1
+}
+
+function get_guard_list(){
+    test ! -d "${CONF_GUARD_PATH}" && print_log "ERROR" "\"${CONF_GUARD_PATH}\" does not exist" && return 3
+    local tmp_array=`ls "${CONF_GUARD_PATH}" | grep -v 'pid'`
+    if [ "${#tmp_array[*]}" -eq 0 ]; then
+        GUARD_LIST=()
+    else
+        GUARD_LIST=(${tmp_array[*]})
+    fi
+    return $?
+}
+
+function keep_node_alive(){
+    test ${#GUARD_LIST[*]} -eq 0 && return 0
+    for port in "${GUARD_LIST[@]}"
+    do
+        local guardfile="${CONF_GUARD_PATH}/${port}"
+        test ! -f "${guardfile}" && print_log "ERROR" "\"${guardfile}\" does not exist" && continue
+
+        # check node if alive
+        local is_alive=`ps -ef | grep "${INSTALL_PATH}/conf/local/${port}.yaml" | grep -v "grep" | grep "${INSTALL_PATH}/bin/mongo"`
+        if [ "${is_alive}" == "" ]; then
+            print_log "LOG" "Node \"${port}\" process doesn't exist, try to start it."
+            "${CTL_PATH}" start --port="${port}" > /dev/null 2>&1
+            if [ $? -eq 0 ]; then
+                print_log "LOG" "\"${port}\" is successfully started"
+            else
+                print_log "ERROR" "Failed to start node \"${port}\""
+            fi
+        fi
+    done
+}
+
+function start_guard(){
+    local rc=0
+    print_log "LOG" "Start ${ME}" 
+    check_guard_exist
+    test $? -eq 0 && print_log "WARNING" "${ME} is running" && return 0
+
+    # touch pidfile
+    exec_cmd "touch ${PIDFILE}"
+    test $? -ne 0 && print_log "ERROR" "Failed to touch pidfile \"${PIDFILE}\"" && return 5
+    exec_cmd "echo $$ > ${PIDFILE}"
+    test $? -ne 0 && print_log "ERROR" "Failed to write pidfile \"${PIDFILE}\"" && return 5
+
+    get_guard_list
+    test $? -ne 0 && return 3
+    keep_node_alive
+
+    while true
+    do
+        sleep 1
+        get_guard_list
+        keep_node_alive
+    done
+}
+
+function stop_guard(){
+    print_log "LOG" "Stop ${ME}"
+    check_guard_exist
+    test $? -ne 0 && print_log "WARNING" "${ME} is not running" && return 0
+
+    # stop guard
+    local pid=`cat "${PIDFILE}"`
+    kill -15 $pid
+
+    ps --pid $pid >> /dev/null 2>&1
+    test $? -ne 0 && rm -f "${PIDFILE}"
+    return $?
+}
+
+function show_help(){
+    echo "Usage:"
+    echo "sequoiadb-dds-guard --start"
+    echo "sequoiadb-dds-guard --stop"
+    echo "Command options"
+    echo "-h [ --help ]                             help"
+    echo "   [ --start ]                            start dds guard, but not start dds nodes"
+    echo "   [ --stop ]                             stop dds guard, but not stop dds nodes"
+}
+
+##################################
+#    main entry
+##################################
+
+#arse command line parameters
+test $# -eq 0 && { show_help && exit 1; }
+
+ARGS=`getopt -o h --long start,stop,help -n "${ME}" -- "$@"`
+rc=$?
+test $rc -ne 0 && exit $rc
+
+check_user
+check_file
+
+eval set -- "${ARGS}"
+while true
+do
+    case "$1" in
+        --start )                           START_GUARD="true"
+                                            shift 1
+                                            ;;
+        --stop )                            STOP_GUARD="true"
+                                            shift 1
+                                            ;;
+        -h | --help )                       show_help
+                                            exit 0
+                                            ;;
+        -- )                                shift 1
+                                            break
+                                            ;;
+        * )                                 print_log "ERROR" "Internal error"
+                                            exit 4
+                                            ;;
+    esac
+done
+
+if [ $# -ne 0 ]; then
+    print_log "ERROR" "${ME}: too many arguments: $*"
+    print_log "INFO" "Try '${ME} --help' for more informations"
+    exit 4
+fi
+
+if [[ "${START_GUARD}" == "true" && "${STOP_GUARD}" == "true" ]]; then
+    print_log "ERROR" "\"--start\" and \"--stop\" cannot be used together" && exit 4
+elif [ "${START_GUARD}" == "true" ]; then
+    start_guard
+elif [ "${STOP_GUARD}" == "true" ]; then
+    stop_guard
+fi
+exit $?

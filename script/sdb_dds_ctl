@@ -12,6 +12,8 @@
 #   9     failed to find port
 #   10    failed to init node
 #   11    unknown user
+#   12    failed to add node in guard list
+#   13    failed to remove node in guard list
 
 ME=$(basename "$0")
 CONFIG_FILE=
@@ -101,6 +103,18 @@ function check_start_or_stop(){
     fi
 }
 
+function add_guard(){
+    local yaml="${1}"
+    local port=`grep -E "^ *port *: *" "${yaml}" | sed 's/ *port *: *\([0-9]*\) *$/\1/'`
+
+    exec_cmd "touch ${INSTALL_PATH}/conf/guard/${port}"
+    if [ $? -ne 0 ]; then
+        echo "[ERROR] Failed to touch file \"${INSTALL_PATH}/conf/guard/${port}\", \"${port}\" will not be added in guard list"
+        return 4
+    fi
+    return 0
+}
+
 function start(){
     local rc=0
     if [ "${PORT}" != "" ]; then
@@ -130,6 +144,8 @@ function start(){
             test $? -ne 0 && echo "[ERROR] Failed to start node \"${PORT}\"" >&2 && exit 7
             echo "[INFO] \"${PORT}\" is successfully started"
         fi
+        add_guard "${yaml}"
+        test $? -ne 0 && echo "[WARNING] Failed to add \"${PORT}\" in guard list" && return 13
         return 0
     fi
     local mongos=()
@@ -225,6 +241,7 @@ function start(){
 
     for ((i = 0; i < $JOB_COUNT; i++))
     do
+        local yaml="${CONF_LCOAL_PATH}/${PORT_ARRAY[$i]}.yaml"
         if [ "${JOB_PIDS[$i]}" == "" ]; then
             local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${PORT_ARRAY[$i]}.yaml" | grep -v "grep" | awk '{print $2}'`
             if [ "${pid}" == "" ]; then
@@ -234,6 +251,8 @@ function start(){
                 continue
             else
                 echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
+                add_guard "${yaml}"
+                test $? -ne 0 && rc=7
                 continue
             fi
         elif [ `ps -ef | grep -w "${JOB_PIDS[$i]}" | grep -v "grep" | grep "mongos" | wc -l` -gt 1 ]; then
@@ -246,6 +265,8 @@ function start(){
                 test $time -eq 10 && echo "[WARNING] \"${PORT_ARRAY[$i]}\" may be an waiting node" && break
             done
             echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
+            add_guard "${yaml}"
+            test $? -ne 0 && rc=7
         fi
         wait ${JOB_PIDS[$i]}
         test $rc -ne 0 && echo "[ERROR] Failed to start node \"${PORT_ARRAY[$i]}\"" >&2 && rc=7 && continue
@@ -256,6 +277,8 @@ function start(){
             rc=7
         else
             echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
+            add_guard "${yaml}"
+            test $? -ne 0 && rc=7
         fi
     done
     return $rc
@@ -272,6 +295,18 @@ function start_one(){
     return $?
 }
 
+function remove_guard(){
+    local yaml="${1}"
+    local port=`grep -E "^ *port *: *" "${yaml}" | sed 's/ *port *: *\([0-9]*\) *$/\1/'`
+
+    exec_cmd "rm -f ${INSTALL_PATH}/conf/guard/${port}"
+    if [ $? -ne 0 ]; then
+        echo "[ERROR] Failed to remove file \"${INSTALL_PATH}/conf/guard/${port}\", \"${port}\" will not be removed from guard list"
+        return 6
+    fi
+    return 0
+}
+
 function stop(){
     local rc=0
     if [ "${PORT}" != "" ]; then
@@ -281,6 +316,9 @@ function stop(){
         test "${pid}" == "" && echo "[INFO] \"${PORT}\" is not running" && return 0
         # uninit mongos will have more than one process
         test `echo "${pid}" | wc -l` -gt 1 && pid=`echo $pid` && is_uninit="true"
+
+        remove_guard "${yaml}"
+        test $? -ne 0 && echo echo "[ERROR] Failed to stop node \"${port}\"" && return 8
 
         if [ "${STOP_BY_FORCE}" == "true" ]; then
             local port=`echo "${yaml%%.yaml}" | awk -F '/' '{print $NF}'`
@@ -341,6 +379,8 @@ function stop(){
     do
         local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
+        remove_guard "${CONF_LCOAL_PATH}/${fname}"
+        test $? -ne 0 && echo echo "[ERROR] Failed to stop router node \"${port}\"" && rc=8 && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
@@ -356,6 +396,8 @@ function stop(){
     do
         local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
+        remove_guard "${CONF_LCOAL_PATH}/${fname}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop shard node \"${port}\"" && rc=8 && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
@@ -371,6 +413,8 @@ function stop(){
     do
         local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
+        remove_guard "${CONF_LCOAL_PATH}/${fname}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop config node \"${port}\"" && rc=8 && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
@@ -386,6 +430,8 @@ function stop(){
     do
         local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
+        remove_guard "${CONF_LCOAL_PATH}/${fname}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop replset node \"${port}\"" && rc=8 && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
@@ -401,6 +447,8 @@ function stop(){
     do
         local pid=`ps -ef | grep "${CONF_LCOAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
+        remove_guard "${CONF_LCOAL_PATH}/${fname}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop standalone node \"${port}\"" && rc=8 && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
@@ -896,10 +944,15 @@ function initrt(){
     echo "[INFO] Initialized port \"${PORT}\" successfully"
 }
 
-# check <install_path>/conf/local/
+# check <install_path>/conf/local/ and <install_path>/conf/guard/
 function check_path(){
     if [ ! -e "${CONF_LCOAL_PATH}" ]; then
         echo "[ERROR] The config path \"${CONF_LCOAL_PATH}\" does not exist" >&2
+        exit 4
+    fi
+
+    if [ ! -e "${INSTALL_PATH}/conf/guard" ]; then
+        echo "[ERROR] The guard path \"${INSTALL_PATH}/conf/guard\" does not exist" >&2
         exit 4
     fi
 }
@@ -996,7 +1049,7 @@ do
         --all )                             IS_ALL_PORT="true"
                                             shift 1
                                             ;;
-        --configfile )                       CONFIG_FILE="${2}"
+        --configfile )                      CONFIG_FILE="${2}"
                                             shift 2
                                             ;;
         --force )                           STOP_BY_FORCE="true"

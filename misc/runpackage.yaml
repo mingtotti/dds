@@ -27,9 +27,9 @@ installInformation:
     password: Admin@1024
   # registered initd and systemd service
   service:
-    enable: false
-    name: sequoiadb-dds
-    systemd: '${SYS_INSTALL_DIR}/script/sequoiadb-dds.service'
+    enable: true
+    name: sequoiadb-dds-guard
+    systemd: '${SYS_INSTALL_DIR}/script/sequoiadb-dds-guard.service'
 preInstallAction:
   enable: true
   actions:
