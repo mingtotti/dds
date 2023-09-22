@@ -245,6 +245,8 @@ def pack_dds(opt_mgr):
     chmod(os.path.join(bin_path, '*'), '0755')
     chmod(os.path.join(script_path, '*.sh'), '0755')
     chmod(os.path.join(script_path, 'version.conf'), '0644')
+    chmod(os.path.join(script_path, 'sequoiadb-dds-guard.service'), '0644')
+    chmod(os.path.join(script_path, 'sequoiadb-dds-guard'), '0755')
     chmod(os.path.join(dds_path, 'licenses/*'), '0644')
     chmod(os.path.join(dds_path, 'lib/*'), '0755')
 
