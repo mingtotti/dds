@@ -32,6 +32,7 @@ INIT_CONFIGDB=
 
 INSTALL_PATH=
 CONF_LCOAL_PATH=
+CONF_GUARD_PATH=
 SYS_CONF_FILE="/etc/default/sequoiadb-dds"
 JOB_COUNT=0
 JOB_PIDS=()
@@ -572,14 +573,20 @@ function list(){
 function list_one(){
     local yaml="${1}"
     local port=`echo "${yaml%%.yaml}" | awk -F '/' '{print $NF}'`
-    local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+    local is_waiting=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
     local replSetName=`grep -E '^ *replSetName *:' "${yaml}" | sed 's/^ *replSetName *: *\(.*\) */\1/' | sed 's/"\(.*\)"/\1/'`
     local cluster_role
     local type
     local dbpath=`get_dbpath_from_yaml "${yaml}"`
     local logpath
     local status
-    local start_time=`ps -eo lstart,pid | grep -w "${pid}$" | awk '{print $1,$2,$3,$4,$5}'`
+    local start_time
+    local pid
+
+    if [ -f "${CONF_GUARD_PATH}/${port}" ]; then
+        pid=`cat "${CONF_GUARD_PATH}/${port}"`
+        start_time=`ps -eo lstart,pid | grep -w "${pid}$" | awk '{print $1,$2,$3,$4,$5}'`
+    fi
 
     test "${replSetName}" == "" && replSetName="-"
     test "${pid}" != "" && status="running" || status="stop"
@@ -614,7 +621,7 @@ function list_one(){
         type="db"
     fi
 
-    test `echo "${pid}" | wc -l` -gt 1 && pid="-" && start_time='-' && status="waiting"
+    test `echo "${is_waiting}" | wc -l` -gt 1 && status="waiting"
     test "${dbpath}" == "" && dbpath="-"
     printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath 
 }
@@ -932,8 +939,8 @@ function check_path(){
         exit 4
     fi
 
-    if [ ! -e "${INSTALL_PATH}/conf/guard" ]; then
-        echo "[ERROR] The guard path \"${INSTALL_PATH}/conf/guard\" does not exist" >&2
+    if [ ! -e "${CONF_GUARD_PATH}" ]; then
+        echo "[ERROR] The guard path \"${CONF_GUARD_PATH}\" does not exist" >&2
         exit 4
     fi
 }
@@ -1022,6 +1029,7 @@ rc=$?
 test $rc -ne 0 && exit $rc
 
 CONF_LCOAL_PATH="${INSTALL_PATH}/conf/local"
+CONF_GUARD_PATH="${INSTALL_PATH}/conf/guard"
 
 eval set -- "${ARGS}"
 while true
