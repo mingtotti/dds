@@ -31,6 +31,7 @@
 
 #include "mongo/platform/basic.h"
 
+#include "mongo/db/audit.h"
 #include "mongo/db/commands.h"
 #include "mongo/s/client/shard_registry.h"
 #include "mongo/s/grid.h"
@@ -76,6 +77,12 @@ public:
              const BSONObj& cmdObj,
              BSONObjBuilder& result) override {
         auto parsedRequest = uassertStatusOK(AddShardRequest::parseFromMongosCommand(cmdObj));
+
+        audit::logAddShard(Client::getCurrent(),
+                           parsedRequest.hasName() ? parsedRequest.getName() : "",
+                           parsedRequest.getConnString().toString(),
+                           parsedRequest.hasMaxSize() ? parsedRequest.getMaxSize()
+                                                      : 0 /*kMaxSizeMBDefault*/);
 
         auto configShard = Grid::get(opCtx)->shardRegistry()->getConfigShard();
 

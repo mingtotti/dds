@@ -47,6 +47,7 @@ env.SConscript(
         'timeseries',
         'update',
         'views',
+        'audit',
     ],
     exports=[
         'env',

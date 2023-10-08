@@ -35,7 +35,7 @@ std::function<void(OperationContext*)> initializeManager;
 std::function<void(OpObserverRegistry*)> opObserverRegistrar;
 std::function<void(ServiceContext*)> initializeSynchronizeJob;
 
-#if !MONGO_ENTERPRISE_AUDIT
+#if !PERCONA_AUDIT_ENABLED
 
 ImpersonatedClientAttrs::ImpersonatedClientAttrs(Client* client) {}
 

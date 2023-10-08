@@ -131,6 +131,7 @@ enums:
            listSearchIndexes :  "listSearchIndexes"
            listSessions :  "listSessions"
            listShards :  "listShards"
+           logApplicationMessage :  "logApplicationMessage"
            logRotate :  "logRotate"
            moveChunk :  "moveChunk"
            netstat :  "netstat"

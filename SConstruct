@@ -220,6 +220,11 @@ add_option('wiredtiger',
     type='choice',
 )
 
+add_option('audit',
+    help='Enable auditing',
+    nargs=0,
+)
+
 add_option('ocsp-stapling',
     choices=['on', 'off'],
     default='on',
@@ -2135,6 +2140,8 @@ def link_guard_libdeps_tag_expand(source, target, env, for_signature):
     return []
 
 env['LIBDEPS_TAG_EXPANSIONS'].append(link_guard_libdeps_tag_expand)
+
+env.Append( CPPDEFINES=[ 'PERCONA_AUDIT_ENABLED' ] )
 
 env.Tool('forceincludes')
 

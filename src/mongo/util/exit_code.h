@@ -58,6 +58,7 @@ enum ExitCode : int {
         62,  // The current binary version is not appropriate to run on the existing datafiles.
     EXIT_THREAD_SANITIZER = 66,      // Default Exit code for Thread Sanitizer failures
     EXIT_PROCESS_HEALTH_CHECK = 67,  // Process health check triggered the crash.
+    EXIT_AUDIT_ERROR = 70,
     EXIT_UNCAUGHT = 100,             // top level exception that wasn't caught
     EXIT_TEST = 101,
     EXIT_AUDIT_ROTATE_ERROR = 102,  // The startup rotation of audit logs failed
