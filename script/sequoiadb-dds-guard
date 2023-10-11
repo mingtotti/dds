@@ -85,7 +85,7 @@ function check_guard_exist(){
 
 function get_guard_list(){
     test ! -d "${CONF_GUARD_PATH}" && print_log "ERROR" "\"${CONF_GUARD_PATH}\" does not exist" && return 3
-    local tmp_array=`ls "${CONF_GUARD_PATH}" | grep -v 'pid'`
+    local tmp_array=`ls "${CONF_GUARD_PATH}" | grep '^[0-9]\+$' | grep -v 'pid'`
     if [ "${#tmp_array[*]}" -eq 0 ]; then
         GUARD_LIST=()
     else

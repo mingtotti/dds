@@ -122,7 +122,9 @@ function start(){
         if [ "${JOB_PIDS[0]}" == "" ]; then
             pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${PORT}.yaml" | grep -v "grep" | awk '{print $2}'`
             if [ "${pid}" == "" ]; then
-                echo "[ERROR] Failed to start node \"${PORT}\"" >&2 && exit 7
+                echo "[ERROR] Failed to start node \"${PORT}\"" >&2
+                remove_guard "${CONF_LOCAL_PATH}/${PORT}.yaml"
+                exit 7
             else
                 echo "[INFO] \"${PORT}\" is successfully started"
             fi
@@ -164,7 +166,7 @@ function start(){
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         start_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && rc=7
+        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && remove_guard "${CONF_LOCAL_PATH}/${fname}" && rc=7
     done
 
     sleep $wait_time
@@ -179,7 +181,7 @@ function start(){
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         start_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && rc=7
+        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && remove_guard "${CONF_LOCAL_PATH}/${fname}" && rc=7
     done
 
     sleep $wait_time
@@ -194,7 +196,7 @@ function start(){
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         start_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && rc=7
+        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && remove_guard "${CONF_LOCAL_PATH}/${fname}" && rc=7
     done
 
     sleep $wait_time
@@ -209,7 +211,7 @@ function start(){
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         start_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && rc=7
+        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && remove_guard "${CONF_LOCAL_PATH}/${fname}" && rc=7
     done
 
     sleep $wait_time
@@ -224,21 +226,26 @@ function start(){
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         start_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && rc=7
+        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && remove_guard "${CONF_LOCAL_PATH}/${fname}" && rc=7
     done
+
+    sleep $wait_time
+    wait_time=0
 
     for ((i = 0; i < $JOB_COUNT; i++))
     do
         local yaml="${CONF_LOCAL_PATH}/${PORT_ARRAY[$i]}.yaml"
+        local port="${PORT_ARRAY[$i]}"
         if [ "${JOB_PIDS[$i]}" == "" ]; then
-            local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${PORT_ARRAY[$i]}.yaml" | grep -v "grep" | awk '{print $2}'`
+            local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${port}.yaml" | grep -v "grep" | awk '{print $2}'`
             if [ "${pid}" == "" ]; then
-                echo "[ERROR] Failed to start node \"${PORT_ARRAY[$i]}\"" >&2
-                echo "[ERROR] Please check you user and run \"sdb_dds_ctl start --port=${PORT_ARRAY[$i]}\" to get more infomations" >&2
+                echo "[ERROR] Failed to start node \"${port}\"" >&2
+                echo "[ERROR] Please check you user and run \"sdb_dds_ctl start --port=${port}\" to get more informations" >&2
+                remove_guard "${yaml}"
                 rc=7
                 continue
             else
-                echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
+                echo "[INFO] \"${port}\" is successfully started"
                 continue
             fi
         elif [ `ps -ef | grep -w "${JOB_PIDS[$i]}" | grep -v "grep" | grep "mongos" | wc -l` -gt 1 ]; then
@@ -248,19 +255,27 @@ function start(){
                 test `ps -ef | grep -w "${JOB_PIDS[$i]}" | grep -v "grep" | grep "mongos" | wc -l` -gt 1 || break
                 sleep 1
                 time=$((time + 1))
-                test $time -eq 10 && echo "[WARNING] \"${PORT_ARRAY[$i]}\" may be an waiting node" && break
+                test $time -eq 10 && echo "[WARNING] \"${port}\" may be an waiting node" && break
             done
-            echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
+            echo "[INFO] \"${port}\" is successfully started"
         fi
         wait ${JOB_PIDS[$i]}
-        test $rc -ne 0 && echo "[ERROR] Failed to start node \"${PORT_ARRAY[$i]}\"" >&2 && rc=7 && continue
-        pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${PORT_ARRAY[$i]}.yaml" | grep -v "grep" | awk '{print $2}'`
+        if [ $? -ne 0 ]; then
+            echo "[ERROR] Failed to start node \"${port}\"" >&2
+            echo "[ERROR] Please check you user and run \"sdb_dds_ctl start --port=${port}\" to get more informations" >&2
+            remove_guard "${CONF_LOCAL_PATH}/${port}.yaml"
+            rc=7
+            continue
+        fi
+
+        pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${port}.yaml" | grep -v "grep" | awk '{print $2}'`
         if [ "${pid}" == "" ]; then
-            echo "[ERROR] Failed to start node \"${PORT_ARRAY[$i]}\"" >&2
-            echo "[ERROR] Please check you user and run \"sdb_dds_ctl start --port=${PORT_ARRAY[$i]}\" to get more infomations" >&2
+            echo "[ERROR] Failed to start node \"${port}\"" >&2
+            echo "[ERROR] Please check you user and run \"sdb_dds_ctl start --port=${port}\" to get more informations" >&2
+            remove_guard "${CONF_LOCAL_PATH}/${port}.yaml"
             rc=7
         else
-            echo "[INFO] \"${PORT_ARRAY[$i]}\" is successfully started"
+            echo "[INFO] \"${port}\" is successfully started"
         fi
     done
     return $rc
@@ -278,13 +293,43 @@ function start_one(){
     return $?
 }
 
+function prepare_remove_guard(){
+    local yaml="${1}"
+    local port=`grep -E "^ *port *: *" "${yaml}" | sed 's/ *port *: *\([0-9]*\) *$/\1/'`
+
+    ls "${INSTALL_PATH}/conf/guard/${port}" > /dev/null 2>&1
+    test $? -ne 0 && return 0
+
+    exec_cmd "mv -f ${INSTALL_PATH}/conf/guard/${port} ${INSTALL_PATH}/conf/guard/${port}_bak"
+    if [ $? -ne 0 ]; then
+        echo "[ERROR] Failed to move file \"${INSTALL_PATH}/conf/guard/${port}\" to \"${INSTALL_PATH}/conf/guard/${port}_bak\", \"${port}\" will not be removed from guard list"
+        return 6
+    fi
+    return 0
+}
+
 function remove_guard(){
     local yaml="${1}"
     local port=`grep -E "^ *port *: *" "${yaml}" | sed 's/ *port *: *\([0-9]*\) *$/\1/'`
 
-    exec_cmd "rm -f ${INSTALL_PATH}/conf/guard/${port}"
+    exec_cmd "rm -f ${INSTALL_PATH}/conf/guard/${port}_bak ${INSTALL_PATH}/conf/guard/${port}"
     if [ $? -ne 0 ]; then
-        echo "[ERROR] Failed to remove file \"${INSTALL_PATH}/conf/guard/${port}\", \"${port}\" will not be removed from guard list"
+        echo "[ERROR] Failed to remove file \"${INSTALL_PATH}/conf/guard/${port}_bak\""
+        return 6
+    fi
+    return 0
+}
+
+function restore_guard(){
+    local yaml="${1}"
+    local port=`grep -E "^ *port *: *" "${yaml}" | sed 's/ *port *: *\([0-9]*\) *$/\1/'`
+
+    ls "${INSTALL_PATH}/conf/guard/${port}_bak" > /dev/null 2>&1
+    test $? -ne 0 && return 0
+
+    exec_cmd "mv -f ${INSTALL_PATH}/conf/guard/${port}_bak ${INSTALL_PATH}/conf/guard/${port}"
+    if [ $? -ne 0 ]; then
+        echo "[ERROR] Failed to move file \"${INSTALL_PATH}/conf/guard/${port}_bak\" to \"${INSTALL_PATH}/conf/guard/${port}\", \"${port}\" will not be added in guard list"
         return 6
     fi
     return 0
@@ -300,41 +345,49 @@ function stop(){
         # uninit mongos will have more than one process
         test `echo "${pid}" | wc -l` -gt 1 && pid=`echo $pid` && is_uninit="true"
 
-        remove_guard "${yaml}"
-        test $? -ne 0 && echo echo "[ERROR] Failed to stop node \"${port}\"" && return 8
+        prepare_remove_guard "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop node \"${PORT}\"" && return 8
 
         if [ "${STOP_BY_FORCE}" == "true" ]; then
-            local port=`echo "${yaml%%.yaml}" | awk -F '/' '{print $NF}'`
             exec_cmd "kill -9 $pid > /dev/null 2>&1"
-            test $? -ne 0 && echo "[ERROR] Failed to stop node \"${port}\"" && return 8
-            echo "[INFO] \"${port}\" is successfully stopped"
+            test $? -ne 0 && echo "[ERROR] Failed to stop node \"${PORT}\"" && restore_guard "${yaml}" && return 8
+            echo "[INFO] \"${PORT}\" is successfully stopped"
+            remove_guard "${yaml}"
             return 0
         fi
 
         local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
         if [[ "${mongo_type}" == "" && "${is_uninit}" == "false" ]]; then
-            exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --shutdown &"
+            exec_cmd "${INSTALL_PATH}/bin/mongod --config ${yaml} --shutdown &"
         else
-            exec_cmd_with_pid "kill -15 $pid &"
+            exec_cmd "kill -15 $pid &"
         fi
+        rc=$?
+        test $rc -ne 0 && echo "[ERROR] Failed to stop node \"${PORT}\"" >&2 && restore_guard "${yaml}" && return 8
 
-        if [ "${JOB_PIDS[0]}" == "" ]; then
-            pid=`ps -ef | grep "${yaml}" | grep -v "grep" | awk '{print $2}'`
-            local is_stoping=`ps -ef | grep "${yaml}" | grep "\-\-shutdown"`
-            local is_mongos=`ps -ef | grep "${yaml}" | grep "mongos"`
-            if [[ "${pid}" != "" && "${is_stoping}" == "" && "${is_mongos}" == "" ]]; then
-                echo "[ERROR] Failed to stop node \"${PORT}\"" >&2 && exit 8
-            fi
-        fi
         while true
         do
-            local is_stop=`ps -ef | grep "${CONF_LOCAL_PATH}/${PORT}.yaml" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
-            if [[ "${is_stop}" == "" ]]; then
-                echo "[INFO] \"${PORT}\" is successfully stopped" && break
+            pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+            local is_stoping=`ps -ef | grep "${yaml}" | grep "\-\-shutdown"`
+            if [[ "${pid}" != "" && "${is_stoping}" == "" && "${mongo_type}" == "" ]]; then
+                echo "[ERROR] Failed to stop node \"${PORT}\"" >&2
+                restore_guard "${yaml}"
+                exit 8
+            fi
+            if [[ "${pid}" == "" ]]; then
+                echo "[INFO] \"${PORT}\" is successfully stopped"
+                remove_guard "${yaml}"
+                rc=$?
+                break
             fi
             sleep 1
             time=$((time + 1))
-            test $time -eq $TIMEOUTLIMIT && echo "[WARNING] Stop node \"${PORT}\" takes a long time, please use \"sdb_dds_ctl list\" check whether the node is stopped" && rc=8 && break
+            if [ $time -eq $TIMEOUTLIMIT ]; then
+                echo "[WARNING] Stop node \"${PORT}\" takes a long time, please use \"sdb_dds_ctl list\" check whether the node is stopped" >&2
+                remove_guard "${yaml}"
+                rc=8
+                break
+            fi
         done
         return $rc
     fi
@@ -360,15 +413,16 @@ function stop(){
     # stop mongos
     for fname in "${mongos[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        local yaml="${CONF_LOCAL_PATH}/${fname}"
+        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
-        remove_guard "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo echo "[ERROR] Failed to stop router node \"${port}\"" && rc=8 && continue
+        prepare_remove_guard "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop router node \"${port}\"" && rc=8 && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
-        stop_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to stop router node with \"${fname}\"" >&2 && rc=8
+        stop_one "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop router node with \"${fname}\"" >&2 && restore_guard "${yaml}" && rc=8
     done
 
     sleep $wait_time
@@ -377,15 +431,16 @@ function stop(){
     # stop shard
     for fname in "${shard[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        local yaml="${CONF_LOCAL_PATH}/${fname}"
+        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
-        remove_guard "${CONF_LOCAL_PATH}/${fname}"
+        prepare_remove_guard "${yaml}"
         test $? -ne 0 && echo "[ERROR] Failed to stop shard node \"${port}\"" && rc=8 && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
-        stop_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to stop shard node with \"${fname}\"" >&2 && rc=8
+        stop_one "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop shard node with \"${fname}\"" >&2 && restore_guard "${yaml}" && rc=8
     done
 
     sleep $wait_time
@@ -394,15 +449,16 @@ function stop(){
     # stop conf
     for fname in "${conf[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        local yaml="${CONF_LOCAL_PATH}/${fname}"
+        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
-        remove_guard "${CONF_LOCAL_PATH}/${fname}"
+        prepare_remove_guard "${yaml}"
         test $? -ne 0 && echo "[ERROR] Failed to stop config node \"${port}\"" && rc=8 && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
-        stop_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to stop config node with \"${fname}\"" >&2 && rc=8
+        stop_one "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop config node with \"${fname}\"" >&2 && restore_guard "${yaml}" && rc=8
     done
 
     sleep $wait_time
@@ -411,15 +467,16 @@ function stop(){
     # stop replset
     for fname in "${replset[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        local yaml="${CONF_LOCAL_PATH}/${fname}"
+        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
-        remove_guard "${CONF_LOCAL_PATH}/${fname}"
+        prepare_remove_guard "${yaml}"
         test $? -ne 0 && echo "[ERROR] Failed to stop replset node \"${port}\"" && rc=8 && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
-        stop_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to stop replset node with \"${fname}\"" >&2 && rc=8
+        stop_one "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop replset node with \"${fname}\"" >&2 && restore_guard "${yaml}" && rc=8
     done
 
     sleep $wait_time
@@ -428,15 +485,16 @@ function stop(){
     # stop standalone
     for fname in "${standalone[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        local yaml="${CONF_LOCAL_PATH}/${fname}"
+        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
-        remove_guard "${CONF_LOCAL_PATH}/${fname}"
+        prepare_remove_guard "${yaml}"
         test $? -ne 0 && echo "[ERROR] Failed to stop standalone node \"${port}\"" && rc=8 && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
-        stop_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to stop standalone node with \"${fname}\"" >&2 && rc=8
+        stop_one "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop standalone node with \"${fname}\"" >&2 && restore_guard "${yaml}" && rc=8
     done
 
     local time=0
@@ -445,13 +503,14 @@ function stop(){
         local local_port=${PORT_ARRAY[$i]}
         if [ "${JOB_PIDS[$i]}" == "" ]; then
             local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${local_port}.yaml" | grep -v "grep" | awk '{print $2}'`
-            test "${pid}" == "" && echo "[INFO] \"${local_port}\" is successfully stopped" && continue
+            test "${pid}" == "" && echo "[INFO] \"${local_port}\" is successfully stopped" && remove_guard "${CONF_LOCAL_PATH}/${local_port}.yaml" && continue
 
             local mongod_is_stoping=`ps -ef | grep "${CONF_LOCAL_PATH}/${local_port}.yaml" | grep "\-\-shutdown"`
             local is_mongos=`ps -ef | grep "${CONF_LOCAL_PATH}/${local_port}.yaml" | grep "mongos"`
             if [[ "${mongod_is_stoping}" == "" && "${is_mongos}" == "" ]]; then
                 echo "[ERROR] Failed to stop node \"${local_port}\"" >&2
-                echo "[ERROR] Please check you user and run \"sdb_dds_ctl stop --port=${local_port}\" to get more infomations" >&2
+                echo "[ERROR] Please check you user and run \"sdb_dds_ctl stop --port=${local_port}\" to get more informations" >&2
+                restore_guard "${CONF_LOCAL_PATH}/${local_port}.yaml"
                 rc=8
                 continue
             fi
@@ -468,15 +527,23 @@ function stop(){
             local is_mongos=`echo "${check_list}" | grep "mongos"`
             if [[ "${mongod_is_alive}" == "" ]]; then
                 echo "[INFO] \"${local_port}\" is successfully stopped"
+                remove_guard "${CONF_LOCAL_PATH}/${local_port}.yaml"
                 time=0
                 break
             fi
             sleep 1
             time=$((time + 1))
-            test $time -eq $TIMEOUTLIMIT && echo "[WARNING] Stop node \"${local_port}\" takes a long time, please use \"sdb_dds_ctl list\" check whether the node is stopped" >&2 && rc=8 && time=0 && break
+            if [ $time -eq $TIMEOUTLIMIT ]; then
+                echo "[WARNING] Stop node \"${local_port}\" takes a long time, please use \"sdb_dds_ctl list\" check whether the node is stopped" >&2
+                remove_guard "${CONF_LOCAL_PATH}/${local_port}.yaml"
+                rc=8
+                time=0
+                break
+            fi
             if [[ "${mongod_is_stoping}" == "" && "${mongod_is_alive}" != "" && "${is_mongos}" == "" ]]; then
                 echo "[ERROR] Failed to stop node \"${local_port}\"" >&2
-                echo "[ERROR] Please check you user and run \"sdb_dds_ctl stop --port=${local_port}\" to get more infomations" >&2
+                echo "[ERROR] Please check you user and run \"sdb_dds_ctl stop --port=${local_port}\" to get more informations" >&2
+                restore_guard "${CONF_LOCAL_PATH}/${local_port}.yaml"
                 rc=8
                 time=0
                 break
@@ -485,7 +552,8 @@ function stop(){
     done
 
     local mongod_is_stoping=`ps -ef | grep "mongod \-\-config" | grep "${CONF_LOCAL_PATH}" | grep ".yaml \-\-shutdown"`
-    if [ "${mongod_is_stoping}" != "" ]; then
+    local mongod_is_alive=`ps -ef | grep "mongod \-\-config" | grep "${CONF_LOCAL_PATH}" | grep -v "\-\-shutdown"`
+    if [[ "${mongod_is_stoping}" != "" && "${mongod_is_alive}" == "" ]]; then
         local stoping_pid=`echo "${mongod_is_stoping}" | awk '{print $2}'`
         test `echo "${stoping_pid}" | wc -l` -gt 1 && stoping_pid=`echo $stoping_pid`
         exec_cmd "kill -15 $stoping_pid >/dev/null 2>&1 &"
@@ -653,8 +721,13 @@ function check_remove_one(){
     local dbpath=`get_dbpath_from_yaml "${yaml}"`
     test $? -ne 0 && echo "[ERROR] Unable to find dbpath in file \"${yaml}\"" >&2 && return 6
     if [[ "${dbpath}" != "" ]]; then
-        exec_cmd "test -w ${dbpath}"
-        test $? -ne 0 && echo "[ERROR] There is no permission to delete \"${dbpath}\"" >&2 && return 6
+        ls "${dbpath}" > /dev/null 2>&1
+        if [ $? -eq 0 ]; then
+            exec_cmd "test -w ${dbpath}"
+            test $? -ne 0 && echo "[ERROR] There is no permission to delete \"${dbpath}\"" >&2 && return 6
+        else
+            echo "[WARNING] The dbpath ${dbpath} does not exist"
+        fi
     elif [ "${is_mongos}" == "" ]; then
         echo "[ERROR] Unable to find dbpath in file \"${yaml}\"" >&2 && return 6
     fi
@@ -666,8 +739,13 @@ function check_remove_one(){
     test $? -ne 0 && echo "[ERROR] Unable to find logpath in file \"${yaml}\"" >&2 && return 6
     if [ "${logpath}" != "" ]; then
         # without mongod.log
-        exec_cmd "test -w ${logpath%/*}"
-        test $? -ne 0 && echo "[ERROR] There is no permission to delete \"${logpath%/*}\"" >&2 && return 6
+        ls "${logpath%/*}" > /dev/null 2>&1
+        if [ $? -eq 0 ]; then
+            exec_cmd "test -w ${logpath%/*}"
+            test $? -ne 0 && echo "[ERROR] There is no permission to delete \"${logpath%/*}\"" >&2 && return 6
+        else
+            echo "[WARNING] The logpath ${logpath%/*} does not exist"
+        fi
     elif [[ "${is_syslog}" == "" && "${is_mongos}" != "" ]]; then
         echo "[ERROR] Unable to find logpath in file \"${yaml}\"" >&2 && return 5
     fi
