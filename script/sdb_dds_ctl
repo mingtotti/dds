@@ -258,6 +258,7 @@ function start(){
                 test $time -eq 10 && echo "[WARNING] \"${port}\" may be an waiting node" && break
             done
             echo "[INFO] \"${port}\" is successfully started"
+            continue
         fi
         wait ${JOB_PIDS[$i]}
         if [ $? -ne 0 ]; then
