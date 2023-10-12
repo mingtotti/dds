@@ -831,8 +831,9 @@ function check_init(){
     # check is mongos
     local is_mongos=`grep -rlE '^ *configDB *:.*' "${CONFIG_FILE}"`
     # check dbpath
-    local dbpath=`get_dbpath_from_yaml "${CONFIG_FILE}"`
-    test $? -ne 0 && echo "[ERROR] Unable to find dbpath in file \"${CONFIG_FILE}\"" >&2 && exit 10
+    local dbpath
+    dbpath=`get_dbpath_from_yaml "${CONFIG_FILE}"`
+    test $? -ne 0 && echo "[ERROR] Unable to find correct dbpath in file \"${CONFIG_FILE}\"" >&2 && exit 10
     if [[ "${dbpath}" != "" ]]; then
         exec_cmd "test -d ${dbpath} > /dev/null 2>&1"
         if [ $? == 0 ]; then
@@ -851,8 +852,9 @@ function check_init(){
     # check log type
     local is_syslog=`cat "${CONFIG_FILE}" | grep "destination" | grep "syslog"`
     # check logpath
-    local logpath=`get_logpath_from_yaml "${CONFIG_FILE}"`
-    test $? -ne 0 && echo "[ERROR] Unable to find logpath in file \"${CONFIG_FILE}\"" >&2 && exit 10
+    local logpath
+    logpath=`get_logpath_from_yaml "${CONFIG_FILE}"`
+    test $? -ne 0 && echo "[ERROR] Unable to find correct logpath in file \"${CONFIG_FILE}\"" >&2 && exit 10
     if [ "${logpath}" != "" ]; then
         # without mongod.log
         exec_cmd "test -d ${logpath%/*} > /dev/null 2>&1"
@@ -1062,6 +1064,7 @@ function get_dbpath_from_yaml(){
     local yaml="${1}"
     local dbpath=`grep -E '^ *dbPath *:' "${yaml}" | sed 's/^ *dbPath *: *\(.*\) *$/\1/' | sed 's/"\(.*\)"/\1/'`
     local rc=$?
+    test `grep -E '^ *dbPath *:' "${yaml}" | wc -l` -gt 1 && return 3
     echo "${dbpath}"
     return $rc
 }
@@ -1071,6 +1074,7 @@ function get_logpath_from_yaml(){
     # with mongod.log
     local logpath=`grep -E '^ *path *:' "${yaml}" | sed 's/^ *path *: *\(.*\) *$/\1/' | sed 's/"\(.*\)"/\1/'`
     local rc=$?
+    test `grep -E '^ *path *:' "${yaml}" | wc -l` -gt 1 && return 3
     echo "${logpath}"
     return $rc
 }
