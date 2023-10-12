@@ -771,6 +771,7 @@ function remove(){
         test $? -ne 0 && echo "[ERROR] Failed to remove node with \"${yaml}\"" >&2 && rc=6 && continue
         echo "[INFO] Successfully removed node \"${fname%%.yaml}\""
     done
+    return $rc
 }
 
 function remove_one(){
@@ -832,8 +833,12 @@ function check_init(){
     local dbpath=`get_dbpath_from_yaml "${CONFIG_FILE}"`
     test $? -ne 0 && echo "[ERROR] Unable to find dbpath in file \"${CONFIG_FILE}\"" >&2 && exit 10
     if [[ "${dbpath}" != "" ]]; then
-        exec_cmd "ls ${dbpath} > /dev/null 2>&1"
+        exec_cmd "test -d ${dbpath} > /dev/null 2>&1"
         if [ $? == 0 ]; then
+            exec_cmd "test -r ${dbpath}"
+            test $? -ne 0 && echo "[ERROR] There is no read permission for \"${dbpath}\"" && exit 10
+            exec_cmd "test -w ${dbpath}"
+            test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${dbpath}\"" && exit 10
             if [ `exec_cmd "ls "${dbpath}" | wc -l"` -ne 0 ]; then
                 echo "[ERROR] The data path directory \"${dbpath}\" is not empty" >&2 && exit 5
             fi
@@ -849,8 +854,12 @@ function check_init(){
     test $? -ne 0 && echo "[ERROR] Unable to find logpath in file \"${CONFIG_FILE}\"" >&2 && exit 10
     if [ "${logpath}" != "" ]; then
         # without mongod.log
-        exec_cmd "ls ${logpath%/*} > /dev/null 2>&1"
+        exec_cmd "test -d ${logpath%/*} > /dev/null 2>&1"
         if [ $? == 0 ]; then
+            exec_cmd "test -r ${logpath%/*}"
+            test $? -ne 0 && echo "[ERROR] There is no read permission for \"${logpath%/*}\"" && exit 10
+            exec_cmd "test -w ${logpath%/*}"
+            test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${logpath%/*}\"" && exit 10
             if [ `exec_cmd "ls ${logpath%/*} | wc -l"` -ne 0 ]; then 
                 echo "[ERROR] The log path directory \"${logpath%/*}\" is not empty" >&2 && exit 5
             fi
@@ -915,8 +924,10 @@ function check_initdb(){
         test "${INIT_REPLNAME}" == "" && echo "[ERROR] \"--shardsvr\" or \"--configsvr\" must be used with \"--replname\"" >&2 && exit 1
     fi
 
-    exec_cmd "ls ${INIT_DBPATH} > /dev/null 2>&1"
+    exec_cmd "test -d ${INIT_DBPATH} > /dev/null 2>&1"
     if [ $? == 0 ]; then
+        exec_cmd "test -r ${INIT_DBPATH}"
+        test $? -ne 0 && echo "[ERROR] There is no read permission for \"${INIT_DBPATH}\"" && exit 10
         exec_cmd "test -w ${INIT_DBPATH}"
         test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${INIT_DBPATH}\"" && exit 10
         if [ `exec_cmd "ls "${INIT_DBPATH}" | wc -l"` -ne 0 ]; then
@@ -982,8 +993,10 @@ function check_initrt(){
     test "${INIT_DBPATH}" == "" && echo "[ERROR] \"initrt\" needs to be uesd with \"--dbpath\"" >&2 && exit 1
     test "${INIT_CONFIGDB}" == "" && echo "[ERROR] \"initrt\" needs to be uesd with \"--configdb\"" >&2 && exit 1
 
-    exec_cmd "ls ${INIT_DBPATH} > /dev/null 2>&1"
+    exec_cmd "test -d ${INIT_DBPATH} > /dev/null 2>&1"
     if [ $? == 0 ]; then
+        exec_cmd "test -r ${INIT_DBPATH}"
+        test $? -ne 0 && echo "[ERROR] There is no read permission for \"${INIT_DBPATH}\"" && exit 10
         exec_cmd "test -w ${INIT_DBPATH}"
         test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${INIT_DBPATH}\"" && exit 10
         if [ `exec_cmd "ls "${INIT_DBPATH}" | wc -l"` -ne 0 ]; then
