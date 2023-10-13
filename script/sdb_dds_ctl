@@ -133,7 +133,7 @@ function start(){
             echo "[INFO] \"${PORT}\" is successfully started"
         else
             wait ${JOB_PIDS[0]}
-            test $? -ne 0 && echo "[ERROR] Failed to start node \"${PORT}\"" >&2 && exit 7
+            test $? -ne 0 && echo "[ERROR] Failed to start node \"${PORT}\"" >&2 && remove_guard "${CONF_LOCAL_PATH}/${PORT}.yaml" && exit 7
             echo "[INFO] \"${PORT}\" is successfully started"
         fi
         return 0
@@ -574,7 +574,8 @@ function stop_one(){
     if [ "${STOP_BY_FORCE}" == "true" ]; then
         local port=`echo "${yaml%%.yaml}" | awk -F '/' '{print $NF}'`
         exec_cmd "kill -9 $pid > /dev/null 2>&1"
-        test $? -ne 0 && echo "[ERROR] Failed to stop node \"${port}\"" >&2 && return 8
+        test $? -ne 0 && echo "[ERROR] Failed to stop node \"${port}\"" >&2 && restore_guard "${yaml}" && return 8
+        remove_guard "${yaml}"
         echo "[INFO] \"${port}\" is successfully stopped"
         return 0
     fi
