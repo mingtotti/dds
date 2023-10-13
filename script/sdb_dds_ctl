@@ -1120,6 +1120,31 @@ function show_help(){
     echo "                                          the format like --configdb=\"REPLNAME/HOST:PORT[,HOST:PORT,...]\""
 }
 
+configfile_first_use="true"
+port_first_use="true"
+dbpath_first_use="true"
+replname_first_use="true"
+bindip_first_use="true"
+configdb_first_use="true"
+all_first_use="true"
+force_first_use="true"
+shardsvr_first_use="true"
+configsvr_first_use="true"
+allnodes_first_use="true"
+
+function check_first_use(){
+    local is_first=`eval echo \$\{${1}_first_use\}`
+    if [ "${is_first}" != "false" ]; then
+        eval "${1}_first_use=false"
+    else
+        if [ $1 == "allnodes" ]; then
+            echo "[ERROR] The parameter --all-nodes cannot be reused" && exit 1
+        else
+            echo "[ERROR] The parameter --${1} cannot be reused" && exit 1
+        fi
+    fi
+}
+
 ##################################
 #    main entry
 ##################################
@@ -1153,39 +1178,50 @@ while true
 do
     case "$1" in
         --all )                             IS_ALL_PORT="true"
+                                            check_first_use "all"
                                             shift 1
                                             ;;
         --configfile )                      CONFIG_FILE="${2}"
+                                            check_first_use "configfile"
                                             shift 2
                                             ;;
         --force )                           STOP_BY_FORCE="true"
+                                            check_first_use "force"
                                             shift 1
                                             ;;
         --port )                            PORT="${2}"
+                                            check_first_use "port"
                                             shift 2
                                             ;;
         # --role )                            ROLE="${2}"
         #                                     shift 2
         #                                     ;;
         --dbpath )                          INIT_DBPATH="${2}"
+                                            check_first_use "dbpath"
                                             shift 2
                                             ;;
         --replname )                        INIT_REPLNAME="${2}"
+                                            check_first_use "replname"
                                             shift 2
                                             ;;
         --bindip )                          INIT_BINDIP="${2}"
+                                            check_first_use "bindip"
                                             shift 2
                                             ;;
         --shardsvr )                        INIT_SHARDSVR="true"
+                                            check_first_use "shardsvr"
                                             shift 1
                                             ;;
         --configsvr )                       INIT_CONFIGSVR="true"
+                                            check_first_use "configsvr"
                                             shift 1
                                             ;;
         --configdb )                        INIT_CONFIGDB="${2}"
+                                            check_first_use "configdb"
                                             shift 2
                                             ;;
         --all-nodes )                       REMOVE_ALL_NODES="true"
+                                            check_first_use "allnodes"
                                             shift 1
                                             ;;
         -h | --help )                       show_help
