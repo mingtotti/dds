@@ -315,7 +315,7 @@ function remove_guard(){
 
     exec_cmd "rm -f ${INSTALL_PATH}/conf/guard/${port}_bak ${INSTALL_PATH}/conf/guard/${port}"
     if [ $? -ne 0 ]; then
-        echo "[ERROR] Failed to remove file \"${INSTALL_PATH}/conf/guard/${port}_bak\""
+        echo "[ERROR] Failed to remove file \"${INSTALL_PATH}/conf/guard/${port}_bak\" or \"${INSTALL_PATH}/conf/guard/${port}\""
         return 6
     fi
     return 0
@@ -657,6 +657,19 @@ function list_one(){
     if [ -f "${CONF_GUARD_PATH}/${port}" ]; then
         pid=`cat "${CONF_GUARD_PATH}/${port}"`
         start_time=`ps -eo lstart,pid | grep -w "${pid}$" | awk '{print $1,$2,$3,$4,$5}'`
+        local is_alive=`ps -f --pid "${pid}" | grep "${yaml}"`
+        if [[ $? -ne 0 || "${is_alive}" == "" ]]; then
+            pid=""
+            start_time=""
+        fi
+    else
+        pid=`ps -ef | grep "${yaml}" | grep "${INSTALL_PATH}/bin/mongo" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        if [ `echo "${pid}" | wc -l` -ne 1 ]; then
+            pid=""
+            start_time=""
+        else
+            start_time=`ps -eo lstart,pid | grep -w "${pid}$" | awk '{print $1,$2,$3,$4,$5}'`
+        fi
     fi
 
     test "${replSetName}" == "" && replSetName="-"
@@ -715,7 +728,17 @@ function check_remove_one(){
 
     # check pidfile
     ls "${CONF_GUARD_PATH}/${port}" > /dev/null 2>&1
-    test $? -eq 0 && echo "[ERROR] \"${port}\" is running" && return 6
+    if [ $? -eq 0 ]; then
+        local pid=`cat ${CONF_GUARD_PATH}/${port}`
+        local is_alive
+        is_alive=`ps -f --pid "${pid}" | grep "${yaml}"`
+        if [[ $? -eq 0 || "${is_alive}" != "" ]]; then
+            echo "[ERROR] \"${port}\" is running" && return 6
+        fi
+    else
+        local is_alive=`ps -ef | grep "${yaml}" | grep "${INSTALL_PATH}/bin/mongo" | grep -v "\-\-shutdown"`
+        test "${is_alive}" != "" && echo "[ERROR] \"${port}\" is running" && return 6
+    fi
 
     # check is mongos
     local is_mongos=`grep -rlE '^ *configDB *:.*' "${yaml}"`
@@ -780,13 +803,11 @@ function remove_one(){
     local yaml="${1}"
     local rc=0
     local port=`grep -E '^ *port *: *[0-9]+ *$' "${yaml}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
-
-    # check pidfile
-    ls "${CONF_GUARD_PATH}/${port}" > /dev/null 2>&1
-    test $? -eq 0 && echo "[ERROR] \"${port}\" is running" && return 6
-
     local dbpath=`get_dbpath_from_yaml "${yaml}"`
     local logpath=`get_logpath_from_yaml "${yaml}"`
+
+    remove_guard "${yaml}"
+    test $? -ne 0 && return 6
 
     exec_cmd "rm -f ${yaml}"
     rc=$?
