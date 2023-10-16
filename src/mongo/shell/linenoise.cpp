@@ -108,7 +108,7 @@
 #endif /* _WIN32 */
 
 #include "linenoise.h"
-#include "linenoise_utf8.h"
+#include "linenoise_charset.h"
 #include "mk_wcwidth.h"
 #include <cwctype>
 #include <errno.h>
@@ -121,22 +121,21 @@
 
 #include "mongo/base/data_view.h"
 #include "mongo/util/errno_util.h"
+#include "mongo/scripting/engine.h"
 
 using std::string;
 using std::vector;
 
 using std::unique_ptr;
 
-using linenoise_utf8::copyString32;
-using linenoise_utf8::copyString32to8;
-using linenoise_utf8::copyString8to32;
-using linenoise_utf8::strlen32;
-using linenoise_utf8::strncmp32;
-using linenoise_utf8::UChar32;
-using linenoise_utf8::UChar8;
-using linenoise_utf8::Utf32String;
-using linenoise_utf8::Utf8String;
-using linenoise_utf8::write32;
+using linenoise_charset::UChar32;
+using linenoise_charset::UChar8;
+using linenoise_charset::Utf32String;
+using linenoise_charset::Utf8String;
+using linenoise_charset::getStringInterface;
+using linenoise_charset::strlen32;
+using linenoise_charset::strncmp32;
+using linenoise_charset::write32;
 
 struct linenoiseCompletions {
     vector<Utf32String> completionStrings;
@@ -421,7 +420,7 @@ public:
     void preloadBuffer(const UChar8* preloadText) {
         size_t ucharCount;
         int errorCode;
-        copyString8to32(buf32, preloadText, buflen + 1, ucharCount, errorCode);
+        getStringInterface().copyString8to32(buf32, preloadText, buflen + 1, ucharCount, errorCode);
         recomputeCharacterWidths(buf32, charWidths, ucharCount);
         len = ucharCount;
         pos = ucharCount;
@@ -913,7 +912,7 @@ static UChar32 readUnicodeCharacter(void) {
             UChar32 unicodeChar[2];
             size_t ucharCount;
             int errorCode;
-            copyString8to32(unicodeChar, utf8String, 2, ucharCount, errorCode);
+            getStringInterface().copyString8to32(unicodeChar, utf8String, 2, ucharCount, errorCode);
             if (ucharCount && errorCode == 0) {
                 utf8Count = 0;
                 return unicodeChar[0];
@@ -1521,7 +1520,7 @@ int InputBuffer::completeLine(PromptBase& pi) {
         memcpy(&displayText[tailIndex],
                &buf32[pos],
                sizeof(UChar32) * (displayLength - tailIndex + 1));
-        copyString32(buf32, displayText.get(), buflen + 1);
+        getStringInterface().copyString32(buf32, displayText.get(), buflen + 1);
         pos = startIndex + longestCommonPrefix;
         len = displayLength;
         refreshLine(pi);
@@ -1733,7 +1732,7 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
         free(history[historyLen - 1]);
         bufferSize = sizeof(UChar32) * len + 1;
         unique_ptr<UChar8[]> tempBuffer(new UChar8[bufferSize]);
-        copyString32to8(tempBuffer.get(), buf32, bufferSize);
+        getStringInterface().copyString32to8(tempBuffer.get(), buf32, bufferSize);
         history[historyLen - 1] =
             reinterpret_cast<UChar8*>(strdup(reinterpret_cast<const char*>(tempBuffer.get())));
     }
@@ -1840,7 +1839,8 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
                 {
                     bufferSize = historyLineLength + 1;
                     unique_ptr<UChar32[]> tempUnicode(new UChar32[bufferSize]);
-                    copyString8to32(tempUnicode.get(),
+                    getStringInterface().copyString8to32(
+                                    tempUnicode.get(),
                                     history[historyIndex],
                                     bufferSize,
                                     ucharCount,
@@ -1857,7 +1857,10 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
                     unique_ptr<UChar32[]> tempUnicode(new UChar32[dp.searchTextLen]);
                     --dp.searchTextLen;
                     dp.searchText[dp.searchTextLen] = 0;
-                    copyString32(tempUnicode.get(), dp.searchText.get(), dp.searchTextLen + 1);
+                    getStringInterface().copyString32(
+                                    tempUnicode.get(),
+                                    dp.searchText.get(),
+                                    dp.searchTextLen + 1);
                     dp.updateSearchText(tempUnicode.get());
                 } else {
                     beep();
@@ -1870,7 +1873,10 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
             default:
                 if (!isControlChar(c) && c <= 0x0010FFFF) {  // not an action character
                     unique_ptr<UChar32[]> tempUnicode(new UChar32[dp.searchTextLen + 2]);
-                    copyString32(tempUnicode.get(), dp.searchText.get(), dp.searchTextLen + 2);
+                    getStringInterface().copyString32(
+                                    tempUnicode.get(),
+                                    dp.searchText.get(),
+                                    dp.searchTextLen + 2);
                     tempUnicode[dp.searchTextLen] = c;
                     tempUnicode[dp.searchTextLen + 1] = 0;
                     dp.updateSearchText(tempUnicode.get());
@@ -1883,7 +1889,7 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
         if (keepLooping) {
             bufferSize = historyLineLength + 1;
             activeHistoryLine = std::make_unique<UChar32[]>(bufferSize);
-            copyString8to32(
+            getStringInterface().copyString8to32(
                 activeHistoryLine.get(), history[historyIndex], bufferSize, ucharCount, errorCode);
             if (dp.searchTextLen > 0) {
                 bool found = false;
@@ -1916,7 +1922,8 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
                         bufferSize =
                             strlen(reinterpret_cast<char*>(history[historySearchIndex])) + 1;
                         activeHistoryLine = std::make_unique<UChar32[]>(bufferSize);
-                        copyString8to32(activeHistoryLine.get(),
+                        getStringInterface().copyString8to32(
+                                        activeHistoryLine.get(),
                                         history[historySearchIndex],
                                         bufferSize,
                                         ucharCount,
@@ -1931,7 +1938,7 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
             }
             bufferSize = historyLineLength + 1;
             activeHistoryLine = std::make_unique<UChar32[]>(bufferSize);
-            copyString8to32(
+            getStringInterface().copyString8to32(
                 activeHistoryLine.get(), history[historyIndex], bufferSize, ucharCount, errorCode);
             dynamicRefresh(dp,
                            activeHistoryLine.get(),
@@ -1944,7 +1951,7 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
     PromptBase pb;
     pb.promptChars = pi.promptIndentation;
     Utf32String tempUnicode(pb.promptChars + 1);
-    copyString32(tempUnicode.get(), &pi.promptText[pi.promptLastLinePosition], pb.promptChars + 1);
+    getStringInterface().copyString32(tempUnicode.get(), &pi.promptText[pi.promptLastLinePosition], pb.promptChars + 1);
     tempUnicode.initFromBuffer();
     pb.promptText = tempUnicode;
     pb.promptExtraLines = 0;
@@ -1956,7 +1963,8 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
     pb.promptPreviousLen = dp.promptChars;
     if (useSearchedLine && activeHistoryLine) {
         historyRecallMostRecent = true;
-        copyString32(buf32, activeHistoryLine.get(), buflen + 1);
+        getStringInterface().copyString32(
+            buf32, activeHistoryLine.get(), buflen + 1);
         len = historyLineLength;
         pos = historyLinePosition;
     }
@@ -1976,7 +1984,8 @@ int InputBuffer::getInputLine(PromptBase& pi) {
     if (len > 0) {
         size_t bufferSize = sizeof(UChar32) * len + 1;
         unique_ptr<char[]> tempBuffer(new char[bufferSize]);
-        copyString32to8(reinterpret_cast<UChar8*>(tempBuffer.get()), buf32, bufferSize);
+        getStringInterface().copyString32to8(
+            reinterpret_cast<UChar8*>(tempBuffer.get()), buf32, bufferSize);
         linenoiseHistoryAdd(tempBuffer.get());
     } else {
         linenoiseHistoryAdd("");
@@ -2283,7 +2292,8 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                     free(history[historyLen - 1]);
                     size_t tempBufferSize = sizeof(UChar32) * len + 1;
                     unique_ptr<UChar8[]> tempBuffer(new UChar8[tempBufferSize]);
-                    copyString32to8(tempBuffer.get(), buf32, tempBufferSize);
+                    getStringInterface().copyString32to8(
+                        tempBuffer.get(), buf32, tempBufferSize);
                     history[historyLen - 1] = reinterpret_cast<UChar8*>(
                         strdup(reinterpret_cast<const char*>(tempBuffer.get())));
                 }
@@ -2307,7 +2317,8 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                     historyRecallMostRecent = true;
                     size_t ucharCount;
                     int errorCode;
-                    copyString8to32(buf32, history[historyIndex], buflen, ucharCount, errorCode);
+                    getStringInterface().copyString8to32(
+                        buf32, history[historyIndex], buflen, ucharCount, errorCode);
                     len = pos = ucharCount;
                     refreshLine(pi);
                 }
@@ -2487,7 +2498,8 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                     free(history[historyLen - 1]);
                     size_t tempBufferSize = sizeof(UChar32) * len + 1;
                     unique_ptr<UChar8[]> tempBuffer(new UChar8[tempBufferSize]);
-                    copyString32to8(tempBuffer.get(), buf32, tempBufferSize);
+                    getStringInterface().copyString32to8(
+                        tempBuffer.get(), buf32, tempBufferSize);
                     history[historyLen - 1] = reinterpret_cast<UChar8*>(
                         strdup(reinterpret_cast<const char*>(tempBuffer.get())));
                 }
@@ -2497,7 +2509,8 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                     historyRecallMostRecent = true;
                     size_t ucharCount;
                     int errorCode;
-                    copyString8to32(buf32, history[historyIndex], buflen, ucharCount, errorCode);
+                    getStringInterface().copyString8to32(
+                        buf32, history[historyIndex], buflen, ucharCount, errorCode);
                     len = pos = ucharCount;
                     refreshLine(pi);
                 }
@@ -2679,7 +2692,7 @@ char* linenoise(const char* prompt) {
             }
             size_t bufferSize = sizeof(UChar32) * ib.length() + 1;
             unique_ptr<UChar8[]> buf8(new UChar8[bufferSize]);
-            copyString32to8(buf8.get(), buf32, bufferSize);
+            getStringInterface().copyString32to8(buf8.get(), buf32, bufferSize);
             return strdup(reinterpret_cast<char*>(buf8.get()));  // caller must free buffer
         }
     } else {  // input not from a terminal, we should work with piped input, i.e. redirected stdin
@@ -2808,7 +2821,13 @@ mongo::Status linenoiseHistorySave(const char* filename) {
 
     for (int j = 0; j < historyLen; ++j) {
         if (history[j][0] != '\0') {
-            if (fprintf(fp, "%s\n", history[j]) < 0) {
+            unsigned char *tmp =
+                mongo::ScriptEngine::convertToUTF8((const unsigned char*)history[j]);
+            int res = fprintf(fp, "%s\n", tmp);
+            if ((UChar8*)tmp != history[j]) {
+                free(tmp);
+            }
+            if (res < 0) {
                 const auto ewd = mongo::errnoWithDescription();
                 // We've already failed, so no need to report any fclose() failure.
                 (void)fclose(fp);
@@ -2853,7 +2872,12 @@ mongo::Status linenoiseHistoryLoad(const char* filename) {
             if (count == LINENOISE_MAX_LINE - 1) {
                 historyLinesTruncated = true;
             }
-            linenoiseHistoryAdd(buf);
+            unsigned char *tmp =
+                mongo::ScriptEngine::convertFromUTF8((const unsigned char*)buf);
+            linenoiseHistoryAdd((const char*)tmp);
+            if ((char*)tmp != buf) {
+                free(tmp);
+            }
         }
     }
     if (historyLinesTruncated) {

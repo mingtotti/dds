@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "mongo/base/status.h"
+#include "mongo/idl/basic_types_gen.h"
 #include "mongo/util/duration.h"
 
 namespace mongo {
@@ -80,6 +81,9 @@ struct ShellGlobalParams {
     int jsHeapLimitMB = 0;
     bool nokillop = false;
     Seconds idleSessionTimeout = Seconds{0};
+
+    std::string charsetString;
+    CharsetEnum charset = CharsetEnum::kUTF8;
 };
 
 extern ShellGlobalParams shellGlobalParams;

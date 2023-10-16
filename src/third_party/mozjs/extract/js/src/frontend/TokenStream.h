@@ -212,6 +212,7 @@
 #include "js/RegExpFlags.h"           // JS::RegExpFlags
 #include "js/UniquePtr.h"
 #include "js/Vector.h"
+#include "util/CharsetInterface.h"
 #include "util/Text.h"
 #include "util/Unicode.h"
 #include "vm/ErrorReporting.h"
@@ -1166,8 +1167,7 @@ inline PeekedCodePoint<mozilla::Utf8Unit> PeekCodePoint(
   }
 
   const mozilla::Utf8Unit* afterLead = ptr + 1;
-  mozilla::Maybe<char32_t> codePoint =
-      mozilla::DecodeOneUtf8CodePoint(lead, &afterLead, end);
+  mozilla::Maybe<char32_t> codePoint = DecodeOneCodePoint(lead, &afterLead, end);
   if (codePoint.isNothing()) {
     return PeekedCodePoint<mozilla::Utf8Unit>::none();
   }

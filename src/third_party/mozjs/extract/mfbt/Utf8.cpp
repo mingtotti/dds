@@ -44,15 +44,7 @@ MFBT_API bool mozilla::detail::IsValidUtf8(const void* aCodeUnits,
 }
 
 #if !MOZ_HAS_JSRUST()
-#  include <memory>          // for std::shared_ptr
-#  include "unicode/ucnv.h"  // for UConverter
-
-mozilla::Tuple<UConverter*, UErrorCode> _getUConverter() {
-  static thread_local UErrorCode uConverterErr = U_ZERO_ERROR;
-  static thread_local std::shared_ptr<UConverter> utf8Cnv(
-      ucnv_open("UTF-8", &uConverterErr), ucnv_close);
-  return mozilla::MakeTuple(utf8Cnv.get(), uConverterErr);
-}
+#include "util/CharsetInterface.h"
 
 mozilla::Tuple<size_t, size_t> mozilla::ConvertUtf16toUtf8Partial(
     mozilla::Span<const char16_t> aSource, mozilla::Span<char> aDest) {
@@ -62,11 +54,10 @@ mozilla::Tuple<size_t, size_t> mozilla::ConvertUtf16toUtf8Partial(
   char* dstOrigPtr = aDest.Elements();
   char* dstPtr = dstOrigPtr;
   const char* dstLimit = dstPtr + aDest.Length();
-
   // Thread-local instance of a UTF-8 converter
   UConverter* utf8Conv;
   UErrorCode uConverterErr;
-  Tie(utf8Conv, uConverterErr) = _getUConverter();
+  Tie(utf8Conv, uConverterErr) = js::GetGlobCharsetInterface().GetUConverter();
 
   if (MOZ_LIKELY(U_SUCCESS(uConverterErr) && utf8Conv != NULL)) {
     UErrorCode err = U_ZERO_ERROR;
@@ -150,7 +141,7 @@ size_t mozilla::ConvertUtf8toUtf16(mozilla::Span<const char> aSource,
   // Thread-local instance of a UTF-8 converter
   UConverter* utf8Conv;
   UErrorCode uConverterErr;
-  Tie(utf8Conv, uConverterErr) = _getUConverter();
+  Tie(utf8Conv, uConverterErr) = js::GetGlobCharsetInterface().GetUConverter();
 
   if (MOZ_LIKELY(U_SUCCESS(uConverterErr) && utf8Conv != NULL)) {
     UErrorCode err = U_ZERO_ERROR;
@@ -188,7 +179,7 @@ size_t mozilla::UnsafeConvertValidUtf8toUtf16(mozilla::Span<const char> aSource,
   // Thread-local instance of a UTF-8 converter
   UConverter* utf8Conv;
   UErrorCode uConverterErr;
-  Tie(utf8Conv, uConverterErr) = _getUConverter();
+  Tie(utf8Conv, uConverterErr) = js::GetGlobCharsetInterface().GetUConverter();
 
   if (MOZ_LIKELY(U_SUCCESS(uConverterErr) && utf8Conv != NULL)) {
     UErrorCode err = U_ZERO_ERROR;

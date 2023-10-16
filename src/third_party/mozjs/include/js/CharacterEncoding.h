@@ -402,4 +402,9 @@ extern JS_PUBLIC_API JS::UniqueChars JS_EncodeStringToUTF8(
 extern JS_PUBLIC_API JS::UniqueChars JS_EncodeStringToASCII(JSContext* cx,
                                                             JSString* str);
 
+extern JS_PUBLIC_API void JS_InitCharsetInterfaceUTF8();
+extern JS_PUBLIC_API void JS_InitCharsetInterfaceGB18030();
+extern JS_PUBLIC_API unsigned char* JS_ConvertToUTF8(const unsigned char* chars);
+extern JS_PUBLIC_API unsigned char* JS_ConvertFromUTF8(const unsigned char* chars);
+
 #endif /* js_CharacterEncoding_h */

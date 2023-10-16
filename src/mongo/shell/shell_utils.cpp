@@ -704,6 +704,18 @@ void ConnectionRegistry::killOperationsOnAllConnections(bool withPrompt) const {
 ConnectionRegistry connectionRegistry;
 
 void onConnect(DBClientBase& c, StringData uri) {
+    // set character set
+    BSONObj command = BSON("hello" << 1 <<
+                           "clientCharset" << shellGlobalParams.charsetString <<
+                           "resultsCharset" << shellGlobalParams.charsetString);
+    BSONObj info;
+    if (c.runCommand("admin", command, info) ||
+        shellGlobalParams.charset == CharsetEnum::kUTF8) {
+        std::cout << "set character set to " << shellGlobalParams.charsetString << std::endl;
+    } else {
+        std::cerr << "warning: failed to set character set to " << shellGlobalParams.charsetString << std::endl;
+    }
+
     if (shellGlobalParams.nokillop) {
         return;
     }

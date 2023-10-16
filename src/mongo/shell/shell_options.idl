@@ -209,3 +209,7 @@ configs:
     default: 0
     validator: {gte: 0}
 
+  "charset":
+    description: "Specifies the default character set for connection."
+    arg_vartype: String
+    default: ""

@@ -33,6 +33,7 @@
 
 #include "mongo/shell/shell_options.h"
 
+#include <boost/algorithm/string/case_conv.hpp>
 #include <boost/filesystem/operations.hpp>
 
 #include <iostream>
@@ -231,6 +232,10 @@ Status storeMongoShellOptions(const moe::Environment& params,
         shellGlobalParams.idleSessionTimeout = Seconds(params["idleSessionTimeout"].as<int>());
     }
 
+    if (params.count("charset")) {
+        shellGlobalParams.charsetString = params["charset"].as<string>();
+    }
+
     if (shellGlobalParams.url == "*") {
         StringBuilder sb;
         sb << "ERROR: "
@@ -275,6 +280,10 @@ Status storeMongoShellOptions(const moe::Environment& params,
                        uriOptions.count("compressors") &&
                        uriOptions["compressors"] != shellGlobalParams.networkMessageCompressors) {
                 sb << "different network message compressors";
+            } else if (!shellGlobalParams.charsetString.empty() &&
+                       uriOptions.count("charset") &&
+                       !boost::iequals(uriOptions["charset"], shellGlobalParams.charsetString)) {
+                sb << "different charsets";
             } else {
                 return Status::OK();
             }
@@ -289,6 +298,8 @@ Status storeMongoShellOptions(const moe::Environment& params,
 
         if (uriOptions.count("compressors"))
             shellGlobalParams.networkMessageCompressors = uriOptions["compressors"];
+        if (uriOptions.count("charset"))
+            shellGlobalParams.charsetString = uriOptions["charset"];
     }
 
     if (!shellGlobalParams.networkMessageCompressors.empty()) {
@@ -328,6 +339,15 @@ Status storeMongoShellOptions(const moe::Environment& params,
                             << "Bad value for parameter '" << name << "': " << status.reason()};
             }
         }
+    }
+
+    if (shellGlobalParams.charsetString.empty()) {
+        // default is UTF8
+        shellGlobalParams.charsetString = Charset_serializer(CharsetEnum::kUTF8).toString();
+        shellGlobalParams.charset = CharsetEnum::kUTF8;
+    } else {
+        boost::to_upper(shellGlobalParams.charsetString);
+        shellGlobalParams.charset = Charset_parse({"charset"}, shellGlobalParams.charsetString);
     }
 
     return Status::OK();

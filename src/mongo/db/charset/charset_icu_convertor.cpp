@@ -195,25 +195,68 @@ void CharsetICUConvertor::_convert(const BSONObj& inObject, BSONObjBuilder& outB
         StringData fieldName(elem.fieldName());
         std::string newFieldName;
         convert(fieldName, newFieldName);
-        if (elem.type() == mongo::String) {
-            std::string outString;
-            convert(elem.valueStringData(), outString);
-            outBuilder.append(newFieldName, outString);
-        } else if (elem.type() == mongo::RegEx) {
-            std::string outString, outOptions;
-            convert(StringData(elem.regex()), outString);
-            convert(StringData(elem.regexFlags()), outOptions);
-            outBuilder.appendRegex(newFieldName, outString, outOptions);
-        } else if (elem.type() == mongo::Object) {
-            BSONObjBuilder subBuilder(outBuilder.subobjStart(newFieldName));
-            _convert(elem.embeddedObject(), subBuilder);
-            subBuilder.doneFast();
-        } else if (elem.type() == mongo::Array) {
-            BSONArrayBuilder subBuilder(outBuilder.subarrayStart(newFieldName));
-            _convert(elem.embeddedObject(), subBuilder);
-            subBuilder.doneFast();
-        } else {
-            outBuilder.appendAs(elem, newFieldName);
+
+        switch (elem.type()) {
+            case MinKey:
+            case Undefined:
+            case MaxKey:
+            case jstNULL:
+            case NumberDouble:
+            case BinData:
+            case jstOID:
+            case Bool:
+            case Date:
+            case NumberInt:
+            case bsonTimestamp:
+            case NumberLong:
+            case NumberDecimal: {
+                outBuilder.appendAs(elem, newFieldName);
+                break;
+            }
+            case Code:
+            case Symbol:
+            case String: {
+                std::string outString;
+                convert(elem.valueStringData(), outString);
+                outBuilder.append(newFieldName, outString);
+                break;
+            }
+            case Object: {
+                BSONObjBuilder subBuilder(outBuilder.subobjStart(newFieldName));
+                _convert(elem.embeddedObject(), subBuilder);
+                subBuilder.doneFast();
+                break;
+            }
+            case Array: {
+                BSONArrayBuilder subBuilder(outBuilder.subarrayStart(newFieldName));
+                _convert(elem.embeddedObject(), subBuilder);
+                subBuilder.doneFast();
+                break;
+            }
+            case RegEx: {
+                std::string outString, outOptions;
+                convert(StringData(elem.regex()), outString);
+                convert(StringData(elem.regexFlags()), outOptions);
+                outBuilder.appendRegex(newFieldName, outString, outOptions);
+                break;
+            }
+            case DBRef: {
+                std::string outNS;
+                convert(StringData(elem.dbrefNS()), outNS);
+                outBuilder.appendDBRef(newFieldName, outNS, elem.dbrefOID());
+                break;
+            }
+            case CodeWScope: {
+                std::string outCode;
+                BSONObj outCodeObj;
+                convert(StringData(elem.codeWScopeCode()), outCode);
+                convert(elem.codeWScopeObject(), outCodeObj);
+                outBuilder.appendCodeWScope(newFieldName, outCode, outCodeObj);
+                break;
+            }
+            default: {
+                MONGO_UNREACHABLE
+            }
         }
     }
 }
@@ -222,25 +265,69 @@ void CharsetICUConvertor::_convert(const BSONObj& inObject, BSONArrayBuilder& ou
     BSONObjIterator it(inObject);
     while (it.more()) {
         BSONElement elem = it.next();
-        if (elem.type() == mongo::String) {
-            std::string outString;
-            convert(elem.valueStringData(), outString);
-            outBuilder.append(outString);
-        } else if (elem.type() == mongo::RegEx) {
-            std::string outString, outOptions;
-            convert(StringData(elem.regex()), outString);
-            convert(StringData(elem.regexFlags()), outOptions);
-            outBuilder.appendRegex(outString, outOptions);
-        } else if (elem.type() == mongo::Object) {
-            BSONObjBuilder subBuilder(outBuilder.subobjStart());
-            _convert(elem.embeddedObject(), subBuilder);
-            subBuilder.doneFast();
-        } else if (elem.type() == mongo::Array) {
-            BSONArrayBuilder subBuilder(outBuilder.subarrayStart());
-            _convert(elem.embeddedObject(), subBuilder);
-            subBuilder.doneFast();
-        } else {
-            outBuilder.append(elem);
+
+                switch (elem.type()) {
+            case MinKey:
+            case Undefined:
+            case MaxKey:
+            case jstNULL:
+            case NumberDouble:
+            case BinData:
+            case jstOID:
+            case Bool:
+            case Date:
+            case NumberInt:
+            case bsonTimestamp:
+            case NumberLong:
+            case NumberDecimal: {
+                outBuilder.append(elem);
+                break;
+            }
+            case Code:
+            case Symbol:
+            case String: {
+                std::string outString;
+                convert(elem.valueStringData(), outString);
+                outBuilder.append(outString);
+                break;
+            }
+            case Object: {
+                BSONObjBuilder subBuilder(outBuilder.subobjStart());
+                _convert(elem.embeddedObject(), subBuilder);
+                subBuilder.doneFast();
+                break;
+            }
+            case Array: {
+                BSONArrayBuilder subBuilder(outBuilder.subarrayStart());
+                _convert(elem.embeddedObject(), subBuilder);
+                subBuilder.doneFast();
+                break;
+            }
+            case RegEx: {
+                std::string outString, outOptions;
+                convert(StringData(elem.regex()), outString);
+                convert(StringData(elem.regexFlags()), outOptions);
+                outBuilder.appendRegex(outString, outOptions);
+                break;
+            }
+            case DBRef: {
+                std::string outNS;
+                convert(StringData(elem.dbrefNS()), outNS);
+                BSONDBRef outRef(outNS, elem.dbrefOID());
+                outBuilder.append(outRef);
+                break;
+            }
+            case CodeWScope: {
+                std::string outCode;
+                BSONObj outCodeObj;
+                convert(StringData(elem.codeWScopeCode()), outCode);
+                convert(elem.codeWScopeObject(), outCodeObj);
+                outBuilder.appendCodeWScope(outCode, outCodeObj);
+                break;
+            }
+            default: {
+                MONGO_UNREACHABLE
+            }
         }
     }
 }

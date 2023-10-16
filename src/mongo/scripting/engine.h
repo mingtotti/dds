@@ -282,6 +282,11 @@ public:
     static std::string getInterpreterVersionString();
     const bool _disableLoadStored;
 
+    static void initCharsetInterfaceGB18030();
+    static void initCharsetInterfaceUTF8();
+    static unsigned char* convertToUTF8(const unsigned char* chars);
+    static unsigned char* convertFromUTF8(const unsigned char* chars);
+
 protected:
     virtual Scope* createScope() = 0;
     virtual Scope* createScopeForCurrentThread(boost::optional<int> jsHeapLimitMB) = 0;

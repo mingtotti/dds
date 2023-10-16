@@ -76,6 +76,7 @@
 #include "js/WasmModule.h"
 #include "js/Wrapper.h"
 #include "proxy/DOMProxy.h"
+#include "util/CharsetInterface.h"
 #include "util/CompleteFile.h"
 #include "util/DifferentialTesting.h"
 #include "util/StringBuffer.h"
@@ -4401,6 +4402,22 @@ JS_PUBLIC_API JS::UniqueChars JS_EncodeStringToASCII(JSContext* cx,
   CHECK_THREAD(cx);
 
   return js::EncodeAscii(cx, str);
+}
+
+JS_PUBLIC_API void JS_InitCharsetInterfaceGB18030() {
+  js::initCharsetInterfaceGB18030();
+}
+
+JS_PUBLIC_API void JS_InitCharsetInterfaceUTF8() {
+  js::initCharsetInterfaceUTF8();
+}
+
+JS_PUBLIC_API unsigned char* JS_ConvertToUTF8(const unsigned char* chars) {
+  return GetGlobCharsetInterface().ConvertToUTF8(chars);
+}
+
+JS_PUBLIC_API unsigned char* JS_ConvertFromUTF8(const unsigned char* chars) {
+  return GetGlobCharsetInterface().ConvertFromUTF8(chars);
 }
 
 JS_PUBLIC_API JS::UniqueChars JS_EncodeStringToLatin1(JSContext* cx,

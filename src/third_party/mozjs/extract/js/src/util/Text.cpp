@@ -24,7 +24,6 @@ using namespace JS;
 using namespace js;
 
 using js::gc::AutoSuppressGC;
-using mozilla::DecodeOneUtf8CodePoint;
 using mozilla::IsAscii;
 using mozilla::Maybe;
 using mozilla::PodCopy;
@@ -416,7 +415,7 @@ size_t js::unicode::CountCodePoints(const Utf8Unit* begin,
 #ifdef DEBUG
     Maybe<char32_t> cp =
 #endif
-        DecodeOneUtf8CodePoint(lead, &ptr, end);
+        DecodeOneCodePoint(lead, &ptr, end);
     MOZ_ASSERT(cp.isSome());
   }
   MOZ_ASSERT(ptr == end, "bad code unit count in line?");

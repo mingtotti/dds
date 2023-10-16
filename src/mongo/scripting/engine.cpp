@@ -671,4 +671,5 @@ const char* jsSkipWhiteSpace(const char* raw) {
     }
     return raw;
 }
+
 }  // namespace mongo

@@ -572,7 +572,7 @@ bool FillCharBufferFromSourceNormalizingAsciiLineBreaks(CharBuffer& charBuffer,
       continue;
     }
 
-    Maybe<char32_t> ch = DecodeOneUtf8CodePoint(unit, &cur, end);
+    Maybe<char32_t> ch = DecodeOneCodePoint(unit, &cur, end);
     MOZ_ASSERT(ch.isSome(),
                "provided source text should already have been validated");
 
@@ -1163,7 +1163,7 @@ TokenStreamChars<Utf8Unit, AnyCharsAccess>::getNonAsciiCodePointDontNormalize(
   // units.  If not, it ungets the lead code unit and invokes the right error
   // handler, so on failure we must immediately return false.
   SourceUnitsIterator iter(this->sourceUnits);
-  Maybe<char32_t> maybeCodePoint = DecodeOneUtf8CodePointInline(
+  Maybe<char32_t> maybeCodePoint = DecodeOneCodePoint(
       lead, &iter, SourceUnitsEnd(), onBadLeadUnit, onNotEnoughUnits,
       onBadTrailingUnit, onBadCodePoint, onNotShortestForm);
   if (maybeCodePoint.isNothing()) {
@@ -1278,7 +1278,7 @@ bool TokenStreamChars<Utf8Unit, AnyCharsAccess>::getNonAsciiCodePoint(
   // This consumes the full, valid code point or ungets |lead| and calls the
   // appropriate error functor on failure.
   SourceUnitsIterator iter(this->sourceUnits);
-  Maybe<char32_t> maybeCodePoint = DecodeOneUtf8CodePoint(
+  Maybe<char32_t> maybeCodePoint = DecodeOneCodePoint(
       lead, &iter, SourceUnitsEnd(), onBadLeadUnit, onNotEnoughUnits,
       onBadTrailingUnit, onBadCodePoint, onNotShortestForm);
   if (maybeCodePoint.isNothing()) {
@@ -1657,7 +1657,7 @@ inline void SourceUnits<Utf8Unit>::computeWindowOffsetAndLength(
         continue;
       }
 
-      Maybe<char32_t> cp = DecodeOneUtf8CodePoint(lead, &encodedWindow, limit);
+      Maybe<char32_t> cp = DecodeOneCodePoint(lead, &encodedWindow, limit);
       MOZ_ASSERT(cp.isSome(),
                  "computed window should only contain valid UTF-8");
 

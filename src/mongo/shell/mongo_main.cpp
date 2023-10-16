@@ -68,6 +68,7 @@
 #include "mongo/platform/atomic_word.h"
 #include "mongo/scripting/engine.h"
 #include "mongo/shell/linenoise.h"
+#include "mongo/shell/linenoise_charset.h"
 #include "mongo/shell/shell_options.h"
 #include "mongo/shell/shell_utils.h"
 #include "mongo/shell/shell_utils_launcher.h"
@@ -710,6 +711,15 @@ int mongo_main(int argc, char* argv[]) {
         mongo::shell_utils::RecordMyLocation(argv[0]);
 
         mongo::runGlobalInitializersOrDie(std::vector<std::string>(argv, argv + argc));
+
+        if (shellGlobalParams.charset == CharsetEnum::kGB18030) {
+            linenoise_charset::initStringInterfaceGB18030();
+            mongo::ScriptEngine::initCharsetInterfaceGB18030();
+        } else {
+            linenoise_charset::initStringInterfaceUTF8();
+            mongo::ScriptEngine::initCharsetInterfaceUTF8();
+        }
+
         auto serviceContextHolder = ServiceContext::make();
         serviceContextHolder->registerClientObserver(std::make_unique<LockerNoopClientObserver>());
         setGlobalServiceContext(std::move(serviceContextHolder));
@@ -817,7 +827,6 @@ int mongo_main(int argc, char* argv[]) {
             if (mongo::serverGlobalParams.quiet.load()) {
                 ss << "__quiet = true;" << std::endl;
             }
-
             ss << "db = connect( \"" << parsedURI.canonicalizeURIAsString()
                << "\", null, null, {api: " << getApiParametersJSON() << "});" << std::endl;
 

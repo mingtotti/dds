@@ -34,6 +34,7 @@
 #include "mongo/scripting/mozjs/engine.h"
 
 #include <js/Initialization.h>
+#include <js/CharacterEncoding.h>
 
 #include "mongo/db/operation_context.h"
 #include "mongo/logv2/log.h"
@@ -60,6 +61,23 @@ void ScriptEngine::setup(bool disableLoadStored) {
 
 std::string ScriptEngine::getInterpreterVersionString() {
     return "MozJS-" BOOST_PP_STRINGIZE(MOZJS_MAJOR_VERSION);
+}
+
+
+void ScriptEngine::initCharsetInterfaceGB18030() {
+    JS_InitCharsetInterfaceGB18030();
+}
+
+void ScriptEngine::initCharsetInterfaceUTF8() {
+    JS_InitCharsetInterfaceUTF8();
+}
+
+unsigned char* ScriptEngine::convertToUTF8(const unsigned char* chars) {
+    return JS_ConvertToUTF8(chars);
+}
+
+unsigned char* ScriptEngine::convertFromUTF8(const unsigned char* chars) {
+    return JS_ConvertFromUTF8(chars);
 }
 
 namespace mozjs {
