@@ -50,7 +50,7 @@ Status ProfileCmdBase::checkAuthForCommand(Client* client,
     auto request = ProfileCmdRequest::parse(IDLParserErrorContext("profile"), cmdObj);
     const auto profilingLevel = request.getCommandParameter();
 
-    if (profilingLevel < 0 && !request.getSlowms() && !request.getSampleRate()) {
+    if (profilingLevel < 0 && !request.getSlowms() && !request.getSampleRate() && !request.getRatelimit()) {
         // If the user just wants to view the current values of 'slowms' and 'sampleRate', they
         // only need read rights on system.profile, even if they can't change the profiling level.
         if (authzSession->isAuthorizedForActionsOnResource(
@@ -73,20 +73,35 @@ bool ProfileCmdBase::run(OperationContext* opCtx,
     const auto profilingLevel = request.getCommandParameter();
 
     // Validate arguments before making changes.
+    int newRateLimit = serverGlobalParams.rateLimit;
+    if (auto optRateLimit = request.getRatelimit()) {
+        const decltype(optRateLimit)::value_type rateLimit = *optRateLimit;
+        uassert(ErrorCodes::BadValue,
+                str::stream() << "ratelimit must be between 0 and " << RATE_LIMIT_MAX << " inclusive",
+                0 <= rateLimit && rateLimit <= RATE_LIMIT_MAX);
+        newRateLimit = std::max(rateLimit, static_cast<decltype(rateLimit)>(1));
+    }
+    double newSampleRate = serverGlobalParams.sampleRate;
     if (auto sampleRate = request.getSampleRate()) {
         uassert(ErrorCodes::BadValue,
                 "'sampleRate' must be between 0.0 and 1.0 inclusive",
                 *sampleRate >= 0.0 && *sampleRate <= 1.0);
+        newSampleRate = *sampleRate;
     }
+    uassert(ErrorCodes::BadValue,
+            "cannot set both sampleRate/filter and ratelimit to non-default values",
+            (newSampleRate == 1.0 && !request.getFilter()) || newRateLimit == 1);
 
     // Delegate to _applyProfilingLevel to set the profiling level appropriately whether we are on
     // mongoD or mongoS.
     auto oldSettings = _applyProfilingLevel(opCtx, dbName, request);
     auto oldSlowMS = serverGlobalParams.slowMS;
+    auto oldRateLimit = serverGlobalParams.rateLimit;
     auto oldSampleRate = serverGlobalParams.sampleRate;
 
     result.append("was", oldSettings.level);
     result.append("slowms", oldSlowMS);
+    result.append("ratelimit", oldRateLimit);
     result.append("sampleRate", oldSampleRate);
     if (oldSettings.filter) {
         result.append("filter", oldSettings.filter->serialize());
@@ -100,13 +115,17 @@ bool ProfileCmdBase::run(OperationContext* opCtx,
     if (auto slowms = request.getSlowms()) {
         serverGlobalParams.slowMS = *slowms;
     }
+    if (auto optRateLimit = request.getRatelimit()) {
+        const decltype(optRateLimit)::value_type rateLimit = *optRateLimit;
+        serverGlobalParams.rateLimit = std::max(rateLimit, static_cast<decltype(rateLimit)>(1));
+    }
     if (auto sampleRate = request.getSampleRate()) {
         serverGlobalParams.sampleRate = *sampleRate;
     }
 
     // Log the change made to server's profiling settings, if the request asks to change anything.
     if (profilingLevel != -1 || request.getSlowms() || request.getSampleRate() ||
-        request.getFilter()) {
+        request.getFilter() || request.getRatelimit()) {
         logv2::DynamicAttributes attrs;
 
         BSONObjBuilder oldState;
@@ -114,6 +133,7 @@ bool ProfileCmdBase::run(OperationContext* opCtx,
 
         oldState.append("level"_sd, oldSettings.level);
         oldState.append("slowms"_sd, oldSlowMS);
+        oldState.append("ratelimit"_sd, oldRateLimit);
         oldState.append("sampleRate"_sd, oldSampleRate);
         if (oldSettings.filter) {
             oldState.append("filter"_sd, oldSettings.filter->serialize());
@@ -126,6 +146,7 @@ bool ProfileCmdBase::run(OperationContext* opCtx,
         auto newSettings = CollectionCatalog::get(opCtx)->getDatabaseProfileSettings(dbName);
         newState.append("level"_sd, newSettings.level);
         newState.append("slowms"_sd, serverGlobalParams.slowMS);
+        newState.append("ratelimit"_sd, serverGlobalParams.rateLimit);
         newState.append("sampleRate"_sd, serverGlobalParams.sampleRate);
         if (newSettings.filter) {
             newState.append("filter"_sd, newSettings.filter->serialize());

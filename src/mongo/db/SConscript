@@ -423,12 +423,14 @@ env.Library(
     target="mongod_options",
     source=[
         "mongod_options.cpp",
+        "ratelimit_parameter.cpp",
         'mongod_options_encryption.idl',
         'mongod_options_general.idl',
         'mongod_options_legacy.idl',
         'mongod_options_replication.idl',
         'mongod_options_sharding.idl',
         'mongod_options_storage.idl',
+        'ratelimit_parameter.idl',
     ],
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/db/auth/cluster_auth_mode',

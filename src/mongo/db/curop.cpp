@@ -511,8 +511,9 @@ bool CurOp::completeAndLogOperation(OperationContext* opCtx,
     }
 
     // Return 'true' if this operation should also be added to the profiler.
+    // rateLimit only affects profiler at level 2
     if (_dbprofile >= 2)
-        return true;
+        return _shouldDBProfileWithRateLimit(opCtx, slowMs);
     if (_dbprofile <= 0)
         return false;
     return shouldProfileAtLevel1;
@@ -719,6 +720,29 @@ void CurOp::reportState(OperationContext* opCtx, BSONObjBuilder* builder, bool t
     if (_debug.dataThroughputAverage) {
         builder->append("dataThroughputAverage", *_debug.dataThroughputAverage);
     }
+}
+
+bool CurOp::_shouldDBProfileWithRateLimit(OperationContext* opCtx, long long slowMS) {
+    if (serverGlobalParams.rateLimit > 1) {
+        // Slow operations are always profiled
+        if (elapsedTimeExcludingPauses() >= Milliseconds{slowMS}) {
+            return true;
+        }
+        // Fast operations are sampled by rate limit
+        if (_rateLimitSample == boost::none) {
+            constexpr int64_t RATE_LIMIT_MULTIPLIER = 1LL << 52;
+            static_assert(RATE_LIMIT_MAX * RATE_LIMIT_MULTIPLIER <=
+                              std::numeric_limits<int64_t>::max(),
+                          "product of RATE_LIMIT_MAX and RATE_LIMIT_MULTIPLIER should not exceed "
+                          "int64_t range");
+            const auto client = opCtx->getClient();
+            _rateLimitSample.emplace(client->getPrng().nextInt64(RATE_LIMIT_MULTIPLIER) *
+                                         serverGlobalParams.rateLimit <
+                                     RATE_LIMIT_MULTIPLIER);
+        }
+        return *_rateLimitSample;
+    }
+    return true;
 }
 
 namespace {
@@ -1100,6 +1124,8 @@ void OpDebug::append(OperationContext* opCtx,
     }
 
     b.appendNumber("millis", durationCount<Milliseconds>(executionTime));
+    b.append("rateLimit",
+             durationCount<Milliseconds>(executionTime) >= serverGlobalParams.slowMS ? 1 : serverGlobalParams.rateLimit);
 
     if (!curop.getPlanSummary().empty()) {
         b.append("planSummary", curop.getPlanSummary());
@@ -1407,6 +1433,13 @@ std::function<BSONObj(ProfileFilter::Args)> OpDebug::appendStaged(StringSet requ
     });
     addIfNeeded("durationMillis", [](auto field, auto args, auto& b) {
         b.appendNumber(field, durationCount<Milliseconds>(args.op.executionTime));
+    });
+
+    addIfNeeded("rateLimit", [](auto field, auto args, auto& b) {
+        b.append(field,
+                 durationCount<Milliseconds>(args.op.executionTime) >= serverGlobalParams.slowMS
+                     ? 1
+                     : serverGlobalParams.rateLimit);
     });
 
     addIfNeeded("planSummary", [](auto field, auto args, auto& b) {

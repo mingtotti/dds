@@ -68,6 +68,14 @@ configs:
         arg_vartype: Switch
         conflicts: noauth
 
+    'operationProfiling.rateLimit':
+        description: 'rate limiter value for profiling'
+        short_name: rateLimit
+        arg_vartype: Int
+        validator:
+            gte: 0
+            lte: { expr: RATE_LIMIT_MAX }
+        default: 1
     'operationProfiling.slowOpThresholdMs':
         description: 'Value of slow for profile and console log'
         short_name: slowms

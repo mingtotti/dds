@@ -453,6 +453,14 @@ Status storeBaseOptions(const moe::Environment& params) {
         serverGlobalParams.slowMS = params["operationProfiling.slowOpThresholdMs"].as<int>();
     }
 
+    if (params.count("operationProfiling.rateLimit")) {
+        // range checking is provided by validRange() above
+        // if 0 is specified we interpret it as 1
+        int rateLimit = params["operationProfiling.rateLimit"].as<int>();
+        rateLimit = std::max(1, rateLimit);
+        serverGlobalParams.rateLimit = rateLimit;
+    }
+
     if (params.count("operationProfiling.slowOpSampleRate")) {
         serverGlobalParams.sampleRate = params["operationProfiling.slowOpSampleRate"].as<double>();
     }
