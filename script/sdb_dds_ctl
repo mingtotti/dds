@@ -844,6 +844,7 @@ function check_init(){
     # check port in --configfile file
     local port=`grep -E '^ *port *: *[0-9]+ *$' "${CONFIG_FILE}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
     test "${port}" == "" && echo "[ERROR] Unable to find port in file \"${CONFIG_FILE}\"" >&2 && exit 9
+    test `echo "${port}" | wc -l` -gt 1 && echo "[ERROR] Unable to find correct port in file \"${CONFIG_FILE}\"" >&2 && exit 9
 
     # check port.yaml does not exist in conf/local
     local yaml="${CONF_LOCAL_PATH}/${port}.yaml"
@@ -961,6 +962,8 @@ function check_initdb(){
     fi
 
     test "${PORT}" == "" && PORT="27017"
+    test "`echo "${PORT}" | grep -E '^[0-9]+$'`" == "" && echo "[ERROR] The PORT can only contain numbers" >&2 && exit 10
+
     ls "${CONF_LOCAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
     test $? -eq 0 && echo "[ERROR] Port \"${PORT}\" already in use" >&2 && exit 10
 
@@ -1030,6 +1033,8 @@ function check_initrt(){
     fi
 
     test "${PORT}" == "" && PORT="27017"
+    test "`echo "${PORT}" | grep -E '^[0-9]+$'`" == "" && echo "[ERROR] The PORT can only contain numbers" >&2 && exit 10
+
     ls "${CONF_LOCAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
     test $? -eq 0 && echo "[ERROR] Port \"${PORT}\" already in use" >&2 && exit 10
 
