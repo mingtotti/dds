@@ -179,6 +179,7 @@ MONGO_INITIALIZER(AuthorizationBuiltinRoles)(InitializerContext* context) {
         << ActionType::planCacheWrite
         << ActionType::reIndex
         << ActionType::renameCollectionSameDB  // read_write gets this also
+        << ActionType::startBackup
         << ActionType::storageDetails
         << ActionType::updateSearchIndex
         << ActionType::validate;
@@ -534,6 +535,8 @@ void addQueryableBackupPrivileges(PrivilegeVector* privileges) {
         privileges, Privilege(ResourcePattern::forAnyResource(), ActionType::listIndexes));
     Privilege::addPrivilegeToPrivilegeVector(
         privileges, Privilege(ResourcePattern::forAnyResource(), ActionType::listSearchIndexes));
+    Privilege::addPrivilegeToPrivilegeVector(
+        privileges, Privilege(ResourcePattern::forAnyNormalResource(), ActionType::startBackup));
     Privilege::addPrivilegeToPrivilegeVector(
         privileges, Privilege(ResourcePattern::forAnySystemBuckets(), ActionType::find));
 

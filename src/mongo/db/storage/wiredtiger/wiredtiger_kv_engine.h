@@ -216,6 +216,8 @@ public:
     virtual StatusWith<std::deque<std::string>> extendBackupCursor(
         OperationContext* opCtx) override;
 
+    Status hotBackup(OperationContext* opCtx, const std::string& path) override;
+
     int64_t getIdentSize(OperationContext* opCtx, StringData ident) override;
 
     Status repairIdent(OperationContext* opCtx, StringData ident) override;
@@ -406,7 +408,21 @@ private:
         StorageEngine::DropIdentCallback callback;
     };
 
+    // srcPath, destPath, session, cursor
+    typedef std::tuple<boost::filesystem::path, boost::filesystem::path, std::shared_ptr<WiredTigerSession>, WT_CURSOR*> DBTuple;
+    // srcPath, destPath, filename, size to copy
+    typedef std::tuple<boost::filesystem::path, boost::filesystem::path, boost::uintmax_t, std::time_t> FileTuple;
+
     void _checkpoint(WT_SESSION* session);
+
+    Status _hotBackupPopulateLists(OperationContext* opCtx,
+                                   const std::string& path,
+                                   std::vector<DBTuple>& dbList,
+                                   std::vector<FileTuple>& filesList,
+                                   boost::uintmax_t& totalfsize);
+
+    // auxiliary function for beginNonBlockingBackup
+    StatusWith<std::unique_ptr<StorageEngine::StreamingCursor>> _disableIncrementalBackup();
 
     /**
      * Opens a connection on the WiredTiger database 'path' with the configuration 'wtOpenConfig'.

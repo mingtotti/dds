@@ -108,6 +108,22 @@ bool WiredTigerEncryptionHooks::restartRequired() {
     return false;
 }
 
+StatusWith<std::deque<BackupBlock>> WiredTigerEncryptionHooks::beginNonBlockingBackup(
+    OperationContext* opCtx,
+    boost::optional<Timestamp> checkpointTimestamp,
+    const StorageEngine::BackupOptions& options) {
+    return _encryptionKeyDB->beginNonBlockingBackup(opCtx, checkpointTimestamp, options);
+}
+
+Status WiredTigerEncryptionHooks::endNonBlockingBackup(OperationContext* opCtx) {
+    return _encryptionKeyDB->endNonBlockingBackup(opCtx);
+}
+
+StatusWith<std::deque<std::string>> WiredTigerEncryptionHooks::extendBackupCursor(
+    OperationContext* opCtx) {
+    return _encryptionKeyDB->extendBackupCursor(opCtx);
+}
+
 const unsigned char* WiredTigerEncryptionHooks::dbKey(boost::optional<std::string> dbName,
                                                       unsigned char* buf) {
     if (!dbName) {

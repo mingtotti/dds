@@ -31,6 +31,7 @@ Copyright (C) 2018-present Percona and/or its affiliates. All rights reserved.
 
 #pragma once
 
+#include "mongo/db/backup/backupable.h"
 #include "mongo/db/storage/keydb_api.h"
 
 namespace sequoiadb {
@@ -38,7 +39,7 @@ namespace sequoiadb {
 /**
  * Storage engine extension interface.
  */
-class EngineExtension : public KeyDBAPI {
+class EngineExtension : public Backupable, public KeyDBAPI {
 };
 
 }  // end of sequoiadb namespace.

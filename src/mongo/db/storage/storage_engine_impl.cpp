@@ -77,6 +77,10 @@ const std::string kCatalogInfo = "_mdb_catalog";
 const auto kCatalogLogLevel = logv2::LogSeverity::Debug(2);
 }  // namespace
 
+Status StorageEngineImpl::hotBackup(OperationContext* opCtx, const std::string& path) {
+    return _engine->hotBackup(opCtx, path);
+}
+
 void StorageEngineImpl::keydbDropDatabase(const TenantDatabaseName& tenantDbName) {
     _engine->keydbDropDatabase(tenantDbName);
 }

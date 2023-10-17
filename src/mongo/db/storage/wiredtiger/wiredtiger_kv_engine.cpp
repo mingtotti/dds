@@ -88,6 +88,7 @@
 #include "mongo/db/storage/storage_repair_observer.h"
 #include "mongo/db/storage/ticketholders.h"
 #include "mongo/db/storage/wiredtiger/encryption_keydb.h"
+#include "mongo/db/storage/wiredtiger/wiredtiger_backup_cursor_hooks.h"
 #include "mongo/db/storage/wiredtiger/wiredtiger_cursor.h"
 #include "mongo/db/storage/wiredtiger/wiredtiger_customization_hooks.h"
 #include "mongo/db/storage/wiredtiger/wiredtiger_encryption_hooks.h"
@@ -353,6 +354,120 @@ static void copy_keydb_files(const boost::filesystem::path& from,
 }
 
 namespace {
+
+StatusWith<std::deque<BackupBlock>> getBackupBlocksFromBackupCursor(
+    OperationContext* opCtx,
+    boost::optional<Timestamp> checkpointTimestamp,
+    WT_SESSION* session,
+    WT_CURSOR* cursor,
+    bool incrementalBackup,
+    bool fullBackup,
+    std::string dbPath,
+    const char* statusPrefix) {
+    int wtRet;
+    std::deque<BackupBlock> backupBlocks;
+    const char* filename;
+    const auto directoryPath = boost::filesystem::path(dbPath);
+    const auto wiredTigerLogFilePrefix = "WiredTigerLog";
+    const auto isKeyDB = directoryPath.filename() == kKeyDbDirBasename;
+    while ((wtRet = cursor->next(cursor)) == 0) {
+        invariantWTOK(cursor->get_key(cursor, &filename), session);
+
+        std::string name(filename);
+
+        boost::filesystem::path filePath = directoryPath;
+        // KeyDB is configured to keep log files in the base dir.
+        if (!isKeyDB && name.find(wiredTigerLogFilePrefix) == 0) {
+            // TODO SERVER-13455:replace `journal/` with the configurable journal path.
+            filePath /= boost::filesystem::path("journal");
+        }
+        filePath /= name;
+
+        boost::system::error_code errorCode;
+        const std::uint64_t fileSize = boost::filesystem::file_size(filePath, errorCode);
+        uassert(31403,
+                "Failed to get a file's size. Filename: {} Error: {}"_format(filePath.string(),
+                                                                             errorCode.message()),
+                !errorCode);
+
+        if (incrementalBackup && !fullBackup) {
+            // For a subsequent incremental backup, each BackupBlock corresponds to changes
+            // made to data files since the initial incremental backup. Each BackupBlock has a
+            // maximum size of options.blockSizeMB.
+            // For each file listed, open a duplicate backup cursor and get the blocks to copy.
+            std::stringstream ss;
+            ss << "incremental=(file=" << filename << ")";
+            const std::string config = ss.str();
+            WT_CURSOR* dupCursor;
+            wtRet = session->open_cursor(session, nullptr, cursor, config.c_str(), &dupCursor);
+            if (wtRet != 0) {
+                return wtRCToStatus(wtRet, session);
+            }
+
+            bool fileUnchangedFlag = true;
+            while ((wtRet = dupCursor->next(dupCursor)) == 0) {
+                fileUnchangedFlag = false;
+                uint64_t offset, size, type;
+                invariantWTOK(dupCursor->get_key(dupCursor, &offset, &size, &type), session);
+                LOGV2_DEBUG(22311,
+                            2,
+                            "Block to copy for incremental backup: filename: {filePath_string}, "
+                            "offset: {offset}, size: {size}, type: {type}",
+                            "filePath_string"_attr = filePath.string(),
+                            "offset"_attr = offset,
+                            "size"_attr = size,
+                            "type"_attr = type);
+                backupBlocks.push_back(BackupBlock(opCtx,
+                                                   filePath.string(),
+                                                   {} /* identToNamespaceAndUUIDMap */,
+                                                   checkpointTimestamp,
+                                                   offset,
+                                                   size,
+                                                   fileSize));
+            }
+
+            // If the file is unchanged, push a BackupBlock with offset=0 and length=0. This allows
+            // us to distinguish between an unchanged file and a deleted file in an incremental
+            // backup.
+            if (fileUnchangedFlag) {
+                backupBlocks.push_back(BackupBlock(opCtx,
+                                                   filePath.string(),
+                                                   {} /* identToNamespaceAndUUIDMap */,
+                                                   checkpointTimestamp,
+                                                   0 /* offset */,
+                                                   0 /* length */,
+                                                   fileSize));
+            }
+
+            if (wtRet != WT_NOTFOUND) {
+                return wtRCToStatus(wtRet, session);
+            }
+
+            wtRet = dupCursor->close(dupCursor);
+            if (wtRet != 0) {
+                return wtRCToStatus(wtRet, session);
+            }
+        } else {
+            // For a full backup or the initial incremental backup, each BackupBlock corresponds
+            // to an entire file. Full backups cannot open an incremental cursor, even if they
+            // are the initial incremental backup.
+            const std::uint64_t length = incrementalBackup ? fileSize : 0;
+            backupBlocks.push_back(BackupBlock(opCtx,
+                                               filePath.string(),
+                                               {} /* identToNamespaceAndUUIDMap */,
+                                               checkpointTimestamp,
+                                               0 /* offset */,
+                                               length,
+                                               fileSize));
+        }
+    }
+
+    if (wtRet != WT_NOTFOUND) {
+        return wtRCToStatus(wtRet, session, statusPrefix);
+    }
+    return backupBlocks;
+}
+
 
 /// Prepares directory for the encryption key database.
 ///
@@ -1523,11 +1638,42 @@ private:
 
 }  // namespace
 
+// Similar to beginNonBlockingBackup but
+// - don't disable oplog truncation
+// - don't call syncSizeInfo
+// - returns empty list of files
+// Similar to disableIncrementalBackup() above but persists session and cursor to _backupSession and
+// _backupCursor
+StatusWith<std::unique_ptr<StorageEngine::StreamingCursor>>
+WiredTigerKVEngine::_disableIncrementalBackup() {
+    // This cursor will be freed by the backupSession being closed as the session is uncached
+    auto sessionRaii = std::make_unique<WiredTigerSession>(_conn);
+    WT_CURSOR* cursor = nullptr;
+    WT_SESSION* session = sessionRaii->getSession();
+    int wtRet =
+        session->open_cursor(session, "backup:", nullptr, "incremental=(force_stop=true)", &cursor);
+    if (wtRet != 0) {
+        LOGV2_ERROR(22360, "Could not open a backup cursor to disable incremental backups");
+        return wtRCToStatus(wtRet, session);
+    }
+
+    _backupSession = std::move(sessionRaii);
+    _wtBackup.cursor = cursor;
+
+    return std::unique_ptr<StorageEngine::StreamingCursor>();
+}
+
 StatusWith<std::unique_ptr<StorageEngine::StreamingCursor>>
 WiredTigerKVEngine::beginNonBlockingBackup(OperationContext* opCtx,
                                            boost::optional<Timestamp> checkpointTimestamp,
                                            const StorageEngine::BackupOptions& options) {
     uassert(51034, "Cannot open backup cursor with in-memory mode.", !isEphemeral());
+
+    // incrementalBackup and disableIncrementalBackup are mutually exclusive
+    // this is guaranteed by checks in DocumentSourceBackupCursor::createFromBson
+    if (options.disableIncrementalBackup) {
+        return _disableIncrementalBackup();
+    }
 
     std::stringstream ss;
     if (options.incrementalBackup) {
@@ -1678,6 +1824,329 @@ StatusWith<std::deque<std::string>> WiredTigerKVEngine::extendBackupCursor(
     return getUniqueFiles(filePaths, _wtBackup.logFilePathsSeenByGetNextBatch);
 }
 
+// Similar to beginNonBlockingBackup but
+// - returns empty list of files
+StatusWith<std::deque<BackupBlock>> EncryptionKeyDB::_disableIncrementalBackup() {
+    // This cursor will be freed by the backupSession being closed as the session is uncached
+    auto sessionRaii = std::make_unique<WiredTigerSession>(_conn);
+    WT_CURSOR* cursor = nullptr;
+    WT_SESSION* session = sessionRaii->getSession();
+    int wtRet =
+        session->open_cursor(session, "backup:", nullptr, "incremental=(force_stop=true)", &cursor);
+    if (wtRet != 0) {
+        LOGV2_ERROR(22360, "Could not open a backup cursor to disable incremental backups");
+        return wtRCToStatus(wtRet, session);
+    }
+
+    _backupSession = std::move(sessionRaii);
+    _backupCursor = cursor;
+
+    return std::deque<BackupBlock>();
+}
+
+StatusWith<std::deque<BackupBlock>> EncryptionKeyDB::beginNonBlockingBackup(
+    OperationContext* opCtx,
+    boost::optional<Timestamp> checkpointTimestamp,
+    const StorageEngine::BackupOptions& options) {
+    // incrementalBackup and disableIncrementalBackup are mutually exclusive
+    // this is guaranteed by checks in DocumentSourceBackupCursor::createFromBson
+    if (options.disableIncrementalBackup) {
+        return _disableIncrementalBackup();
+    }
+
+    std::stringstream ss;
+    if (options.incrementalBackup) {
+        invariant(options.thisBackupName);
+        ss << "incremental=(enabled=true,force_stop=false,";
+        ss << "granularity=" << options.blockSizeMB << "MB,";
+        ss << "this_id=" << std::quoted(str::escape(*options.thisBackupName)) << ",";
+
+        if (options.srcBackupName) {
+            ss << "src_id=" << std::quoted(str::escape(*options.srcBackupName)) << ",";
+        }
+
+        ss << ")";
+    }
+
+    // This cursor will be freed by the backupSession being closed as the session is uncached
+    auto sessionRaii = std::make_unique<WiredTigerSession>(_conn);
+    WT_CURSOR* cursor = nullptr;
+    WT_SESSION* session = sessionRaii->getSession();
+    const std::string config = ss.str();
+    int wtRet = session->open_cursor(session, "backup:", nullptr, config.c_str(), &cursor);
+    if (wtRet != 0) {
+        return wtRCToStatus(wtRet, session);
+    }
+
+    const bool fullBackup = !options.srcBackupName;
+    auto swBackupBlocks = getBackupBlocksFromBackupCursor(opCtx,
+                                                          checkpointTimestamp,
+                                                          session,
+                                                          cursor,
+                                                          options.incrementalBackup,
+                                                          fullBackup,
+                                                          _path,
+                                                          "Error opening backup cursor.");
+
+    if (!swBackupBlocks.isOK()) {
+        return swBackupBlocks;
+    }
+
+    _backupSession = std::move(sessionRaii);
+    _backupCursor = cursor;
+
+    return swBackupBlocks;
+}
+
+Status EncryptionKeyDB::endNonBlockingBackup(OperationContext* opCtx) {
+    _backupSession.reset();
+    _backupCursor = nullptr;
+    return Status::OK();
+}
+
+StatusWith<std::deque<std::string>> EncryptionKeyDB::extendBackupCursor(OperationContext* opCtx) {
+    invariant(_backupCursor);
+
+    // The "target=(\"log:\")" configuration string for the cursor will ensure that we only see the
+    // log files when iterating on the cursor.
+    WT_CURSOR* cursor = nullptr;
+    WT_SESSION* session = _backupSession->getSession();
+    int wtRet = session->open_cursor(session, nullptr, _backupCursor, "target=(\"log:\")", &cursor);
+    if (wtRet != 0) {
+        return wtRCToStatus(wtRet, session);
+    }
+
+    auto swBackupBlocks = getBackupBlocksFromBackupCursor(opCtx,
+                                                          boost::none,
+                                                          session,
+                                                          cursor,
+                                                          /*incrementalBackup=*/false,
+                                                          /*fullBackup=*/true,
+                                                          _path,
+                                                          "Error extending backup cursor.");
+
+    wtRet = cursor->close(cursor);
+    if (wtRet != 0) {
+        return wtRCToStatus(wtRet, session);
+    }
+
+    if (!swBackupBlocks.isOK()) {
+        return swBackupBlocks.getStatus();
+    }
+
+    // Once all the backup cursors have been opened on a sharded cluster, we need to ensure that the
+    // data being copied from each shard is at the same point-in-time across the entire cluster to
+    // have a consistent view of the data. For shards that opened their backup cursor before the
+    // established point-in-time for backup, they will need to create a full copy of the additional
+    // journal files returned by this method to ensure a consistent backup of the data is taken.
+    std::deque<std::string> filenames;
+    for (const auto& entry : swBackupBlocks.getValue()) {
+        filenames.push_back(entry.filePath());
+    }
+
+    return {filenames};
+}
+
+// Can throw standard exceptions
+static void copy_file_size(OperationContext* opCtx,
+                           const boost::filesystem::path& srcFile,
+                           const boost::filesystem::path& destFile,
+                           boost::uintmax_t fsize,
+                           ProgressMeterHolder& progressMeter) {
+    constexpr int bufsize = 8 * 1024;
+    auto buf = std::make_unique<char[]>(bufsize);
+    auto bufptr = buf.get();
+    constexpr auto samplerate = 128;
+    auto sampler = 1;
+
+    std::ifstream src{};
+    src.exceptions(std::ios::failbit | std::ios::badbit);
+    src.open(srcFile.string(), std::ios::binary);
+
+    std::ofstream dst{};
+    dst.exceptions(std::ios::failbit | std::ios::badbit);
+    dst.open(destFile.string(), std::ios::binary);
+
+    while (fsize > 0) {
+        if (--sampler == 0) {
+            opCtx->checkForInterrupt();
+            sampler = samplerate;
+        }
+        boost::uintmax_t cnt = bufsize;
+        if (fsize < bufsize)
+            cnt = fsize;
+        src.read(bufptr, cnt);
+        dst.write(bufptr, cnt);
+        fsize -= cnt;
+        progressMeter.hit(cnt);
+    }
+}
+
+Status WiredTigerKVEngine::_hotBackupPopulateLists(OperationContext* opCtx,
+                                                   const std::string& path,
+                                                   std::vector<DBTuple>& dbList,
+                                                   std::vector<FileTuple>& filesList,
+                                                   boost::uintmax_t& totalfsize) {
+    // Nothing to backup for non-durable engine.
+    if (!_durable) {
+        return EngineExtension::hotBackup(opCtx, path);
+    }
+
+    namespace fs = boost::filesystem;
+    int ret;
+
+    const char* journalDir = "journal";
+    fs::path destPath{path};
+
+    // Prevent any DB writes between two backup cursors
+    std::unique_ptr<Lock::GlobalRead> global;
+    if (_encryptionKeyDB) {
+        global = std::make_unique<decltype(global)::element_type>(opCtx);
+    }
+
+    // Open backup cursor in new session, the session will kill the
+    // cursor upon closing.
+    {
+        auto session = std::make_shared<WiredTigerSession>(_conn);
+        WT_SESSION* s = session->getSession();
+        ret = s->log_flush(s, "sync=off");
+        if (ret != 0) {
+            return wtRCToStatus(ret, s);
+        }
+        WT_CURSOR* c = nullptr;
+        ret = s->open_cursor(s, "backup:", nullptr, nullptr, &c);
+        if (ret != 0) {
+            return wtRCToStatus(ret, s);
+        }
+        dbList.emplace_back(_path, destPath, session, c);
+    }
+
+    // Open backup cursor for keyDB
+    if (_encryptionKeyDB) {
+        auto session = std::make_shared<WiredTigerSession>(_encryptionKeyDB->getConnection());
+        WT_SESSION* s = session->getSession();
+        ret = s->log_flush(s, "sync=off");
+        if (ret != 0) {
+            return wtRCToStatus(ret, s);
+        }
+        WT_CURSOR* c = nullptr;
+        ret = s->open_cursor(s, "backup:", nullptr, nullptr, &c);
+        if (ret != 0) {
+            return wtRCToStatus(ret, s);
+        }
+        dbList.emplace_back(
+            fs::path{_path} / kKeyDbDirBasename, destPath / kKeyDbDirBasename, session, c);
+    }
+
+    // Populate list of files to copy
+    for (auto&& db : dbList) {
+        fs::path srcPath = std::get<0>(db);
+        fs::path destPath = std::get<1>(db);
+        WT_CURSOR* c = std::get<WT_CURSOR*>(db);
+
+        const char* filename = NULL;
+        while ((ret = c->next(c)) == 0 && (ret = c->get_key(c, &filename)) == 0) {
+            fs::path srcFile{srcPath / filename};
+            fs::path destFile{destPath / filename};
+
+            if (fs::exists(srcFile)) {
+                auto fsize = fs::file_size(srcFile);
+                totalfsize += fsize;
+                filesList.emplace_back(srcFile, destFile, fsize, fs::last_write_time(srcFile));
+            } else {
+                // WT-999: check journal folder.
+                srcFile = srcPath / journalDir / filename;
+                destFile = destPath / journalDir / filename;
+                if (fs::exists(srcFile)) {
+                    auto fsize = fs::file_size(srcFile);
+                    totalfsize += fsize;
+                    filesList.emplace_back(srcFile, destFile, fsize, fs::last_write_time(srcFile));
+                } else {
+                    return Status(ErrorCodes::InvalidPath,
+                                  str::stream() << "Cannot find source file for backup :" << filename << ", source path: " << srcPath.string());
+                }
+            }
+        }
+        if (ret == WT_NOTFOUND)
+            ret = 0;
+        else
+            return wtRCToStatus(ret, nullptr);
+    }
+    // We also need to backup storage engine metadata
+    {
+        const char* storageMetadata = "storage.bson";
+        fs::path srcFile{fs::path{_path} / storageMetadata};
+        fs::path destFile{destPath / storageMetadata};
+        auto fsize = fs::file_size(srcFile);
+        totalfsize += fsize;
+        filesList.emplace_back(srcFile, destFile, fsize, fs::last_write_time(srcFile));
+    }
+
+    // Release global lock (if it was created)
+    global.reset();
+
+    return wtRCToStatus(ret, nullptr);
+}
+
+static void setupHotBackupProgressMeter(OperationContext* opCtx,
+                                        ProgressMeterHolder& progressMeter,
+                                        boost::uintmax_t totalfsize) {
+    constexpr auto curopMessage = "Hot Backup: copying data bytes"_sd;
+    stdx::unique_lock<Client> lk(*opCtx->getClient());
+    progressMeter.set(CurOp::get(opCtx)->setProgress_inlock(curopMessage));
+    progressMeter->reset(totalfsize, 10, 512);
+}
+
+Status WiredTigerKVEngine::hotBackup(OperationContext* opCtx, const std::string& path) {
+    namespace fs = boost::filesystem;
+
+    WiredTigerHotBackupGuard backupGuard{opCtx};
+    // list of DBs to backup
+    std::vector<DBTuple> dbList;
+    // list of files to backup
+    std::vector<FileTuple> filesList;
+    // total size of files to backup
+    boost::uintmax_t totalfsize = 0;
+
+    auto status = _hotBackupPopulateLists(opCtx, path, dbList, filesList, totalfsize);
+    if (!status.isOK()) {
+        return status;
+    }
+
+    ProgressMeterHolder progressMeter;
+    setupHotBackupProgressMeter(opCtx, progressMeter, totalfsize);
+
+    // We assume destination dir exists - it is created during command validation
+    fs::path destPath{path};
+    std::set<fs::path> existDirs{destPath};
+
+    // Do copy files
+    for (auto&& file : filesList) {
+        fs::path srcFile{std::get<0>(file)};
+        fs::path destFile{std::get<1>(file)};
+        auto fsize{std::get<2>(file)};
+
+        try {
+            // Try creating destination directories if needed.
+            const fs::path destDir(destFile.parent_path());
+            if (!existDirs.count(destDir)) {
+                fs::create_directories(destDir);
+                existDirs.insert(destDir);
+            }
+            // fs::copy_file(srcFile, destFile, fs::copy_option::none);
+            // copy_file cannot copy part of file so we need to use
+            // more fine-grained copy
+            copy_file_size(opCtx, srcFile, destFile, fsize, progressMeter);
+        } catch (const fs::filesystem_error& ex) {
+            return Status(ErrorCodes::InvalidPath, ex.what());
+        } catch (const std::exception& ex) {
+            return Status(ErrorCodes::InternalError, ex.what());
+        }
+
+    }
+
+    return Status::OK();
+}
 void WiredTigerKVEngine::syncSizeInfo(bool sync) const {
     if (!_sizeStorer)
         return;

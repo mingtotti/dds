@@ -62,6 +62,8 @@ struct StorageEngineOptions {
 };
 
 class StorageEngineImpl final : public StorageEngineInterface, public StorageEngine {
+    // EngineExtension implementaion
+    Status hotBackup(OperationContext* opCtx, const std::string& path) override;
     void keydbDropDatabase(const TenantDatabaseName& tenantDbName) override;
 
 public:
