@@ -21,7 +21,10 @@ Tuple<UConverter*, UErrorCode> GetUConverter() {
       ucnv_open("GB18030", &uConverterErr), ucnv_close);
   if (U_FAILURE(uConverterErr)) {
     throw std::runtime_error(
-      std::string("Failed to get GB18030 convertor, error: " ) + u_errorName(uConverterErr));
+      U_FILE_ACCESS_ERROR == uConverterErr ?
+      std::string("Failed to get GB18030 convertor, please check if ICU_DATA environment variable is set") :
+      std::string("Failed to get GB18030 convertor, error: " ) + u_errorName(uConverterErr)
+    );
   }
   return mozilla::MakeTuple(gb18030Cnv.get(), uConverterErr);
 }
@@ -32,6 +35,8 @@ Tuple<UConverter*, UErrorCode> _GetUTF8Converter() {
       ucnv_open("UTF8", &uConverterErr), ucnv_close);
   if (U_FAILURE(uConverterErr)) {
     throw std::runtime_error(
+      U_FILE_ACCESS_ERROR == uConverterErr ?
+      std::string("Failed to get UTF8 convertor, please check if ICU_DATA environment variable is set") :
       std::string("Failed to get UTF8 convertor, error: " ) + u_errorName(uConverterErr));
   }
   return mozilla::MakeTuple(gb18030Cnv.get(), uConverterErr);

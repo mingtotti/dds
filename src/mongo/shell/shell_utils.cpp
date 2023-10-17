@@ -51,6 +51,7 @@
 #include "mongo/client/replica_set_monitor.h"
 #include "mongo/db/auth/security_token.h"
 #include "mongo/db/hasher.h"
+#include "mongo/db/repl/hello_gen.h"
 #include "mongo/logv2/log.h"
 #include "mongo/platform/decimal128.h"
 #include "mongo/platform/mutex.h"
@@ -706,14 +707,35 @@ ConnectionRegistry connectionRegistry;
 void onConnect(DBClientBase& c, StringData uri) {
     // set character set
     BSONObj command = BSON("hello" << 1 <<
-                           "clientCharset" << shellGlobalParams.charsetString <<
-                           "resultsCharset" << shellGlobalParams.charsetString);
+                           HelloCommand::kClientCharsetFieldName << shellGlobalParams.charsetString <<
+                           HelloCommand::kResultsCharsetFieldName << shellGlobalParams.charsetString);
     BSONObj info;
-    if (c.runCommand("admin", command, info) ||
+    bool charsetSucc = false;
+    try {
+        if (c.runCommand("admin", command, info) &&
+            info.hasField(HelloCommand::kClientCharsetFieldName) &&
+            Charset_parse({HelloCommand::kClientCharsetFieldName},
+                          info[HelloCommand::kClientCharsetFieldName].str()) == shellGlobalParams.charset &&
+            info.hasField(HelloCommand::kResultsCharsetFieldName) &&
+            Charset_parse({HelloCommand::kResultsCharsetFieldName},
+                          info[HelloCommand::kResultsCharsetFieldName].str()) == shellGlobalParams.charset) {
+            charsetSucc = true;
+        }
+    } catch (...) {
+        // ignore error
+        charsetSucc = false;
+    }
+    if (charsetSucc ||
         shellGlobalParams.charset == CharsetEnum::kUTF8) {
-        std::cout << "set character set to " << shellGlobalParams.charsetString << std::endl;
+        if (!mongo::serverGlobalParams.quiet.load()) {
+            std::cout << "================" << std::endl;
+            std::cout << "set character set to " << shellGlobalParams.charsetString << std::endl;
+            std::cout << "================" << std::endl;
+        }
     } else {
-        std::cerr << "warning: failed to set character set to " << shellGlobalParams.charsetString << std::endl;
+        std::cerr << "================" << std::endl;
+        std::cerr << "Warning: failed to set character set to " << shellGlobalParams.charsetString << std::endl;
+        std::cerr << "================" << std::endl;
     }
 
     if (shellGlobalParams.nokillop) {

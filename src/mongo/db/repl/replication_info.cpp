@@ -544,6 +544,7 @@ public:
         }
 
         handleHelloAuth(opCtx, cmd, &result);
+        _buildCharsetReply(opCtx, cmd, &result);
 
         if (getTestCommandsEnabled()) {
             validateResult(&result);
@@ -602,6 +603,15 @@ protected:
                                            "environment variable is set");
             }
             opCtx->getClient()->setResultsCharset(resultsCharset);
+        }
+    }
+
+    void _buildCharsetReply(OperationContext* opCtx, const HelloCommand& cmd, BSONObjBuilder* result) {
+        if (cmd.getClientCharset() || cmd.getResultsCharset()) {
+            CharsetEnum clientCharset = opCtx->getClient()->getClientCharset();
+            CharsetEnum resultsCharset = opCtx->getClient()->getResultsCharset();
+            result->append(HelloCommand::kClientCharsetFieldName, Charset_serializer(clientCharset));
+            result->append(HelloCommand::kResultsCharsetFieldName, Charset_serializer(resultsCharset));
         }
     }
 
