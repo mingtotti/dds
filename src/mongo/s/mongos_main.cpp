@@ -50,6 +50,7 @@
 #include "mongo/db/auth/authz_manager_external_state_s.h"
 #include "mongo/db/auth/user_cache_invalidator_job.h"
 #include "mongo/db/change_stream_options_manager.h"
+#include "mongo/db/charset/charset_convertor_factory.h"
 #include "mongo/db/client.h"
 #include "mongo/db/client_metadata_propagation_egress_hook.h"
 #include "mongo/db/dbdirectclient.h"
@@ -747,6 +748,9 @@ ExitCode runMongosServer(ServiceContext* serviceContext) {
                       "Error loading read and write concern defaults at startup",
                       "error"_attr = redact(ex));
     }
+
+    // initialize character set convertors
+    CharsetConvertorFactory::init();
 
     startMongoSFTDC();
 

@@ -38,6 +38,7 @@
 #include "mongo/util/str.h"
 
 namespace mongo {
+class CharsetConvertorInterface;
 
 /**
  * Maximum accepted message size on the wire protocol.
@@ -459,8 +460,13 @@ public:
 
     std::string opMsgDebugString() const;
 
+    CharsetConvertorInterface* getConvertor() const;
+
+    void setConvertor(CharsetConvertorInterface* convertor);
+
 private:
     SharedBuffer _buf;
+    CharsetConvertorInterface* _convertor = nullptr;
 };
 
 /**

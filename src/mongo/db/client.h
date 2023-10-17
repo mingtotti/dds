@@ -37,6 +37,7 @@
 
 #pragma once
 
+#include "mongo/idl/basic_types_gen.h"
 #include <boost/optional.hpp>
 
 #include "mongo/db/namespace_string.h"
@@ -260,6 +261,22 @@ public:
         _supportsHello = newVal;
     }
 
+    CharsetEnum getClientCharset() {
+        return _clientCharset;
+    }
+
+    void setClientCharset(CharsetEnum clientCharset) {
+        _clientCharset = clientCharset;
+    }
+
+    CharsetEnum getResultsCharset() {
+        return _resultsCharset;
+    }
+
+    void setResultsCharset(CharsetEnum resultsCharset) {
+        _resultsCharset = resultsCharset;
+    }
+
 private:
     friend class ServiceContext;
     friend class ThreadClient;
@@ -304,6 +321,9 @@ private:
     bool _supportsHello = false;
 
     UUID _uuid;
+
+    CharsetEnum _clientCharset = CharsetEnum::kUTF8;
+    CharsetEnum _resultsCharset = CharsetEnum::kUTF8;
 };
 
 /**

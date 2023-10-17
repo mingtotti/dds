@@ -62,6 +62,7 @@
 #include "mongo/db/catalog/index_catalog.h"
 #include "mongo/db/catalog/index_key_validate.h"
 #include "mongo/db/change_stream_options_manager.h"
+#include "mongo/db/charset/charset_convertor_factory.h"
 #include "mongo/db/client.h"
 #include "mongo/db/client_metadata_propagation_egress_hook.h"
 #include "mongo/db/clientcursor.h"
@@ -548,6 +549,9 @@ ExitCode _initAndListen(ServiceContext* serviceContext, int listenPort) {
     storageEngine->notifyStartupComplete();
 
     BackupCursorHooks::initialize(serviceContext);
+
+    // Initialize character set convertors
+    CharsetConvertorFactory::init();
 
     startMongoDFTDC();
 

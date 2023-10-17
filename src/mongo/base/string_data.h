@@ -68,6 +68,9 @@ public:
     // Declared in string_data_comparator_interface.h.
     class ComparatorInterface;
 
+    // Declared in string_data_convertor_interface.h.
+    class ConvertorInterface;
+
     // Iterator type
     using const_iterator = const char*;
 

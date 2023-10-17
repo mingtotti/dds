@@ -44,6 +44,7 @@
 #include "mongo/db/auth/action_type.h"
 #include "mongo/db/auth/authorization_checks.h"
 #include "mongo/db/auth/authorization_session.h"
+#include "mongo/db/charset/charset_convertor_factory.h"
 #include "mongo/db/commands.h"
 #include "mongo/db/curop.h"
 #include "mongo/db/error_labels.h"
@@ -1179,6 +1180,19 @@ private:
 void ClientCommand::_parseMessage() try {
     const auto& msg = _rec->getMessage();
     _rec->setReplyBuilder(rpc::makeReplyBuilder(rpc::protocolForMessage(msg)));
+
+    CharsetEnum system_charset = CharsetEnum::kUTF8;
+    CharsetEnum client_charset = _rec->getOpCtx()->getClient()->getClientCharset();
+    CharsetEnum results_charset = _rec->getOpCtx()->getClient()->getResultsCharset();
+
+    // Set Message convertor
+    auto inConvertor = CharsetConvertorFactory::get(client_charset, system_charset);
+    _rec->setMessageConvertor(inConvertor);
+
+    // Set ReplyBuilder convertor
+    auto outConvertor = CharsetConvertorFactory::get(system_charset, results_charset);
+    _rec->getReplyBuilder()->setConvert(outConvertor);
+
     auto opMsgReq = rpc::opMsgRequestFromAnyProtocol(msg);
     if (msg.operation() == dbQuery) {
         checkAllowedOpQueryCommand(*(_rec->getOpCtx()->getClient()), opMsgReq.getCommandName());
@@ -1280,6 +1294,11 @@ DbResponse ClientCommand::_produceResponse() {
         reply->reset();
         reply->getBodyBuilder().appendElements(*doc);
     }
+    if (auto doc = reply->convert()) {
+        reply->reset();
+        reply->getBodyBuilder().appendElements(*doc);
+    }
+
     dbResponse.response = reply->done();
 
     return dbResponse;

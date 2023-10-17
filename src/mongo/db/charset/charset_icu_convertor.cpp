@@ -1,0 +1,248 @@
+/**
+ *    Copyright (C) 2018-present MongoDB, Inc.
+ *
+ *    This program is free software: you can redistribute it and/or modify
+ *    it under the terms of the Server Side Public License, version 1,
+ *    as published by MongoDB, Inc.
+ *
+ *    This program is distributed in the hope that it will be useful,
+ *    but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *    Server Side Public License for more details.
+ *
+ *    You should have received a copy of the Server Side Public License
+ *    along with this program. If not, see
+ *    <http://www.mongodb.com/licensing/server-side-public-license>.
+ *
+ *    As a special exception, the copyright holders give permission to link the
+ *    code of portions of this program with the OpenSSL library under certain
+ *    conditions as described in each individual source file and distribute
+ *    linked combinations including the program with the OpenSSL library. You
+ *    must comply with the Server Side Public License in all respects for
+ *    all of the code used other than as permitted herein. If you modify file(s)
+ *    with this exception, you may extend this exception to your version of the
+ *    file(s), but you are not obligated to do so. If you do not wish to do so,
+ *    delete this exception statement from your version. If you delete this
+ *    exception statement from all source files in the program, then also delete
+ *    it in the license file.
+ */
+
+#define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kDefault
+
+#include "mongo/db/charset/charset_icu_convertor.h"
+#include "mongo/base/error_codes.h"
+
+
+#include "mongo/bson/bsonobj.h"
+#include "mongo/db/server_options.h"
+#include "mongo/idl/basic_types_gen.h"
+#include "mongo/logv2/log.h"
+#include "mongo/util/assert_util.h"
+
+
+#include "mongo/util/assert_util_core.h"
+#include "unicode/putil.h"
+#include "unicode/ucnv.h"
+#include "unicode/utypes.h"
+
+namespace mongo {
+
+CharsetICUConvertor::CharsetICUConvertor(CharsetEnum inCharset,
+                                         CharsetEnum outCharset,
+                                         UConverter* inConv,
+                                         UConverter* outConv)
+    : CharsetConvertorInterface(inCharset, outCharset) {
+    invariant(inConv);
+    invariant(outConv);
+    _inConverter = inConv;
+    _outConverter = outConv;
+    _estimateMaxSize = ucnv_getMaxCharSize(_outConverter);
+    invariant(_estimateMaxSize > 0);
+}
+
+std::unique_ptr<CharsetConvertorInterface> CharsetICUConvertor::make(CharsetEnum inCharset,
+                                                                     CharsetEnum outCharset) {
+    UErrorCode err = U_ZERO_ERROR;
+    StringData inCharsetName = Charset_serializer(inCharset);
+    StringData outCharsetName = Charset_serializer(outCharset);
+    UConverter *inConv = nullptr, *outConv = nullptr;
+
+    inConv = ucnv_open(inCharsetName.rawData(), &err);
+    // Report warning if inConv is not available
+    if (U_FAILURE(err)) {
+        LOGV2_WARNING(ErrorCodes::CharsetNotAvailable,
+                      "Input charset is not available",
+                      "inCharsetName"_attr = inCharsetName,
+                      "errorInfo"_attr = u_errorName(err));
+        return nullptr;
+    }
+
+    outConv = ucnv_open(outCharsetName.rawData(), &err);
+    // Report warning if outConv is not available
+    if (U_FAILURE(err)) {
+        ucnv_close(inConv);
+        inConv = nullptr;
+        LOGV2_WARNING(ErrorCodes::CharsetNotAvailable,
+                      "Output charset is not available",
+                      "outCharsetName"_attr = outCharsetName,
+                      "errorInfo"_attr = u_errorName(err));
+        return nullptr;
+    }
+
+    return std::unique_ptr<CharsetConvertorInterface>(
+        new CharsetICUConvertor(inCharset, outCharset, inConv, outConv));
+}
+
+CharsetICUConvertor::~CharsetICUConvertor() {
+    if (_inConverter) {
+        ucnv_close(_inConverter);
+        _inConverter = nullptr;
+    }
+    if (_outConverter) {
+        ucnv_close(_outConverter);
+        _outConverter = nullptr;
+    }
+}
+
+void CharsetICUConvertor::convertToBuffer(const char* inBuffer,
+                                          int inSize,
+                                          char* outBuffer,
+                                          int outSize,
+                                          int& convertedInSize,
+                                          int& convertedOutSize) const {
+    if ((getInCharset() == getOutCharset()) || (!_inConverter) || (!_outConverter)) {
+        int copySize = std::min(inSize, outSize);
+        memcpy(outBuffer, inBuffer, copySize);
+        convertedInSize = copySize;
+        convertedOutSize = copySize;
+        return;
+    } else if ((0 == inSize) || (0 == outSize)) {
+        convertedInSize = 0;
+        convertedOutSize = 0;
+        return;
+    }
+
+    UErrorCode err = U_ZERO_ERROR;
+    const char* originInBuffer = inBuffer;
+    char* originOutBuffer = outBuffer;
+    ucnv_convertEx(_outConverter,
+                   _inConverter,
+                   &outBuffer,
+                   outBuffer + outSize,
+                   &inBuffer,
+                   inBuffer + inSize,
+                   NULL,
+                   NULL,
+                   NULL,
+                   NULL,  // Offsets not used
+                   true,
+                   true,  // Reset and flush
+                   &err);
+    uassert(ErrorCodes::CharsetConvertFailed,
+            str::stream() << "Failed to convert from " << Charset_serializer(getInCharset())
+                          << " to " << Charset_serializer(getOutCharset())
+                          << ", error: " << u_errorName(err),
+            !U_FAILURE(err));
+
+    convertedInSize = inBuffer - originInBuffer;
+    convertedOutSize = outBuffer - originOutBuffer;
+}
+
+void CharsetICUConvertor::convert(const std::string& inString, std::string& outString) const {
+    return convert(StringData(inString), outString);
+}
+
+void CharsetICUConvertor::convert(const StringData& inString, std::string& outString) const {
+    if (getInCharset() == getOutCharset()) {
+        outString.assign(inString.rawData(), inString.size());
+        return;
+    } else if (!_inConverter || !_outConverter) {
+        outString.assign(inString.rawData(), inString.size());
+        return;
+    } else if (inString.empty()) {
+        outString.clear();
+        return;
+    }
+    int convertedInSize = 0, convertedOutSize = 0;
+    BufBuilder builder(inString.size() * _estimateMaxSize);
+    convertToBuffer(inString.rawData(),
+                    inString.size(),
+                    builder.buf(),
+                    builder.capacity(),
+                    convertedInSize,
+                    convertedOutSize);
+    invariant(convertedInSize == static_cast<int>(inString.size()));
+    outString.assign(builder.buf(), convertedOutSize);
+}
+
+void CharsetICUConvertor::convert(const BSONObj& inObject, BSONObj& outObject) const {
+    if (getInCharset() == getOutCharset()) {
+        outObject = inObject;
+        return;
+    } else if (!_inConverter || !_outConverter) {
+        outObject = inObject;
+        return;
+    }
+    BSONObjBuilder builder;
+    _convert(inObject, builder);
+    outObject = builder.obj();
+}
+
+void CharsetICUConvertor::_convert(const BSONObj& inObject, BSONObjBuilder& outBuilder) const {
+    BSONObjIterator it(inObject);
+    while (it.more()) {
+        BSONElement elem = it.next();
+        StringData fieldName(elem.fieldName());
+        std::string newFieldName;
+        convert(fieldName, newFieldName);
+        if (elem.type() == mongo::String) {
+            std::string outString;
+            convert(elem.valueStringData(), outString);
+            outBuilder.append(newFieldName, outString);
+        } else if (elem.type() == mongo::RegEx) {
+            std::string outString, outOptions;
+            convert(StringData(elem.regex()), outString);
+            convert(StringData(elem.regexFlags()), outOptions);
+            outBuilder.appendRegex(newFieldName, outString, outOptions);
+        } else if (elem.type() == mongo::Object) {
+            BSONObjBuilder subBuilder(outBuilder.subobjStart(newFieldName));
+            _convert(elem.embeddedObject(), subBuilder);
+            subBuilder.doneFast();
+        } else if (elem.type() == mongo::Array) {
+            BSONArrayBuilder subBuilder(outBuilder.subarrayStart(newFieldName));
+            _convert(elem.embeddedObject(), subBuilder);
+            subBuilder.doneFast();
+        } else {
+            outBuilder.appendAs(elem, newFieldName);
+        }
+    }
+}
+
+void CharsetICUConvertor::_convert(const BSONObj& inObject, BSONArrayBuilder& outBuilder) const {
+    BSONObjIterator it(inObject);
+    while (it.more()) {
+        BSONElement elem = it.next();
+        if (elem.type() == mongo::String) {
+            std::string outString;
+            convert(elem.valueStringData(), outString);
+            outBuilder.append(outString);
+        } else if (elem.type() == mongo::RegEx) {
+            std::string outString, outOptions;
+            convert(StringData(elem.regex()), outString);
+            convert(StringData(elem.regexFlags()), outOptions);
+            outBuilder.appendRegex(outString, outOptions);
+        } else if (elem.type() == mongo::Object) {
+            BSONObjBuilder subBuilder(outBuilder.subobjStart());
+            _convert(elem.embeddedObject(), subBuilder);
+            subBuilder.doneFast();
+        } else if (elem.type() == mongo::Array) {
+            BSONArrayBuilder subBuilder(outBuilder.subarrayStart());
+            _convert(elem.embeddedObject(), subBuilder);
+            subBuilder.doneFast();
+        } else {
+            outBuilder.append(elem);
+        }
+    }
+}
+
+}  // namespace mongo

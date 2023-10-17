@@ -22,6 +22,7 @@ env.SConscript(
         'auth',
         'bson',
         'catalog',
+        'charset',
         'commands',
         'concurrency',
         'cst',
@@ -2509,6 +2510,7 @@ env.Library(
         # mongod_initializers.
         '$BUILD_DIR/mongo/client/clientdriver_minimal',
         '$BUILD_DIR/mongo/db/change_stream_options_manager',
+        '$BUILD_DIR/mongo/db/charset/charset_convertor',
         '$BUILD_DIR/mongo/db/pipeline/change_stream_expired_pre_image_remover',
         '$BUILD_DIR/mongo/idl/cluster_server_parameter',
         '$BUILD_DIR/mongo/idl/cluster_server_parameter_op_observer',

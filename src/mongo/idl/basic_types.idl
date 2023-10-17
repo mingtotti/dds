@@ -295,6 +295,12 @@ enums:
         values:
             kPunct: punct
             kSpace: space
+    Charset:
+        description: "Character set of client."
+        type: string
+        values:
+            kUTF8: UTF8
+            kGB18030: GB18030
 
 structs:
     OkReply:

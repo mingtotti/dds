@@ -180,16 +180,8 @@ struct OpMsgRequest : public OpMsg {
 
     static OpMsgRequest fromDBAndBody(StringData db,
                                       BSONObj body,
-                                      const BSONObj& extraFields = {}) {
-        OpMsgRequest request;
-        request.body = ([&] {
-            BSONObjBuilder bodyBuilder(std::move(body));
-            bodyBuilder.appendElements(extraFields);
-            bodyBuilder.append("$db", db);
-            return bodyBuilder.obj();
-        }());
-        return request;
-    }
+                                      const BSONObj& extraFields = {},
+                                      const CharsetConvertorInterface* convertor = nullptr);
 
     StringData getDatabase() const {
         if (auto elem = body["$db"])

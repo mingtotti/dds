@@ -82,4 +82,12 @@ std::string Message::opMsgDebugString() const {
         docSequences.str());
 }
 
+CharsetConvertorInterface* Message::getConvertor() const {
+    return _convertor;
+}
+
+void Message::setConvertor(CharsetConvertorInterface* convertor) {
+    _convertor = convertor;
+}
+
 }  // namespace mongo

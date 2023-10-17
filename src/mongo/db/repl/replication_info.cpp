@@ -26,6 +26,7 @@
  *    exception statement from all source files in the program, then also delete
  *    it in the license file.
  */
+#include "boost/algorithm/string/case_conv.hpp"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kFTDC
 
 #include "mongo/platform/basic.h"
@@ -38,6 +39,7 @@
 #include "mongo/client/connpool.h"
 #include "mongo/client/dbclient_connection.h"
 #include "mongo/db/audit.h"
+#include "mongo/db/charset/charset_convertor_factory.h"
 #include "mongo/db/client.h"
 #include "mongo/db/commands/server_status.h"
 #include "mongo/db/commands/test_commands_enabled.h"
@@ -91,6 +93,9 @@ namespace {
 constexpr auto kHelloString = "hello"_sd;
 constexpr auto kCamelCaseIsMasterString = "isMaster"_sd;
 constexpr auto kLowerCaseIsMasterString = "ismaster"_sd;
+constexpr auto kClientCharset = "clientCharset"_sd;
+constexpr auto kResultsCharset = "resultsCharset"_sd;
+
 
 void appendPrimaryOnlyServiceInfo(ServiceContext* serviceContext, BSONObjBuilder* result) {
     auto registry = PrimaryOnlyServiceRegistry::get(serviceContext);
@@ -352,6 +357,8 @@ public:
         waitInHello.execute(
             [&](const BSONObj& customArgs) { _handleHelloFailPoint(customArgs, opCtx, cmdObj); });
 
+        _setCharsets(opCtx, cmd);
+
         /* currently request to arbiter is (somewhat arbitrarily) an ismaster request that is not
            authenticated.
         */
@@ -562,6 +569,40 @@ protected:
 
     virtual bool useLegacyResponseFields() const {
         return false;
+    }
+
+    void _setCharsets(OperationContext* opCtx, const HelloCommand& cmd) {
+        CharsetEnum systemCharset = CharsetEnum::kUTF8;
+        if (cmd.getClientCharset()) {
+            std::string charsetName = cmd.getClientCharset()->toString();
+            boost::to_upper(charsetName);
+            CharsetEnum clientCharset = Charset_parse({kClientCharset}, charsetName);
+            auto convertor = CharsetConvertorFactory::get(clientCharset, systemCharset);
+            // Report error if convertor is not set
+            if (systemCharset != clientCharset && !convertor) {
+                uasserted(ErrorCodes::CharsetNotAvailable,
+                          str::stream() << "Convertor from " << charsetName << " to "
+                                        << Charset_serializer(systemCharset)
+                                        << " is not available, please check if ICU_DATA "
+                                           "environment variable is set");
+            }
+            opCtx->getClient()->setClientCharset(clientCharset);
+        }
+        if (cmd.getResultsCharset()) {
+            std::string charsetName = cmd.getResultsCharset()->toString();
+            boost::to_upper(charsetName);
+            CharsetEnum resultsCharset = Charset_parse({kResultsCharset}, charsetName);
+            auto convertor = CharsetConvertorFactory::get(systemCharset, resultsCharset);
+            // Report error if convertor is not set
+            if (systemCharset != resultsCharset && !convertor) {
+                uasserted(ErrorCodes::CharsetNotAvailable,
+                          str::stream() << "Convertor from " << Charset_serializer(systemCharset)
+                                        << " to " << charsetName
+                                        << " is not available, please check if ICU_DATA "
+                                           "environment variable is set");
+            }
+            opCtx->getClient()->setResultsCharset(resultsCharset);
+        }
     }
 
 private:

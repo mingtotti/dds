@@ -27,6 +27,7 @@
  *    it in the license file.
  */
 
+#include "mongo/base/error_extra_info.h"
 #include "mongo/platform/basic.h"
 
 #include "mongo/rpc/reply_builder_interface.h"
@@ -118,6 +119,25 @@ boost::optional<BSONObj> ReplyBuilderInterface::getNextInvocation() const {
 void ReplyBuilderInterface::setNextInvocation(boost::optional<BSONObj> nextInvocation) {
     _shouldRunAgainForExhaust = true;
     _nextInvocation = nextInvocation;
+}
+
+CharsetConvertorInterface* ReplyBuilderInterface::getConvert() {
+    return _convertor;
+}
+
+void ReplyBuilderInterface::setConvert(CharsetConvertorInterface* convertor) {
+    _convertor = convertor;
+}
+
+boost::optional<BSONObj> ReplyBuilderInterface::convert() {
+    BSONObj obj = getBodyBuilder().asTempObj();
+    BSONObj new_obj;
+    if (!_convertor)
+        return {};
+
+    _convertor->convert(obj, new_obj);
+
+    return new_obj;
 }
 
 }  // namespace rpc

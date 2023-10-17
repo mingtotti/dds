@@ -34,6 +34,7 @@
 #include "mongo/client/read_preference.h"
 #include "mongo/db/auth/authorization_session.h"
 #include "mongo/db/auth/security_token.h"
+#include "mongo/db/charset/charset_convertor_interface.h"
 #include "mongo/db/dbmessage.h"
 #include "mongo/db/jsobj.h"
 #include "mongo/db/logical_time_validator.h"
@@ -135,7 +136,8 @@ bool isArrayOfObjects(BSONElement array) {
 }
 }  // namespace
 
-OpMsgRequest upconvertRequest(StringData db, BSONObj cmdObj, int queryFlags) {
+OpMsgRequest upconvertRequest(StringData db, BSONObj cmdObj, int queryFlags,
+                              const CharsetConvertorInterface* convertor) {
     cmdObj = cmdObj.getOwned();  // Usually this is a no-op since it is already owned.
 
     auto readPrefContainer = BSONObj();
@@ -182,16 +184,27 @@ OpMsgRequest upconvertRequest(StringData db, BSONObj cmdObj, int queryFlags) {
         ? BSONElement()
         : cmdObj[docSequenceIt->second];
     if (!isArrayOfObjects(docSequenceElem))
-        return OpMsgRequest::fromDBAndBody(db, std::move(cmdObj));
+        return OpMsgRequest::fromDBAndBody(db, std::move(cmdObj), {}, convertor);
 
     auto docSequenceName = docSequenceElem.fieldNameStringData();
 
     // Note: removing field before adding "$db" to avoid the need to copy the potentially large
     // array.
-    auto out = OpMsgRequest::fromDBAndBody(db, cmdObj.removeField(docSequenceName));
-    out.sequences.push_back({docSequenceName.toString()});
-    for (auto elem : docSequenceElem.Obj()) {
-        out.sequences[0].objs.push_back(elem.Obj().shareOwnershipWith(cmdObj));
+    auto out = OpMsgRequest::fromDBAndBody(db, cmdObj.removeField(docSequenceName), {}, convertor);
+    if (convertor) {
+        std::string convertedName;
+        convertor->convert(docSequenceName, convertedName);
+        out.sequences.push_back({convertedName});
+        for (auto elem : docSequenceElem.Obj()) {
+            BSONObj convertedObj;
+            convertor->convert(elem.Obj(), convertedObj);
+            out.sequences[0].objs.push_back(convertedObj);
+        }
+    } else {
+        out.sequences.push_back({docSequenceName.toString()});
+        for (auto elem : docSequenceElem.Obj()) {
+            out.sequences[0].objs.push_back(elem.Obj().shareOwnershipWith(cmdObj));
+        }
     }
     return out;
 }

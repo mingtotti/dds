@@ -33,6 +33,7 @@
 
 #include "mongo/base/status.h"
 #include "mongo/bson/util/builder.h"
+#include "mongo/db/charset/charset_convertor_interface.h"
 #include "mongo/rpc/op_msg.h"
 #include "mongo/rpc/protocol.h"
 
@@ -155,6 +156,15 @@ public:
      */
     virtual void setNextInvocation(boost::optional<BSONObj> nextInvocation);
 
+    virtual CharsetConvertorInterface* getConvert();
+
+    virtual void setConvert(CharsetConvertorInterface* convertor);
+
+    /**
+     * Convert message by _convert
+     */
+    virtual boost::optional<BSONObj> convert();
+
 protected:
     ReplyBuilderInterface() = default;
 
@@ -165,6 +175,7 @@ private:
     // The next invocation for an exhaust command. If this is boost::none, the previous invocation
     // should be reused for the next invocation.
     boost::optional<BSONObj> _nextInvocation;
+    CharsetConvertorInterface* _convertor = nullptr;
 };
 
 }  // namespace rpc

@@ -40,6 +40,7 @@
 #include "mongo/config.h"
 #include "mongo/db/auth/security_token_gen.h"
 #include "mongo/db/bson/dotted_path_support.h"
+#include "mongo/db/charset/charset_convertor_interface.h"
 #include "mongo/db/multitenancy_gen.h"
 #include "mongo/logv2/log.h"
 #include "mongo/rpc/object_check.h"
@@ -157,13 +158,21 @@ OpMsg OpMsg::parse(const Message& message) try {
     // TODO some validation may make more sense in the IDL parser. I've tagged them with comments.
     bool haveBody = false;
     OpMsg msg;
+    const CharsetConvertorInterface* convertor = message.getConvertor();
     while (!sectionsBuf.atEof()) {
         const auto sectionKind = sectionsBuf.read<Section>();
         switch (sectionKind) {
             case Section::kBody: {
                 uassert(40430, "Multiple body sections in message", !haveBody);
                 haveBody = true;
-                msg.body = sectionsBuf.read<Validated<BSONObj>>();
+                BSONObj bodyObj = sectionsBuf.read<Validated<BSONObj>>();
+                if (MONGO_unlikely(convertor)) {
+                    BSONObj encodedBodyObj;
+                    convertor->convert(bodyObj, encodedBodyObj);
+                    msg.body = encodedBodyObj;
+                } else {
+                    msg.body = bodyObj;
+                }
                 break;
             }
 
@@ -179,14 +188,30 @@ OpMsg OpMsg::parse(const Message& message) try {
                 const auto remainingSize =
                     sectionsBuf.read<LittleEndian<int32_t>>() - sizeof(int32_t);
                 BufReader seqBuf(sectionsBuf.skip(remainingSize), remainingSize);
-                const auto name = seqBuf.readCStr();
-                uassert(40431,
-                        str::stream() << "Duplicate document sequence: " << name,
-                        !msg.getSequence(name));  // TODO IDL
+                if (MONGO_unlikely(convertor)) {
+                    const auto name = seqBuf.readCStr();
+                    std::string encodedName;
+                    convertor->convert(name, encodedName);
+                    uassert(40431,
+                            str::stream() << "Duplicate document sequence: " << name,
+                            !msg.getSequence(encodedName));  // TODO IDL
+                    msg.sequences.push_back({encodedName});
+                    while (!seqBuf.atEof()) {
+                        BSONObj seqObj = seqBuf.read<Validated<BSONObj>>();
+                        BSONObj encodedSeqObj;
+                        convertor->convert(seqObj, encodedSeqObj);
+                        msg.sequences.back().objs.push_back(encodedSeqObj);
+                    }
+                } else {
+                    const auto name = seqBuf.readCStr();
+                    uassert(40431,
+                            str::stream() << "Duplicate document sequence: " << name,
+                            !msg.getSequence(name));  // TODO IDL
 
-                msg.sequences.push_back({name.toString()});
-                while (!seqBuf.atEof()) {
-                    msg.sequences.back().objs.push_back(seqBuf.read<Validated<BSONObj>>());
+                    msg.sequences.push_back({name.toString()});
+                    while (!seqBuf.atEof()) {
+                        msg.sequences.back().objs.push_back(seqBuf.read<Validated<BSONObj>>());
+                    }
                 }
                 break;
             }
@@ -238,6 +263,30 @@ OpMsg OpMsg::parse(const Message& message) try {
         "hexdump_message_singleData_view2ptr_message_size"_attr =
             redact(hexdump(message.singleData().view2ptr(), message.size())));
     throw;
+}
+
+OpMsgRequest OpMsgRequest::fromDBAndBody(StringData db,
+                                         BSONObj body,
+                                         const BSONObj& extraFields,
+                                         const CharsetConvertorInterface* convertor) {
+    OpMsgRequest request;
+    request.body = ([&] {
+        BSONObj encodedBody;
+        std::string encodedDBStr;
+        if (convertor) {
+            convertor->convert(body, encodedBody);
+            convertor->convert(db, encodedDBStr);
+        } else {
+            encodedBody = body;
+            encodedDBStr = db.toString();
+        }
+
+        BSONObjBuilder bodyBuilder(std::move(encodedBody));
+        bodyBuilder.appendElements(extraFields);
+        bodyBuilder.append("$db", encodedDBStr);
+        return bodyBuilder.obj();
+    }());
+    return request;
 }
 
 namespace {

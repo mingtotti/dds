@@ -318,3 +318,11 @@ commands:
                 type: bool
                 optional: true
                 unstable: false
+            clientCharset:
+                type: string
+                optional: true
+                unstable: true
+            resultsCharset:
+                type: string
+                optional: true
+                unstable: true

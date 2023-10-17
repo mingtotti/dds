@@ -14,6 +14,18 @@ if (DB === undefined) {
     };
 }
 
+DB.prototype.setCharsets = function(charset) {
+    return this.runCommand({hello: 1, "clientCharset": charset, "resultsCharset": charset})
+};
+
+DB.prototype.setClientCharset = function(charset) {
+    return this.runCommand({hello: 1, "clientCharset": charset})
+};
+
+DB.prototype.setResultsCharset = function(charset) {
+    return this.runCommand({hello: 1, "resultsCharset": charset})
+};
+
 /**
  * Rotate certificates, CRLs, and CA files.
  * @param {String} message optional message for server to log at rotation time

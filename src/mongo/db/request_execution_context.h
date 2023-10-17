@@ -74,6 +74,10 @@ public:
         return _message.get();
     }
 
+    void setMessageConvertor(CharsetConvertorInterface* convertor) {
+        _message->setConvertor(convertor);
+    }
+
     DbMessage& getDbMessage() const {
         invariant(_isOnClientThread() && _dbmsg);
         return *_dbmsg.get();

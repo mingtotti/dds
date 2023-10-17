@@ -43,6 +43,7 @@
 #include "mongo/db/auth/impersonation_session.h"
 #include "mongo/db/auth/ldap_cumulative_operation_stats.h"
 #include "mongo/db/auth/security_token.h"
+#include "mongo/db/charset/charset_convertor_factory.h"
 #include "mongo/db/client.h"
 #include "mongo/db/command_can_run_here.h"
 #include "mongo/db/commands.h"
@@ -2001,6 +2002,11 @@ DbResponse makeCommandResponse(std::shared_ptr<HandleRequest::ExecutionContext> 
         }
     }
 
+    if (auto doc = replyBuilder->convert()) {
+        replyBuilder->reset();
+        replyBuilder->getBodyBuilder().appendElements(*doc);
+    }
+
     dbResponse.response = replyBuilder->done();
     CurOp::get(opCtx)->debug().responseLength = dbResponse.response.header().dataLen();
 
@@ -2010,6 +2016,18 @@ DbResponse makeCommandResponse(std::shared_ptr<HandleRequest::ExecutionContext> 
 Future<DbResponse> receivedCommands(std::shared_ptr<HandleRequest::ExecutionContext> execContext) {
     execContext->setReplyBuilder(
         rpc::makeReplyBuilder(rpc::protocolForMessage(execContext->getMessage())));
+    // Get in and out charset info from Client object
+    CharsetEnum system_charset = CharsetEnum::kUTF8;
+    CharsetEnum client_charset = execContext->getOpCtx()->getClient()->getClientCharset();
+    CharsetEnum results_charset = execContext->getOpCtx()->getClient()->getResultsCharset();
+
+    // Set Message convertor
+    auto inConvertor = CharsetConvertorFactory::get(client_charset, system_charset);
+    execContext->setMessageConvertor(inConvertor);
+
+    // Set ReplyBuilder convertor
+    auto outConvertor = CharsetConvertorFactory::get(system_charset, results_charset);
+    execContext->getReplyBuilder()->setConvert(outConvertor);
     return parseCommand(execContext)
         .then([execContext]() mutable { return executeCommand(std::move(execContext)); })
         .onError([execContext](Status status) {
@@ -2257,9 +2275,8 @@ void onHandleRequestException(const Status& status) {
 }
 
 Future<DbResponse> ServiceEntryPointCommon::handleRequest(
-    OperationContext* opCtx,
-    const Message& m,
-    std::unique_ptr<const Hooks> behaviors) noexcept try {
+    OperationContext* opCtx, const Message& m, std::unique_ptr<const Hooks> behaviors) noexcept
+    try {
     HandleRequest hr(opCtx, m, std::move(behaviors));
     hr.startOperation();
 
