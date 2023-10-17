@@ -75,8 +75,14 @@ function check_guard_exist(){
 
     if [ -f "${PIDFILE}" ]; then
         local pid=`cat "${PIDFILE}"`
-        ps --pid $pid >> /dev/null 2>&1
-        test $? -eq 0 && { exist=true && echo $pid; }
+        ps --pid $pid > /dev/null 2>&1
+        if [  $? -eq 0 ]; then
+            local is_alive=`ps -f --pid $pid | grep "${INSTALL_PATH}" | grep "${ME}"`
+            if [ "${is_alive}" != "" ]; then
+                exist=true
+                echo $pid
+            fi
+        fi
     fi
 
     test true == $exist  && return 0
