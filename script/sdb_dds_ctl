@@ -96,6 +96,7 @@ function check_start_or_stop(){
 
     if [ "${PORT}" != "" ]; then
         if [ "${IS_ALL_PORT}" == "false" ]; then
+            test "`echo "${PORT}" | grep -E '^[0-9]+$'`" == "" && echo "[ERROR] The PORT can only contain numbers" >&2 && exit 3
             ls "${CONF_LOCAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
             test $? -ne 0 && echo "[ERROR] Failed to find port \"${PORT}\" yaml file" >&2 && exit 9
         else
@@ -108,9 +109,9 @@ function check_start_or_stop(){
 function start(){
     local rc=0
     if [ "${PORT}" != "" ]; then
-        local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${PORT}.yaml" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
-        test "${pid}" != "" && echo "[INFO] \"${PORT}\" is already running" && return 0
         local yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"
+        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        test "${pid}" != "" && echo "[INFO] \"${PORT}\" is already running" && return 0
         local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
         if [ "${mongo_type}" == "" ]; then
             exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${PORT} &"
@@ -120,10 +121,10 @@ function start(){
         sleep 3
         #local is_not_init_mongos=`ps -ef | grep -w "${JOB_PIDS[0]}" | grep mongos | wc -l`
         if [ "${JOB_PIDS[0]}" == "" ]; then
-            pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${PORT}.yaml" | grep -v "grep" | awk '{print $2}'`
+            pid=`ps -ef | grep "${yaml}" | grep -v "grep" | awk '{print $2}'`
             if [ "${pid}" == "" ]; then
                 echo "[ERROR] Failed to start node \"${PORT}\"" >&2
-                remove_guard "${CONF_LOCAL_PATH}/${PORT}.yaml"
+                remove_guard "${yaml}"
                 exit 7
             else
                 echo "[INFO] \"${PORT}\" is successfully started"
@@ -133,7 +134,7 @@ function start(){
             echo "[INFO] \"${PORT}\" is successfully started"
         else
             wait ${JOB_PIDS[0]}
-            test $? -ne 0 && echo "[ERROR] Failed to start node \"${PORT}\"" >&2 && remove_guard "${CONF_LOCAL_PATH}/${PORT}.yaml" && exit 7
+            test $? -ne 0 && echo "[ERROR] Failed to start node \"${PORT}\"" >&2 && remove_guard "${yaml}" && exit 7
             echo "[INFO] \"${PORT}\" is successfully started"
         fi
         return 0
@@ -144,14 +145,14 @@ function start(){
     local standalone=()
     local replset=()
     if [ "${IS_ALL_PORT}" == "true" ]; then
-        mongos=(`grep -rlE '^ *configDB *:.*' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}'`)
-        conf=(`grep -rlE '^ *clusterRole *: *configsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}'`)
-        shard=(`grep -rlE '^ *clusterRole *: *shardsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}'`)
+        mongos=(`grep -rlE '^ *configDB *:.*' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
+        conf=(`grep -rlE '^ *clusterRole *: *configsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
+        shard=(`grep -rlE '^ *clusterRole *: *shardsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
         if [ "`grep -rlE '^ *replSetName' ${CONF_LOCAL_PATH}`" != "" ]; then
-            replset=(`grep -rlE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *clusterRole' | awk -F '/' '{print $NF}'`)
+            replset=(`grep -rlE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *clusterRole' | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
         fi
         if [ "`grep -rlLE '^ *replSetName' ${CONF_LOCAL_PATH}`" != "" ]; then
-           standalone=(`grep -rlLE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *sharding' | awk -F '/' '{print $NF}'`)
+           standalone=(`grep -rlLE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *sharding' | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
         fi
     fi
 
@@ -398,14 +399,14 @@ function stop(){
     local standalone=()
     local replset=()
     if [ "${IS_ALL_PORT}" == "true" ]; then
-        mongos=(`grep -rlE '^ *configDB *:.*' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}'`)
-        conf=(`grep -rlE '^ *clusterRole *: *configsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}'`)
-        shard=(`grep -rlE '^ *clusterRole *: *shardsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}'`)
+        mongos=(`grep -rlE '^ *configDB *:.*' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
+        conf=(`grep -rlE '^ *clusterRole *: *configsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
+        shard=(`grep -rlE '^ *clusterRole *: *shardsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
         if [ "`grep -rlE '^ *replSetName' ${CONF_LOCAL_PATH}`" != "" ]; then
-            replset=(`grep -rlE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *clusterRole' | awk -F '/' '{print $NF}'`)
+            replset=(`grep -rlE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *clusterRole' | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
         fi
         if [ "`grep -rlLE '^ *replSetName' ${CONF_LOCAL_PATH}`" != "" ]; then
-           standalone=(`grep -rlLE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *sharding' | awk -F '/' '{print $NF}'`)
+           standalone=(`grep -rlLE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *sharding' | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
         fi
     fi
 
@@ -572,7 +573,7 @@ function stop_one(){
     test `echo "${pid}" | wc -l` -gt 1 && pid=`echo $pid`
 
     if [ "${STOP_BY_FORCE}" == "true" ]; then
-        local port=`echo "${yaml%%.yaml}" | awk -F '/' '{print $NF}'`
+        local port=`grep -E '^ *port *: *[0-9]+ *$' "${yaml}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
         exec_cmd "kill -9 $pid > /dev/null 2>&1"
         test $? -ne 0 && echo "[ERROR] Failed to stop node \"${port}\"" >&2 && restore_guard "${yaml}" && return 8
         remove_guard "${yaml}"
@@ -591,6 +592,7 @@ function stop_one(){
 
 function check_list(){
     if [ "${PORT}" != "" ]; then
+        test "`echo "${PORT}" | grep -E '^[0-9]+$'`" == "" && echo "[ERROR] The PORT can only contain numbers" >&2 && exit 3
         ls "${CONF_LOCAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
         test $? -ne 0 && echo "[ERROR] Failed to find port \"${PORT}\" yaml file" >&2 && exit 9
     # elif [ "${ROLE}" != "" ]; then
@@ -604,7 +606,7 @@ function check_list(){
 }
 
 function list(){
-    local file_array=(``)
+    local file_array=()
     if [ "${PORT}" != "" ]; then
         file_array=("${PORT}.yaml")
     # elif [ "${ROLE}" != "" ]; then
@@ -632,7 +634,7 @@ function list(){
     #                         ;;
     #     esac
     else
-        file_array=(`ls "${CONF_LOCAL_PATH}/"`)
+        file_array=(`ls -p "${CONF_LOCAL_PATH}" | grep -E '^[0-9]+.yaml$'`)
     fi
     printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" "pid" "port" "replset_name" "cluster_role" "type" "start_time" "status" "dbpath"
     for fname in "${file_array[@]}"
@@ -712,6 +714,7 @@ function list_one(){
 
 function check_remove(){
     if [ "${PORT}" != "" ]; then
+        test "`echo "${PORT}" | grep -E '^[0-9]+$'`" == "" && echo "[ERROR] The PORT can only contain numbers" >&2 && exit 3
         ls "${CONF_LOCAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
         test $? -ne 0 && echo "[ERROR] Failed to find port \"${PORT}\" yaml file" >&2 && exit 9
     elif [ "${REMOVE_ALL_NODES}" == "true" ]; then
@@ -784,7 +787,7 @@ function remove(){
     if [ "${PORT}" != "" ]; then
         file_array=("${PORT}.yaml")
     elif [ "${REMOVE_ALL_NODES}" == "true" ]; then
-        file_array=(`ls "${CONF_LOCAL_PATH}/"`)
+        file_array=(`ls -p "${CONF_LOCAL_PATH}" | grep -E '^[0-9]+.yaml$'`)
     fi
 
     for fname in "${file_array[@]}"
