@@ -534,7 +534,5 @@ error_codes:
     - {code: 50915,name: BackupCursorOpenConflictWithCheckpoint, categories: [RetriableError]}
     - {code: 56846,name: ConfigServerUnreachable}
 
-    - {code: 60000,name: FTDictNotAvailable}
-    - {code: 60001,name: CharsetNotAvailable}
-    - {code: 60002,name: CharsetConflicts}
-    - {code: 60003,name: CharsetConvertFailed}
+    - {code: 60000,name: CharsetNotAvailable}
+    - {code: 60001,name: CharsetConvertFailed}
