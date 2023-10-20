@@ -1686,6 +1686,15 @@ void WiredTigerKVEngine::syncSizeInfo(bool sync) const {
         _sizeStorer->flush(sync);
     } catch (const WriteConflictException&) {
         // ignore, we'll try again later.
+    } catch (const AssertionException& ex) {
+        // re-throw exception if it's not WT_CACHE_FULL.
+        if (!_durable && ex.code() == ErrorCodes::ExceededMemoryLimit) {
+            LOGV2_ERROR(29000,
+                        "size storer failed to sync cache... ignoring: {ex_what}",
+                        "ex_what"_attr = ex.what());
+        } else {
+            throw;
+        }
     }
 }
 

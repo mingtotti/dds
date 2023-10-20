@@ -2635,6 +2635,10 @@ if get_option('wiredtiger') == 'on':
         wiredtiger = True
         env.SetConfigHeaderDefine("MONGO_CONFIG_WIREDTIGER_ENABLED")
 
+inmemory = True
+if not wiredtiger:
+   env.FatalError("InMemory engine requires WiredTiger to build")
+
 if get_option('ocsp-stapling') == 'on':
     # OCSP Stapling needs to be disabled on ubuntu 18.04 machines because when TLS 1.3 is
     # enabled on that machine, the status-response message sent contains garbage data. This
@@ -5471,6 +5475,7 @@ Export([
     'get_option',
     'has_option',
     'http_client',
+    'inmemory',
     'module_sconscripts',
     'optBuild',
     'selected_experimental_optimizations',

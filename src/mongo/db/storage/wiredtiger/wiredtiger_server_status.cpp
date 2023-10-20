@@ -48,8 +48,8 @@ namespace mongo {
 
 using std::string;
 
-WiredTigerServerStatusSection::WiredTigerServerStatusSection()
-    : ServerStatusSection(kWiredTigerEngineName) {}
+WiredTigerServerStatusSection::WiredTigerServerStatusSection(const std::string& sectionName)
+    : ServerStatusSection(sectionName) {}
 
 bool WiredTigerServerStatusSection::includeByDefault() const {
     return true;
