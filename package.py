@@ -240,6 +240,10 @@ def pack_dds(opt_mgr):
     copy_file(os.path.join(src_srcipt_path, "sequoiadb-dds-guard.service"), script_path)
     copy_file(os.path.join(src_srcipt_path, "sequoiadb-dds-guard"), script_path)
 
+    # copy ICU dir
+    src_ICU_path = os.path.join(ROOT_PATH, 'src/third_party/icu4c-73.2/dict')
+    copy_file(src_ICU_path, dds_path)
+
     # change file mode
     chmod(os.path.join(dds_path, 'VERSION'), '0644')
     chmod(os.path.join(bin_path, '*'), '0755')
@@ -249,6 +253,12 @@ def pack_dds(opt_mgr):
     chmod(os.path.join(script_path, 'sequoiadb-dds-guard'), '0755')
     chmod(os.path.join(dds_path, 'licenses/*'), '0644')
     chmod(os.path.join(dds_path, 'lib/*'), '0755')
+    # change ICU files mode
+    ICU_dict_path = os.path.join(dds_path, "dict")
+    for root, dirs, files in os.walk(ICU_dict_path):
+        for file in files:
+            file_path = os.path.join(root, file)
+            os.chmod(file_path, 0o644)
 
     # make tar file
     print_log("Start making dds tar file")
