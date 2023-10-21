@@ -1,9 +1,8 @@
 import sys
 import subprocess
 from datetime import datetime
-from env import DDS_VERSION
 
-def generate_version_file(argv):
+def generate_version_file(argv, dds_version):
     # get git version
     git_version_res = subprocess.run('git rev-parse HEAD', stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=True)
     if 0 == git_version_res.returncode:
@@ -33,7 +32,7 @@ def generate_version_file(argv):
 
     # generate version file
     with open('VERSION', 'w') as file:
-        file.write('SequoiaDB(DDS) version: {}\n'.format(DDS_VERSION))
+        file.write('SequoiaDB(DDS) version: {}\n'.format(dds_version))
         file.write('Release: {}\n'.format(git_release))
         file.write('Git version: {}\n'.format(git_version))
         # generate compile type
@@ -43,11 +42,25 @@ def generate_version_file(argv):
             last_string = time_string
         file.write(last_string + '\n')
 
+def get_dds_version(argv):
+    temp = list(filter(lambda arg: "DDS_VERSION" in arg, argv))
+    if len(temp) > 0:
+        return temp[-1][len("DDS_VERSION="):]
 
+    try:
+        out_bytes = subprocess.check_output(["git", "describe", "--abbrev=7"], stderr=subprocess.STDOUT)
+        dds_version = out_bytes.decode("utf-8").strip()
+        return dds_version[1:]
+    except subprocess.CalledProcessError as e:
+        out_bytes = e.output
+        print(out_bytes.decode("utf-8").strip())
+        print("Please add a conforming DDS_VERSION=x.y.z[-extra] as an argument.")
+        sys.exit(e.returncode)
 
 def main():
-    generate_version_file(sys.argv)
-    build_process = subprocess.run("python3 buildscripts/scons.py --variables-files=env.py --disable-warnings-as-errors " + " ".join(sys.argv[1:]), shell=True )
+    dds_version = get_dds_version(sys.argv)
+    generate_version_file(sys.argv, dds_version)
+    build_process = subprocess.run("python3 buildscripts/scons.py --variables-files=env.py --disable-warnings-as-errors " + f"DDS_VERSION={dds_version} " + " ".join(sys.argv[1:]), shell=True )
     if build_process.returncode:
         sys.exit(build_process.returncode)
 

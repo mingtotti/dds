@@ -22,8 +22,18 @@ Welcome to SequoiaDB DDS!
   | install-devcore | 仅编译mongod/mongos/mongo |
   | compiledb | 生成compile_commands.json供vscode clangd使用 |
   | -j | 线程数，不能超过CPU核数 |
+  | DDS_VERSION=x.y.z[-extra] | 手动指定DDS版本号 |
 
   More Details see [Building](docs/building.md).
+
+## DDS version
+  DDS版本号即为`git describe --abbrev=7`所输出的内容，其原理是找到距离当前提交最近的tag，确保拉取远程仓库的tags请使用命令:
+
+  ```bash
+    git fetch --tags
+  ```
+
+  也可在编译参数中指定`DDS_VERSION=x.y.z[-extra]`来手动指定DDS版本号
 
 ## Running
 

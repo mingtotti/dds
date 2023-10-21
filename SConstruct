@@ -992,10 +992,17 @@ env_vars.Add('MONGO_VERSION',
     default=version_data['version'],
     validator=validate_mongo_version)
 
+def validate_dds_version(key, val, env):
+    valid_version_re = re.compile(r'^(\d+)\.(\d+)\.(\d+)-?((?:(rc)(\d+))?.*)?$', re.MULTILINE)
+    invalid_version_re = re.compile(r'^0\.0\.0(?:-.*)?', re.MULTILINE)
+    if not valid_version_re.match(val) or invalid_version_re.match(val):
+        print(("Invalid DDS_VERSION '{}', or could not derive from git metadata. Please add a conforming DDS_VERSION=x.y.z[-extra] as an argument to SCons".format(val)))
+        Exit(1)
+
 env_vars.Add('DDS_VERSION',
     help='Sets the version string for SequoiaDB(DDS)',
     default='',
-    validator=validate_mongo_version)
+    validator=validate_dds_version)
 
 env_vars.Add('MONGO_GIT_HASH',
     help='Sets the githash to store in the MongoDB version information',
