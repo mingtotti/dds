@@ -18,6 +18,7 @@ PIDFILE=
 START_GUARD="false"
 STOP_GUARD="false"
 GUARD_LIST=()
+MY_PID=
 
 function print_log()
 {
@@ -59,6 +60,8 @@ function check_user()
 
 function check_file(){
     test "${INSTALL_PATH}" == "" && print_log "ERROR" "Failed to get INSTALL_DIR from \"/etc/default/sequoiadb-dds\"" && exit 3
+    test ! -d "${INSTALL_PATH}" && print_log "ERROR" "\"${INSTALL_PATH}\" does not exist" && exit 3
+    INSTALL_PATH=`echo "${INSTALL_PATH}" | sed 's#/$##'`
     CONF_GUARD_PATH="${INSTALL_PATH}/conf/guard"
     test ! -d "${CONF_GUARD_PATH}" && print_log "ERROR" "\"${CONF_GUARD_PATH}\" does not exist" && exit 3
     CTL_PATH="${INSTALL_PATH}/bin/sdb_dds_ctl"
@@ -75,6 +78,7 @@ function check_guard_exist(){
 
     if [ -f "${PIDFILE}" ]; then
         local pid=`cat "${PIDFILE}"`
+        test "${pid}" == "${MY_PID}" && return 1
         ps --pid $pid > /dev/null 2>&1
         if [  $? -eq 0 ]; then
             local is_alive=`ps -f --pid $pid | grep "${INSTALL_PATH}" | grep "${ME}"`
@@ -111,10 +115,17 @@ function keep_node_alive(){
         local is_alive="true"
         local pid=`cat "${guardfile}"`
         ls -l /proc/$pid/exe > /dev/null 2>&1
-        test $? -ne 0 && is_alive="false"
-        local is_dds=`readlink -f /proc/$pid/exe | grep "${INSTALL_PATH}" | grep "bin/mongo"`
-        test $? -ne 0 && is_alive="false"
-        test "${is_dds}" == "" && is_alive="false"
+        if [ $? -ne 0 ]; then
+            is_alive="false"
+        else
+            local is_dds=`readlink -f /proc/$pid/exe | grep "${INSTALL_PATH}" | grep "bin/mongo"`
+            test $? -ne 0 && is_alive="false"
+            local is_this_node=`ps -f -p $pid | grep "${guardfile}"`
+
+            if [[ "${is_dds}" == "" || "${is_this_node}" == "" ]]; then
+                is_alive="false"
+            fi
+        fi
 
         if [ "${is_alive}" == "false" ]; then
             print_log "LOG" "Node \"${port}\" process doesn't exist, try to start it."
@@ -130,7 +141,7 @@ function keep_node_alive(){
 
 function start_guard(){
     local rc=0
-    print_log "LOG" "Start ${ME}" 
+    print_log "LOG" "Start ${ME}"
     check_guard_exist
     test $? -eq 0 && print_log "WARNING" "${ME} is running" && return 0
 
@@ -189,6 +200,8 @@ test $rc -ne 0 && exit $rc
 
 check_user
 check_file
+
+MY_PID=$$
 
 eval set -- "${ARGS}"
 while true
