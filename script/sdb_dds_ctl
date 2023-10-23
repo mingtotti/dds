@@ -90,7 +90,7 @@ function exec_cmd_with_pid()
 
 function check_start_or_stop(){
     if [[ "${PORT}" == "" && "${IS_ALL_PORT}" == "false" ]]; then
-        echo "[ERROR] \"start\" needs to be uesd with \"--port\" or \"--all\"" >&2
+        echo "[ERROR] \"${MODE}\" needs to be uesd with \"--port\" or \"--all\"" >&2
         exit 3
     fi
 
