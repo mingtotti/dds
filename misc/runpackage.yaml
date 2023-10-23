@@ -85,6 +85,12 @@ runtimeCheck:
 
 postInstallAction:
   actions:
+    - name: setICUEnv
+      cmd: '${SYS_INSTALL_DIR}/script/set_env.sh'
+      parameters:
+        - 'add ${SYS_USERNAME} ${SYS_INSTALL_DIR}'
+      scope: all
+      enable: true
     - name: startService
       cmd: '${SYS_INSTALL_DIR}/script/service_control.sh'
       parameters:
@@ -107,3 +113,9 @@ preUninstallAction:
           value: '${SYS_INSTALL_DIR}/bin'
       enable: true
       scope: all
+    - name: setICUEnv
+      cmd: '${SYS_INSTALL_DIR}/script/set_env.sh'
+      parameters:
+        - 'remove ${SYS_USERNAME} ${SYS_INSTALL_DIR}'
+      scope: all
+      enable: true
