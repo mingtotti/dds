@@ -2,7 +2,10 @@ test_kind: js_test
 
 selector:
   roots:
-  - src/mongo/db/modules/*/jstests/audit/*.js
+  - jstests/audit/*.js
+  exclude_files:
+  - jstests/audit/_*.js
+  - jstests/audit/audit_replset_reconfig.js
 
 # audit tests start their own mongod's.
 executor:
