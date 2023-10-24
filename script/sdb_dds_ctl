@@ -90,7 +90,7 @@ function exec_cmd_with_pid()
 
 function check_start_or_stop(){
     if [[ "${PORT}" == "" && "${IS_ALL_PORT}" == "false" ]]; then
-        echo "[ERROR] \"${MODE}\" needs to be uesd with \"--port\" or \"--all\"" >&2
+        echo "[ERROR] \"${MODE}\" needs to be used with \"--port\" or \"--all\"" >&2
         exit 3
     fi
 
@@ -939,7 +939,7 @@ function init(){
 }
 
 function check_initdb(){
-    test "${INIT_DBPATH}" == "" && echo "[ERROR] \"initdb\" needs to be uesd with \"--dbpath\"" >&2 && exit 1
+    test "${INIT_DBPATH}" == "" && echo "[ERROR] \"initdb\" needs to be used with \"--dbpath\"" >&2 && exit 1
 
     if [[ "${INIT_CONFIGSVR}" == "true" && "${INIT_SHARDSVR}" == "true" ]]; then
         echo "[ERROR] \"--shardsvr\" and \"--configsvr\" cannot be specified at the same time" >&2
@@ -1018,8 +1018,8 @@ function initdb(){
 }
 
 function check_initrt(){
-    test "${INIT_DBPATH}" == "" && echo "[ERROR] \"initrt\" needs to be uesd with \"--dbpath\"" >&2 && exit 1
-    test "${INIT_CONFIGDB}" == "" && echo "[ERROR] \"initrt\" needs to be uesd with \"--configdb\"" >&2 && exit 1
+    test "${INIT_DBPATH}" == "" && echo "[ERROR] \"initrt\" needs to be used with \"--dbpath\"" >&2 && exit 1
+    test "${INIT_CONFIGDB}" == "" && echo "[ERROR] \"initrt\" needs to be used with \"--configdb\"" >&2 && exit 1
 
     exec_cmd "test -d ${INIT_DBPATH} > /dev/null 2>&1"
     if [ $? == 0 ]; then
