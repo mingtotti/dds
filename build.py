@@ -1,6 +1,7 @@
 import sys
 import subprocess
 from datetime import datetime
+import re
 
 def generate_version_file(argv, dds_version):
     # get git version
@@ -43,14 +44,24 @@ def generate_version_file(argv, dds_version):
         file.write(last_string + '\n')
 
 def get_dds_version(argv):
+    def extract_basic_dds_version(version_string):
+        # match like '3.4' or '3.4.2' in version string 
+        pattern = r'\d+\.\d+(\.\d+)?'
+        match = re.search(pattern, version_string)
+        if match:
+            return match.group(0)
+        else:
+            print("Invalid dds version: {}".format(version_string))
+            sys.exit(1)
+
     temp = list(filter(lambda arg: "DDS_VERSION" in arg, argv))
     if len(temp) > 0:
-        return temp[-1][len("DDS_VERSION="):]
+        return extract_basic_dds_version(temp[-1][len("DDS_VERSION="):])
 
     try:
         out_bytes = subprocess.check_output(["git", "describe", "--abbrev=7"], stderr=subprocess.STDOUT)
         dds_version = out_bytes.decode("utf-8").strip()
-        return dds_version[1:]
+        return extract_basic_dds_version(dds_version)
     except subprocess.CalledProcessError as e:
         out_bytes = e.output
         print(out_bytes.decode("utf-8").strip())
