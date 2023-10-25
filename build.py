@@ -4,6 +4,16 @@ from datetime import datetime
 import re
 
 def generate_version_file(argv, dds_version):
+    def extract_basic_dds_version(version_string):
+        # match like '3.4' or '3.4.2' in version string 
+        pattern = r'\d+\.\d+(\.\d+)?'
+        match = re.search(pattern, version_string)
+        if match:
+            return match.group(0)
+        else:
+            print("Invalid dds version: {}".format(version_string))
+            sys.exit(1)
+
     # get git version
     git_version_res = subprocess.run('git rev-parse HEAD', stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=True)
     if 0 == git_version_res.returncode:
@@ -33,7 +43,7 @@ def generate_version_file(argv, dds_version):
 
     # generate version file
     with open('VERSION', 'w') as file:
-        file.write('SequoiaDB(DDS) version: {}\n'.format(dds_version))
+        file.write('SequoiaDB(DDS) version: {}\n'.format(extract_basic_dds_version(dds_version)))
         file.write('Release: {}\n'.format(git_release))
         file.write('Git version: {}\n'.format(git_version))
         # generate compile type
@@ -44,24 +54,14 @@ def generate_version_file(argv, dds_version):
         file.write(last_string + '\n')
 
 def get_dds_version(argv):
-    def extract_basic_dds_version(version_string):
-        # match like '3.4' or '3.4.2' in version string 
-        pattern = r'\d+\.\d+(\.\d+)?'
-        match = re.search(pattern, version_string)
-        if match:
-            return match.group(0)
-        else:
-            print("Invalid dds version: {}".format(version_string))
-            sys.exit(1)
-
     temp = list(filter(lambda arg: "DDS_VERSION" in arg, argv))
     if len(temp) > 0:
-        return extract_basic_dds_version(temp[-1][len("DDS_VERSION="):])
+        return temp[-1][len("DDS_VERSION="):]
 
     try:
         out_bytes = subprocess.check_output(["git", "describe", "--abbrev=7"], stderr=subprocess.STDOUT)
         dds_version = out_bytes.decode("utf-8").strip()
-        return extract_basic_dds_version(dds_version)
+        return dds_version[1:]
     except subprocess.CalledProcessError as e:
         out_bytes = e.output
         print(out_bytes.decode("utf-8").strip())
