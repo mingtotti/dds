@@ -206,7 +206,7 @@ def pack_dds(opt_mgr):
     bin_path = os.path.join(dds_path, 'bin')
 
     # copy the specified files to the bin directory
-    files_need_copy = ['mongod', 'mongos']
+    files_need_copy = ['mongod', 'mongos', 'mongo']
     src_bin_path = os.path.join(ROOT_PATH, "build/install/bin")
     files_in_directory = os.listdir(src_bin_path)
     for file in files_in_directory:
