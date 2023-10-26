@@ -255,12 +255,14 @@ BackupCursorExtendState WiredTigerBackupCursorHooks::extendBackupCursor(Operatio
             _openCursor == backupId);
     // wait for extendTo
     auto* replCoord = repl::ReplicationCoordinator::get(opCtx->getServiceContext());
-    if (auto status = replCoord->awaitTimestampCommitted(opCtx, extendTo); !status.isOK()) {
-        LOGV2_ERROR_OPTIONS(29096,
-                            {logv2::UserAssertAfterLog(status.code())},
-                            "Wait for target timestamp has failed",
-                            "reason"_attr = status,
-                            "timestamp"_attr = extendTo);
+    if (replCoord->isReplEnabled()) {
+        if (auto status = replCoord->awaitTimestampCommitted(opCtx, extendTo); !status.isOK()) {
+            LOGV2_ERROR_OPTIONS(29096,
+                                {logv2::UserAssertAfterLog(status.code())},
+                                "Wait for target timestamp has failed",
+                                "reason"_attr = status,
+                                "timestamp"_attr = extendTo);
+        }
     }
 
     // return value
