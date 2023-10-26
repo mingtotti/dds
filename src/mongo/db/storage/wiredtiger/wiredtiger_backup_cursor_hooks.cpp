@@ -322,8 +322,11 @@ void WiredTigerBackupCursorHooks::deactivateHotBackup() {
 }
 
 WiredTigerHotBackupGuard::WiredTigerHotBackupGuard(OperationContext* opCtx)
-    : _hooks(dynamic_cast<WiredTigerBackupCursorHooks*>(
-          BackupCursorHooks::get(opCtx->getServiceContext()))) {
+    : _hooks(nullptr) {
+    auto tmpHooks = BackupCursorHooks::get(opCtx->getServiceContext());
+    uassert(29104, "The current storage engine doesn't support hot backup",
+            tmpHooks && tmpHooks->enabled());
+    _hooks = dynamic_cast<WiredTigerBackupCursorHooks*>(tmpHooks);
     invariant(_hooks);
     invariant(_hooks->enabled());
     _hooks->tryEnterHotBackup();
