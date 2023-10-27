@@ -5,4 +5,5 @@ load("jstests/charset_gb18030/testcases/gb18030_crud.js");
 load("jstests/charset_gb18030/testcases/gb18030_graphLookup.js");
 load("jstests/charset_gb18030/testcases/gb18030_group.js");
 load("jstests/charset_gb18030/testcases/gb18030_replaceRoot.js");
+load("jstests/charset_gb18030/testcases/gb18030_characters.js");
 }());

@@ -31,7 +31,7 @@ Tuple<UConverter*, UErrorCode> GetUConverter() {
 
 Tuple<UConverter*, UErrorCode> _GetUTF8Converter() {
   static thread_local UErrorCode uConverterErr = U_ZERO_ERROR;
-  static thread_local std::shared_ptr<UConverter> gb18030Cnv(
+  static thread_local std::shared_ptr<UConverter> utf8Cnv(
       ucnv_open("UTF8", &uConverterErr), ucnv_close);
   if (U_FAILURE(uConverterErr)) {
     throw std::runtime_error(
@@ -39,7 +39,20 @@ Tuple<UConverter*, UErrorCode> _GetUTF8Converter() {
       std::string("Failed to get UTF8 convertor, please check if ICU_DATA environment variable is set") :
       std::string("Failed to get UTF8 convertor, error: " ) + u_errorName(uConverterErr));
   }
-  return mozilla::MakeTuple(gb18030Cnv.get(), uConverterErr);
+  return mozilla::MakeTuple(utf8Cnv.get(), uConverterErr);
+}
+
+Tuple<UConverter*, UErrorCode> _GetUCS4Converter() {
+  static thread_local UErrorCode uConverterErr = U_ZERO_ERROR;
+  static thread_local std::shared_ptr<UConverter> ucs4Cnv(
+      ucnv_open("UCS4", &uConverterErr), ucnv_close);
+  if (U_FAILURE(uConverterErr)) {
+    throw std::runtime_error(
+      U_FILE_ACCESS_ERROR == uConverterErr ?
+      std::string("Failed to get UCS4 convertor, please check if ICU_DATA environment variable is set") :
+      std::string("Failed to get UCS4 convertor, error: " ) + u_errorName(uConverterErr));
+  }
+  return mozilla::MakeTuple(ucs4Cnv.get(), uConverterErr);
 }
 
 size_t GetDeflatedStringLength(const char16_t* chars, size_t nchars) {
@@ -59,7 +72,7 @@ size_t GetDeflatedStringLength(const char16_t* chars, size_t nchars) {
   ucnv_reset(gb18030Conv);
   if (U_FAILURE(uConverterErr)) {
     throw std::runtime_error(
-      std::string("Failed convert GB18030 characters, error: " ) + u_errorName(uConverterErr));
+      std::string("Failed convert GB18030 characters to get deflated string length, error: " ) + u_errorName(uConverterErr));
   }
   nbytes = utf8BufferPtr - utf8Buffer.get();
   return nbytes;
@@ -67,28 +80,30 @@ size_t GetDeflatedStringLength(const char16_t* chars, size_t nchars) {
 
 uint32_t GetOneUcs4Char(const uint8_t* chars, size_t nchars) {
   MOZ_ASSERT(1 == nchars || 2 = nchars || 4 == nchars);
-  uint32_t ucs4Char = 0;
   UConverter* gb18030Conv = nullptr;
+  UConverter* ucs4Conv = nullptr;
   UErrorCode uConverterErr = U_ZERO_ERROR;
   Tie(gb18030Conv, uConverterErr) = GetUConverter();
-  char16_t utf16Buffer[2] = {0};
-  char16_t* utf16BufferPtr = utf16Buffer;
-  const uint8_t* utf8BufferPtr = chars;
-  ucnv_toUnicode(gb18030Conv,
-                 &utf16BufferPtr, utf16BufferPtr + 1,
-                 (const char**)(&utf8BufferPtr), (const char *)(utf8BufferPtr + nchars),
-                 nullptr, true, &uConverterErr);
+  Tie(ucs4Conv, uConverterErr) = _GetUCS4Converter();
+  char32_t ucs4cBuffer[2] = {0};
+  char32_t* ucs4cBufferPtr = ucs4cBuffer;
+  const uint8_t* origBufferPtr = chars;
+  ucnv_convertEx(ucs4Conv, gb18030Conv,
+                 (char**)(&ucs4cBufferPtr), (const char*)(ucs4cBufferPtr + 2),
+                 (const char**)(&origBufferPtr), (const char *)(origBufferPtr + nchars),
+                 nullptr, nullptr, nullptr, nullptr, true, true, &uConverterErr);
   ucnv_reset(gb18030Conv);
+  ucnv_reset(ucs4Conv);
   if (U_FAILURE(uConverterErr)) {
     throw std::runtime_error(
-      std::string("Failed convert GB18030 characters, error: " ) + u_errorName(uConverterErr));
+      std::string("Failed convert GB18030 characters to UCS4, error: " ) + u_errorName(uConverterErr));
   }
-  if (utf16BufferPtr - utf16Buffer == 1) {
-    ucs4Char = utf16Buffer[0];
-  } else {
-    ucs4Char = utf16Buffer[0] << 16 | utf16Buffer[1];
+  // 0 index is BOM
+  if (0xFEFF != ucs4cBuffer[0]) {
+    throw std::runtime_error(
+      std::string("Failed convert GB18030 characters to UCS4, error: failed to get bom"));
   }
-  return ucs4Char;
+  return ucs4cBuffer[1];
 }
 
 uint8_t* ConvertToUTF8(const uint8_t* line) {
@@ -112,7 +127,7 @@ uint8_t* ConvertToUTF8(const uint8_t* line) {
   ucnv_reset(utf8Conv);
   if (U_FAILURE(uConverterErr)) {
     throw std::runtime_error(
-      std::string("Failed convert GB18030 characters, error: " ) + u_errorName(uConverterErr));
+      std::string("Failed convert GB18030 characters to UTF8, error: " ) + u_errorName(uConverterErr));
   }
   *utf8WritePointer = '\0';
   return utf8Buffer;
@@ -140,7 +155,7 @@ uint8_t* ConvertFromUTF8(const uint8_t* line) {
   ucnv_reset(utf8Conv);
   if (U_FAILURE(uConverterErr)) {
     throw std::runtime_error(
-      std::string("Failed convert GB18030 characters, error: " ) + u_errorName(uConverterErr));
+      std::string("Failed convert UTF8 characters to GB18030, error: " ) + u_errorName(uConverterErr));
   }
   *utf8WritePointer = '\0';
   return utf8Buffer;

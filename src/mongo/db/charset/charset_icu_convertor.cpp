@@ -56,7 +56,8 @@ CharsetICUConvertor::CharsetICUConvertor(CharsetEnum inCharset,
     invariant(outConv);
     _inConverter = inConv;
     _outConverter = outConv;
-    _estimateMaxSize = ucnv_getMaxCharSize(_outConverter);
+    // WARNING: utf-8 converter' ucnv_getMaxCharSize returns 3
+    _estimateMaxSize = 4 ; // ucnv_getMaxCharSize(_outConverter);
     invariant(_estimateMaxSize > 0);
 }
 
