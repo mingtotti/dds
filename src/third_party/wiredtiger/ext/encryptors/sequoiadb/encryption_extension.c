@@ -117,11 +117,13 @@ static int err_print_cb(const char *str, size_t len, void *param, unsigned long 
     ERR_PARAM *p = (ERR_PARAM*)param;
     p->wt_api->err_printf(p->wt_api, p->session,
                               "libcrypto: %s", str);
-    if (ERR_GET_REASON(ecode) == EVP_R_BAD_DECRYPT) {
-        *(p->pret) = WT_PANIC;
-        p->wt_api->err_printf(p->wt_api, p->session,
-                              "setting return code to WT_PANIC");
-    }
+    
+    // SDBDDS-73 avoid core dumped when wrong encryption cipher mode is configured
+    // if (ERR_GET_REASON(ecode) == EVP_R_BAD_DECRYPT) {
+    //     *(p->pret) = WT_PANIC;
+    //     p->wt_api->err_printf(p->wt_api, p->session,
+    //                           "setting return code to WT_PANIC");
+    // }
     return 1;
 }
 
