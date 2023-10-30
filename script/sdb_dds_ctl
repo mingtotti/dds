@@ -14,6 +14,7 @@
 #   11    unknown user
 #   12    failed to add node in guard list
 #   13    failed to remove node in guard list
+#   14    the port in the yaml file does not match the port in the yaml filename
 
 ME=$(basename "$0")
 CONFIG_FILE=
@@ -40,6 +41,7 @@ JOB_PIDS=()
 PORT_ARRAY=()
 PORT_COUNT=0
 JOB_COUNT_I=0
+LIST_ERR_MSG=()
 
 # stop node wait
 TIMEOUTLIMIT=60
@@ -88,6 +90,22 @@ function exec_cmd_with_pid()
     return $rc
 }
 
+# check that port in the file if matches port in the filename
+function check_port_is_equal(){
+    local yaml="${1}"
+    local port_in_file=`grep -E "^ *port *: *" "${yaml}" | sed 's/ *port *: *\([0-9]*\) *$/\1/'`
+    local port_in_filename=`echo "${yaml%%.yaml}" | awk -F '/' '{print $NF}'`
+    if [[ "`echo "${port_in_file}" | grep -E '^[0-9]+$'`" == "" || `echo "${port_in_file}" | wc -l` -gt 1 ]]; then
+        echo "[ERROR] The port in \"${yaml}\" is incorrectly formatted" >&2
+        return 14
+    fi
+    if [ "${port_in_file}" != "${port_in_filename}" ]; then
+        echo "[ERROR] The port in \"${yaml}\" is \"${port_in_file}\", which is different from the port \"${port_in_filename}\" in the filename" >&2
+        return 14
+    fi
+    return 0
+}
+
 function check_start_or_stop(){
     if [[ "${PORT}" == "" && "${IS_ALL_PORT}" == "false" ]]; then
         echo "[ERROR] \"${MODE}\" needs to be used with \"--port\" or \"--all\"" >&2
@@ -110,6 +128,8 @@ function start(){
     local rc=0
     if [ "${PORT}" != "" ]; then
         local yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to start node with \"${yaml}\"" >&2 && exit 7
         local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" != "" && echo "[INFO] \"${PORT}\" is already running" && return 0
         local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
@@ -161,13 +181,16 @@ function start(){
     # start conf
     for fname in "${conf[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        local yaml="${CONF_LOCAL_PATH}/${fname}"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to start config node with \"${yaml}\"" >&2 && rc=7 && continue
+        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" != "" && echo "[INFO] \"${fname%%.yaml*}\" is already running" && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
-        start_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && remove_guard "${CONF_LOCAL_PATH}/${fname}" && rc=7
+        start_one "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to start config node with ${yaml}" >&2 && remove_guard "${yaml}" && rc=7
     done
 
     sleep $wait_time
@@ -176,13 +199,16 @@ function start(){
     # start shard
     for fname in "${shard[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        local yaml="${CONF_LOCAL_PATH}/${fname}"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to start shard node with \"${yaml}\"" >&2 && rc=7 && continue
+        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" != "" && echo "[INFO] \"${fname%%.yaml*}\" is already running" && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
-        start_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && remove_guard "${CONF_LOCAL_PATH}/${fname}" && rc=7
+        start_one "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to start shard node with ${yaml}" >&2 && remove_guard "${yaml}" && rc=7
     done
 
     sleep $wait_time
@@ -191,13 +217,16 @@ function start(){
     # start mongos
     for fname in "${mongos[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        local yaml="${CONF_LOCAL_PATH}/${fname}"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to start router node with \"${yaml}\"" >&2 && rc=7 && continue
+        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" != "" && echo "[INFO] \"${fname%%.yaml*}\" is already running" && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
-        start_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && remove_guard "${CONF_LOCAL_PATH}/${fname}" && rc=7
+        start_one "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to start router node with ${yaml}" >&2 && remove_guard "${yaml}" && rc=7
     done
 
     sleep $wait_time
@@ -206,13 +235,16 @@ function start(){
     # start replset
     for fname in "${replset[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        local yaml="${CONF_LOCAL_PATH}/${fname}"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to start replset node with \"${yaml}\"" >&2 && rc=7 && continue
+        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" != "" && echo "[INFO] \"${fname%%.yaml*}\" is already running" && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
-        start_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && remove_guard "${CONF_LOCAL_PATH}/${fname}" && rc=7
+        start_one "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to start replset node with ${yaml}" >&2 && remove_guard "${yaml}" && rc=7
     done
 
     sleep $wait_time
@@ -221,13 +253,16 @@ function start(){
     # start standalone
     for fname in "${standalone[@]}"
     do
-        local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${fname}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        local yaml="${CONF_LOCAL_PATH}/${fname}"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to start standalone node with \"${yaml}\"" >&2 && rc=7 && continue
+        local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" != "" && echo "[INFO] \"${fname%%.yaml*}\" is already running" && continue
         wait_time=$((wait_time + 1))
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
-        start_one "${CONF_LOCAL_PATH}/${fname}"
-        test $? -ne 0 && echo "[ERROR] Failed to start node with ${CONF_LOCAL_PATH}/${fname}" >&2 && remove_guard "${CONF_LOCAL_PATH}/${fname}" && rc=7
+        start_one "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to start standalone node with ${yaml}" >&2 && remove_guard "${yaml}" && rc=7
     done
 
     sleep $wait_time
@@ -341,6 +376,8 @@ function stop(){
     local rc=0
     if [ "${PORT}" != "" ]; then
         local yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop node with \"${yaml}\"" >&2 && exit 8
         local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         local is_uninit="false"
         test "${pid}" == "" && echo "[INFO] \"${PORT}\" is not running" && return 0
@@ -416,6 +453,8 @@ function stop(){
     for fname in "${mongos[@]}"
     do
         local yaml="${CONF_LOCAL_PATH}/${fname}"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop router node with \"${yaml}\"" >&2 && rc=8 && continue
         local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
         prepare_remove_guard "${yaml}"
@@ -434,6 +473,8 @@ function stop(){
     for fname in "${shard[@]}"
     do
         local yaml="${CONF_LOCAL_PATH}/${fname}"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop shard node with \"${yaml}\"" >&2 && rc=8 && continue
         local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
         prepare_remove_guard "${yaml}"
@@ -452,6 +493,8 @@ function stop(){
     for fname in "${conf[@]}"
     do
         local yaml="${CONF_LOCAL_PATH}/${fname}"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop config node with \"${yaml}\"" >&2 && rc=8 && continue
         local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
         prepare_remove_guard "${yaml}"
@@ -470,6 +513,8 @@ function stop(){
     for fname in "${replset[@]}"
     do
         local yaml="${CONF_LOCAL_PATH}/${fname}"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop replset node with \"${yaml}\"" >&2 && rc=8 && continue
         local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
         prepare_remove_guard "${yaml}"
@@ -488,6 +533,8 @@ function stop(){
     for fname in "${standalone[@]}"
     do
         local yaml="${CONF_LOCAL_PATH}/${fname}"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to stop standalone node with \"${yaml}\"" >&2 && rc=8 && continue
         local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" == "" && echo "[INFO] \"${fname%%.yaml*}\" is not running" && continue
         prepare_remove_guard "${yaml}"
@@ -607,6 +654,7 @@ function check_list(){
 
 function list(){
     local file_array=()
+    local rc=0
     if [ "${PORT}" != "" ]; then
         file_array=("${PORT}.yaml")
     # elif [ "${ROLE}" != "" ]; then
@@ -641,6 +689,14 @@ function list(){
     do
         list_one "${CONF_LOCAL_PATH}/${fname}"
     done
+
+    for msg in "${LIST_ERR_MSG[@]}"
+    do
+        echo "${msg}" >&2
+        rc=14
+    done
+
+    return $rc
 }
 
 function list_one(){
@@ -655,6 +711,14 @@ function list_one(){
     local status
     local start_time
     local pid
+    local err_msg
+
+    err_msg=`check_port_is_equal "${yaml}" 2>&1`
+    if [ "${err_msg}" != "" ]; then
+        LIST_ERR_MSG[${#LIST_ERR_MSG[@]}]="${err_msg}"
+        LIST_ERR_MSG[${#LIST_ERR_MSG[@]}]="[ERROR] Failed to list node with \"${yaml}\""
+        return 14
+    fi
 
     if [ -f "${CONF_GUARD_PATH}/${port}" ]; then
         pid=`cat "${CONF_GUARD_PATH}/${port}"`
@@ -727,6 +791,9 @@ function check_remove(){
 
 function check_remove_one(){
     local yaml="${1}"
+    check_port_is_equal "${yaml}"
+    test $? -ne 0 && return 6
+
     local port=`grep -E '^ *port *: *[0-9]+ *$' "${yaml}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
 
     # check pidfile
