@@ -253,6 +253,18 @@ structs:
                 type: WriteConcern
                 optional: true
                 unstable: false
+            ##
+            ## Charset
+            ##
+            # contains charset fields if requested by client
+            clientCharset:
+                type: string
+                optional: true
+                unstable: true
+            resultsCharset:
+                type: string
+                optional: true
+                unstable: true
 
 commands:
     hello:
