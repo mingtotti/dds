@@ -110,10 +110,6 @@ namespace mongo {
         return Status::OK();
     }
 
-    MONGO_MODULE_STARTUP_OPTIONS_REGISTER(AuditOptions)(InitializerContext* context) {
-        uassertStatusOK(addAuditOptions(&optionenvironment::startupOptions));
-    }
-
     MONGO_STARTUP_OPTIONS_STORE(AuditOptions)(InitializerContext* context) {
         uassertStatusOK(storeAuditOptions(optionenvironment::startupOptionsParsed));
     }

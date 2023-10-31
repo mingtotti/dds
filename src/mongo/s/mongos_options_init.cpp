@@ -42,6 +42,8 @@
 #include "mongo/util/options_parser/startup_options.h"
 #include "mongo/util/quick_exit.h"
 
+#include "mongo/db/audit/audit_options.h"
+
 namespace mongo {
 MONGO_GENERAL_STARTUP_OPTIONS_REGISTER(MongosOptions)(InitializerContext* context) {
     uassertStatusOK(addGeneralServerOptions(&moe::startupOptions));
@@ -75,6 +77,10 @@ MONGO_INITIALIZER_GENERAL(CoreOptions_Store,
         std::cerr << "try '" << context->args()[0] << " --help' for more information" << std::endl;
         quickExit(EXIT_BADOPTIONS);
     }
+}
+
+MONGO_MODULE_STARTUP_OPTIONS_REGISTER(AuditOptions)(InitializerContext* context) {
+    uassertStatusOK(addAuditOptions(&optionenvironment::startupOptions));
 }
 
 }  // namespace mongo
