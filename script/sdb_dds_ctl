@@ -165,14 +165,14 @@ function start(){
     local standalone=()
     local replset=()
     if [ "${IS_ALL_PORT}" == "true" ]; then
-        mongos=(`grep -rlE '^ *configDB *:.*' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
-        conf=(`grep -rlE '^ *clusterRole *: *configsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
-        shard=(`grep -rlE '^ *clusterRole *: *shardsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
+        mongos=(`grep -rlE '^ *configDB *:.*' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
+        conf=(`grep -rlE '^ *clusterRole *: *configsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
+        shard=(`grep -rlE '^ *clusterRole *: *shardsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
         if [ "`grep -rlE '^ *replSetName' ${CONF_LOCAL_PATH}`" != "" ]; then
-            replset=(`grep -rlE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *clusterRole' | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
+            replset=(`grep -rlE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *clusterRole' | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
         fi
         if [ "`grep -rlLE '^ *replSetName' ${CONF_LOCAL_PATH}`" != "" ]; then
-           standalone=(`grep -rlLE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *sharding' | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
+           standalone=(`grep -rlLE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *sharding' | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
         fi
     fi
 
@@ -436,14 +436,14 @@ function stop(){
     local standalone=()
     local replset=()
     if [ "${IS_ALL_PORT}" == "true" ]; then
-        mongos=(`grep -rlE '^ *configDB *:.*' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
-        conf=(`grep -rlE '^ *clusterRole *: *configsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
-        shard=(`grep -rlE '^ *clusterRole *: *shardsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
+        mongos=(`grep -rlE '^ *configDB *:.*' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
+        conf=(`grep -rlE '^ *clusterRole *: *configsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
+        shard=(`grep -rlE '^ *clusterRole *: *shardsvr *$' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
         if [ "`grep -rlE '^ *replSetName' ${CONF_LOCAL_PATH}`" != "" ]; then
-            replset=(`grep -rlE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *clusterRole' | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
+            replset=(`grep -rlE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *clusterRole' | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
         fi
         if [ "`grep -rlLE '^ *replSetName' ${CONF_LOCAL_PATH}`" != "" ]; then
-           standalone=(`grep -rlLE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *sharding' | awk -F '/' '{print $NF}' | grep -E '^[0-9]+.yaml$'`)
+           standalone=(`grep -rlLE '^ *replSetName' ${CONF_LOCAL_PATH} | xargs grep -L '^ *sharding' | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
         fi
     fi
 
@@ -682,7 +682,7 @@ function list(){
     #                         ;;
     #     esac
     else
-        file_array=(`ls -p "${CONF_LOCAL_PATH}" | grep -E '^[0-9]+.yaml$'`)
+        file_array=(`ls -p "${CONF_LOCAL_PATH}" | grep -E '^[0-9]+\.yaml$'`)
     fi
     printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" "pid" "port" "replset_name" "cluster_role" "type" "start_time" "status" "dbpath"
     for fname in "${file_array[@]}"
@@ -854,7 +854,7 @@ function remove(){
     if [ "${PORT}" != "" ]; then
         file_array=("${PORT}.yaml")
     elif [ "${REMOVE_ALL_NODES}" == "true" ]; then
-        file_array=(`ls -p "${CONF_LOCAL_PATH}" | grep -E '^[0-9]+.yaml$'`)
+        file_array=(`ls -p "${CONF_LOCAL_PATH}" | grep -E '^[0-9]+\.yaml$'`)
     fi
 
     for fname in "${file_array[@]}"
