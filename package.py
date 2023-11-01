@@ -266,8 +266,9 @@ def pack_dds(opt_mgr):
     if (opt_mgr.get_pigz()):
         run_command('tar --use-compress-program=pigz -cf {} -C {} {}'
                     .format(tar_file, os.path.dirname(dds_path), os.path.basename(dds_path)))
-    with tarfile.open(tar_file, 'w:gz') as tar:
-        tar.add(dds_path, arcname = os.path.basename(dds_path))
+    else:
+        with tarfile.open(tar_file, 'w:gz') as tar:
+            tar.add(dds_path, arcname = os.path.basename(dds_path))
     print_log("Finish making dds tar file")
 
     print_log("Finish packing dds")
