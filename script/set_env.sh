@@ -30,7 +30,7 @@ function override_environment_variable()
 function set_ICU_DATA()
 {
    local ICU_VAR_NAME="ICU_DATA"
-   local ICU_PATH="$path/dict/icudt73l"
+   local ICU_PATH="$path/dict"
 
    if [ "$action" = "add" ]; then
       override_environment_variable $ICU_VAR_NAME $ICU_PATH

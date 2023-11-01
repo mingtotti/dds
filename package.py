@@ -241,7 +241,7 @@ def pack_dds(opt_mgr):
     copy_file(os.path.join(src_srcipt_path, "sequoiadb-dds-guard"), script_path)
 
     # copy ICU dir
-    src_ICU_path = os.path.join(ROOT_PATH, 'src/third_party/icu4c-73.2/dict')
+    src_ICU_path = os.path.join(ROOT_PATH, 'src/third_party/icu4c-57.1/dict')
     copy_file(src_ICU_path, dds_path)
 
     # change file mode
