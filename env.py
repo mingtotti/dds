@@ -5,3 +5,4 @@ MONGO_VERSION="6.0.10"
 ENV={
     "PATH": os.environ["PATH"]
 }
+LINKFLAGS="-static-libstdc++"
