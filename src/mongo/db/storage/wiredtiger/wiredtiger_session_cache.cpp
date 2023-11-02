@@ -372,7 +372,7 @@ void WiredTigerSessionCache::waitUntilDurable(OperationContext* opCtx,
         }
     }
 
-#ifdef PERCONA_AUDIT_ENABLED
+#ifdef DDS_AUDIT_ENABLED
     // Make audit log durable
     audit::fsyncAuditLog();
 #endif

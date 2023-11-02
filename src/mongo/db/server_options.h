@@ -113,7 +113,7 @@ struct ServerGlobalParams {
     int forkReadyFd = -1;  // for `--fork`. Write to it and close it when daemon service is up.
 #endif
 
-#ifdef PERCONA_AUDIT_ENABLED
+#ifdef DDS_AUDIT_ENABLED
     std::string auditDestination; // Output type: enables auditing functionality.
     std::string auditFormat;      // Output format
     std::string auditFilter;      // JSON query filter on events, users, etc.
