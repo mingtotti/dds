@@ -607,16 +607,6 @@ env.Library(
     ],
 )
 
-env.Clone().InjectModule("enterprise").Library(
-    target="audit",
-    source=[
-        "audit.cpp",
-    ],
-    LIBDEPS=[
-        "$BUILD_DIR/mongo/base",
-    ],
-)
-
 env.Library(
     target='client_out_of_line_executor',
     source=[
