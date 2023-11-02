@@ -32,6 +32,8 @@ Copyright (C) 2018-present Percona and/or its affiliates. All rights reserved.
     it in the license file.
 ======= */
 
+#ifdef PERCONA_AUDIT_ENABLED
+
 #include <cstdio>
 #include <iostream>
 #include <string>
@@ -359,7 +361,7 @@ namespace audit {
                 realexit(EXIT_AUDIT_ERROR);
             }
         }
-    };
+    };    
 
     // Writes audit events to a json file
     class JSONAuditLog: public FileAuditLog {
@@ -1021,8 +1023,8 @@ namespace audit {
 
         BSONObjBuilder params;
         params << "user" << username.getUser()
-               << "db" << username.getDB()
-               << "password" << password
+               << "db" << username.getDB() 
+               << "password" << password 
                << "customData" << (customData ? *customData : BSONObj());
         appendRoles(params, roles);
         _auditEvent(client, "createUser", params.done());
@@ -1060,8 +1062,8 @@ namespace audit {
 
         BSONObjBuilder params;
         params << "user" << username.getUser()
-               << "db" << username.getDB()
-               << "password" << password
+               << "db" << username.getDB() 
+               << "password" << password 
                << "customData" << (customData ? *customData : BSONObj());
         if (roles) {
             appendRoles(params, *roles);
@@ -1285,3 +1287,5 @@ namespace audit {
 
 }  // namespace audit
 }  // namespace mongo
+
+#endif  // PERCONA_AUDIT_ENABLED
