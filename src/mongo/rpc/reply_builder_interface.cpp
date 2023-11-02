@@ -130,11 +130,11 @@ void ReplyBuilderInterface::setConvert(CharsetConvertorInterface* convertor) {
 }
 
 boost::optional<BSONObj> ReplyBuilderInterface::convert() {
-    BSONObj obj = getBodyBuilder().asTempObj();
-    BSONObj new_obj;
     if (!_convertor)
         return {};
 
+    BSONObj obj = getBodyBuilder().asTempObj();
+    BSONObj new_obj;
     _convertor->convert(obj, new_obj);
 
     return new_obj;
