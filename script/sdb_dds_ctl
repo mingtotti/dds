@@ -933,7 +933,7 @@ function check_init(){
             exec_cmd "test -r ${dbpath}"
             test $? -ne 0 && echo "[ERROR] There is no read permission for \"${dbpath}\"" && exit 10
             exec_cmd "test -w ${dbpath}"
-            test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${dbpath}\"" && exit 10
+            test $? -ne 0 && echo "[ERROR] There is no write permission for \"${dbpath}\"" && exit 10
             if [ `exec_cmd "ls "${dbpath}" | wc -l"` -ne 0 ]; then
                 echo "[ERROR] The data path directory \"${dbpath}\" is not empty" >&2 && exit 5
             fi
@@ -955,7 +955,7 @@ function check_init(){
             exec_cmd "test -r ${logpath%/*}"
             test $? -ne 0 && echo "[ERROR] There is no read permission for \"${logpath%/*}\"" && exit 10
             exec_cmd "test -w ${logpath%/*}"
-            test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${logpath%/*}\"" && exit 10
+            test $? -ne 0 && echo "[ERROR] There is no write permission for \"${logpath%/*}\"" && exit 10
             if [ `exec_cmd "ls ${logpath%/*} | wc -l"` -ne 0 ]; then 
                 echo "[ERROR] The log path directory \"${logpath%/*}\" is not empty" >&2 && exit 5
             fi
@@ -1025,7 +1025,7 @@ function check_initdb(){
         exec_cmd "test -r ${INIT_DBPATH}"
         test $? -ne 0 && echo "[ERROR] There is no read permission for \"${INIT_DBPATH}\"" && exit 10
         exec_cmd "test -w ${INIT_DBPATH}"
-        test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${INIT_DBPATH}\"" && exit 10
+        test $? -ne 0 && echo "[ERROR] There is no write permission for \"${INIT_DBPATH}\"" && exit 10
         if [ `exec_cmd "ls "${INIT_DBPATH}" | wc -l"` -ne 0 ]; then
             echo "[ERROR] The dbpath directory \"${INIT_DBPATH}\" is not empty" >&2 && exit 10
         fi
@@ -1040,7 +1040,7 @@ function check_initdb(){
     test "${INIT_BINDIP}" == "" && INIT_BINDIP="0.0.0.0"
 
     exec_cmd "test -w ${CONF_LOCAL_PATH}"
-    test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${CONF_LOCAL_PATH}\"" && exit 10
+    test $? -ne 0 && echo "[ERROR] There is no write permission for \"${CONF_LOCAL_PATH}\"" && exit 10
 }
 
 function initdb(){
@@ -1096,7 +1096,7 @@ function check_initrt(){
         exec_cmd "test -r ${INIT_DBPATH}"
         test $? -ne 0 && echo "[ERROR] There is no read permission for \"${INIT_DBPATH}\"" && exit 10
         exec_cmd "test -w ${INIT_DBPATH}"
-        test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${INIT_DBPATH}\"" && exit 10
+        test $? -ne 0 && echo "[ERROR] There is no write permission for \"${INIT_DBPATH}\"" && exit 10
         if [ `exec_cmd "ls "${INIT_DBPATH}" | wc -l"` -ne 0 ]; then
             echo "[ERROR] The dbpath directory \"${INIT_DBPATH}\" is not empty" >&2 && exit 10
         fi
@@ -1111,7 +1111,7 @@ function check_initrt(){
     test "${INIT_BINDIP}" == "" && INIT_BINDIP="0.0.0.0"
 
     exec_cmd "test -w ${CONF_LOCAL_PATH}"
-    test $? -ne 0 && echo "[ERROR] There is no wirte permission for \"${CONF_LOCAL_PATH}\"" && exit 10
+    test $? -ne 0 && echo "[ERROR] There is no write permission for \"${CONF_LOCAL_PATH}\"" && exit 10
 }
 
 function initrt(){
