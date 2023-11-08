@@ -15,6 +15,7 @@
 #   12    failed to add node in guard list
 #   13    failed to remove node in guard list
 #   14    the port in the yaml file does not match the port in the yaml filename
+#   15    one or more nodes rotate logs failed
 
 ME=$(basename "$0")
 CONFIG_FILE=
@@ -46,6 +47,11 @@ LIST_ERR_MSG=()
 # stop node wait
 TIMEOUTLIMIT=60
 
+LOG_FILE_SZ_LIMIT_MB=256
+LOG_FILE_NUM_LIMIT=
+
+LIST_DETAILS="false"
+
 function check_user()
 {
     ls "${SYS_CONF_FILE}" > /dev/null
@@ -65,7 +71,6 @@ function exec_cmd()
 {
     local cmd="${1}"
     local cur_user=`whoami`
-
     if [[ "${cur_user}" == "root" ]]; then
         su "${DDS_USER}" -c "${cmd}"
     elif [[ "${cur_user}" == "${DDS_USER}" ]]; then
@@ -652,6 +657,28 @@ function check_list(){
     fi
 }
 
+#list fields
+readonly LIST_PID="pid"
+readonly LIST_PORT="port"
+readonly LIST_REPLSET_NAME="replset_name"
+readonly LIST_CLUSTER_ROLE="cluster_role"
+readonly LIST_TYPE="type"
+readonly LIST_START_TIME="start_time"
+readonly LIST_STATUS="status"
+readonly LIST_DB_PATH="dbpath"
+readonly LIST_LOG_TYPE="logtype"
+readonly LIST_LOG_PATH="logpath"
+
+function print_list_fields(){
+    if [ "$LIST_DETAILS" == "false" ]; then
+        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" \
+                $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH
+    else
+        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %s\n" \
+                $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH $LIST_LOG_TYPE $LIST_LOG_PATH
+    fi
+}
+
 function list(){
     local file_array=()
     local rc=0
@@ -684,7 +711,9 @@ function list(){
     else
         file_array=(`ls -p "${CONF_LOCAL_PATH}" | grep -E '^[0-9]+\.yaml$'`)
     fi
-    printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" "pid" "port" "replset_name" "cluster_role" "type" "start_time" "status" "dbpath"
+
+    print_list_fields
+
     for fname in "${file_array[@]}"
     do
         list_one "${CONF_LOCAL_PATH}/${fname}"
@@ -707,17 +736,30 @@ function list_one(){
     local cluster_role
     local type
     local dbpath=`get_dbpath_from_yaml "${yaml}"`
-    local logpath
+    local logpath=$(get_logpath_from_yaml "$yaml")
+    local is_syslog
     local status
     local start_time
     local pid
     local err_msg
+    local logtype
 
     err_msg=`check_port_is_equal "${yaml}" 2>&1`
     if [ "${err_msg}" != "" ]; then
         LIST_ERR_MSG[${#LIST_ERR_MSG[@]}]="${err_msg}"
         LIST_ERR_MSG[${#LIST_ERR_MSG[@]}]="[ERROR] Failed to list node with \"${yaml}\""
         return 14
+    fi
+
+    if [ "$LIST_DETAILS" == "true" ]; then
+        logtype=$(get_log_type "${yaml}")
+        if [ "$logtype" != "file" ] && [ "$logtype" != "syslog" ]; then
+            LIST_ERR_MSG[${#LIST_ERR_MSG[@]}]="[ERROR] Invalid log type on \"${yaml}\""
+            return 3
+        elif [ "$logtype" == "syslog" ] && [ "$logpath" != "" ]; then
+            LIST_ERR_MSG[${#LIST_ERR_MSG[@]}]="[ERROR] Cannot specify log path when log type is set to syslog on \"${yaml}\""
+            return 3
+        fi
     fi
 
     if [ -f "${CONF_GUARD_PATH}/${port}" ]; then
@@ -773,7 +815,13 @@ function list_one(){
 
     test `echo "${is_waiting}" | wc -l` -gt 1 && status="waiting"
     test "${dbpath}" == "" && dbpath="-"
-    printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath 
+    test "${logpath}" == "" && logpath="-"
+
+    if [ "$LIST_DETAILS" == "false" ]; then
+        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath
+    else
+        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath $logtype $logpath 
+    fi
 }
 
 function check_remove(){
@@ -1144,6 +1192,106 @@ function initrt(){
     echo "[INFO] Initialized port \"${PORT}\" successfully"
 }
 
+function check_rotatelog(){
+    test "`echo "$LOG_FILE_SZ_LIMIT_MB" | grep -E '^[0-9]+$'`" == "" && echo "[ERROR] The \"logszlimitmb\" can only contain integer numbers" >&2 && exit 3
+    test "$LOG_FILE_SZ_LIMIT_MB" -lt 0 && echo "[ERROR] \"logszlimitmb\" must be greater than or equal to 0" >&2 && exit 1
+
+    if [ "$LOG_FILE_NUM_LIMIT" != "" ]; then
+        test "`echo "$LOG_FILE_NUM_LIMIT" | grep -E '^[0-9]+$'`" == "" && echo "[ERROR] The \"lognumlimit\" can only contain integer numbers" >&2 && exit 3
+        test "$LOG_FILE_NUM_LIMIT" -lt 0 && echo "[ERROR] \"lognumlimit\" must be greater than or equal to 0" >&2 && exit 1
+    fi
+}
+
+function rotatelog(){
+    local rc=0
+    LIST_DETAILS="true"
+    local file_array=()
+    local field_list_array=($(print_list_fields))
+    local rotate_need_fields=($LIST_PID $LIST_PORT $LIST_STATUS $LIST_LOG_TYPE $LIST_LOG_PATH)
+    local rotate_index_array=()
+    
+    for target in "${rotate_need_fields[@]}";
+    do
+        for i in "${!field_list_array[@]}";
+        do
+            if [ "${field_list_array[i]}" == "$target" ]; then
+                rotate_index_array+=("$i")
+            fi
+        done
+    done
+
+    file_array=($(get_node_conf_files))
+    for fname in "${file_array[@]}";
+    do
+        rotate_one "$fname" "${rotate_index_array[@]}"
+        tmprc=$?
+        if [ $tmprc -ne 0 ]; then
+            rc=$tmprc
+        fi
+    done
+    return $rc
+}
+
+function rotate_one(){
+    local yaml=$1
+    shift
+    local index_array=("$@")
+    local list_fields
+    list_fields=($(list_one "${CONF_LOCAL_PATH}/$yaml"))
+    if [ $? -ne 0 ]; then
+        echo "[ERROR] Failed to list node with \"${yaml}\""
+        return 15
+    fi
+
+    local list_pid=${list_fields[index_array[0]]}
+    local list_port=${list_fields[index_array[1]]}
+    local list_status=${list_fields[index_array[2]]}
+    local list_log_type=${list_fields[index_array[3]]}
+    local list_log_file=${list_fields[index_array[4]]}
+    local log_file_limit_size=$(expr $LOG_FILE_SZ_LIMIT_MB \* 1024 \* 1024)
+
+    if [ "$list_pid" == "-" ] || [ "$list_status" != "running" ] ; then
+        echo "[ERROR] Node \"${list_port}\" is not running"
+        return 15
+    elif [ "$list_log_type" == "syslog" ]; then
+        echo "[INFO] The log of node \"${list_port}\" is written to the syslog, no need to rotate manually"
+    elif [ "$list_log_file" == "-" ] || [ ! -e "$list_log_file" ]; then
+        echo "[ERROR] The log file of node \"${list_port}\" is not exist"
+        return 15
+    else
+        log_file_size=$(stat -c %s "$list_log_file")
+        if [ "$log_file_size" -gt "$log_file_limit_size" ]; then
+            exec_cmd "kill -SIGUSR1 $list_pid"
+            if [ $? -ne 0 ]; then
+                echo "[ERROR] Failed to send SIGUSR1 to node \"$list_port\""
+                return 15
+            else
+                echo "[INFO] The log file of node \"$list_port\" has been successfully rotated"
+                if [ "$LOG_FILE_NUM_LIMIT" != "" ]; then
+                    rotate_logs=$(find "$list_log_file".* -type f -regex "$list_log_file.[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]-[0-5][0-9]-[0-5][0-9]" 2>/dev/null )
+                    # If the rotate log file is not found, it means the behaviour of log rotation is 'reopen'
+                    if [ $? -eq 0 ]; then
+                        rotate_logs_count=$(echo "$rotate_logs" | wc -l)
+                        if [ "$rotate_logs_count" -gt "$LOG_FILE_NUM_LIMIT" ]; then
+                            logs_to_delete=$(echo "$rotate_logs" | head -n $((rotate_logs_count - LOG_FILE_NUM_LIMIT)))
+                            for log_to_delete in $logs_to_delete; do
+                                exec_cmd "rm -f $log_to_delete"
+                                if [ $? -ne 0 ]; then
+                                    echo "[ERROR] Failed to remove log file \"$log_to_delete\" on node \"$list_port\""
+                                    return 6
+                                fi
+                            done
+                        fi
+                    fi
+                fi
+            fi
+        else
+            echo "[INFO] The log file size of node \"$list_port\" has not reached the limit ${LOG_FILE_SZ_LIMIT_MB}MB, no need to rotate"
+        fi
+    fi
+    return 0
+}
+
 # check <install_path>/conf/local/ and <install_path>/conf/guard/
 function check_path(){
     if [ ! -e "${CONF_LOCAL_PATH}" ]; then
@@ -1176,6 +1324,16 @@ function get_logpath_from_yaml(){
     return $rc
 }
 
+function get_node_conf_files(){
+    echo $(ls -p "${CONF_LOCAL_PATH}" | grep -E '^[0-9]+\.yaml$')
+}
+
+function get_log_type(){
+    local yaml="${1}"
+    local type_value=$(grep 'destination:' "$yaml" | awk -F 'destination:' '{gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2}')
+    echo "$type_value"
+}
+
 function show_version(){
     cat "${INSTALL_PATH}/VERSION"
 }
@@ -1189,6 +1347,7 @@ function show_help(){
     echo "sdb_dds_ctl initdb <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--replname=<NAME> [--shardsvr|--configsvr]]"
     echo "sdb_dds_ctl initrt <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--configdb=<\"REPLNAME/HOST:PORT[,HOST:PORT,...]\">]"
     echo "sdb_dds_ctl remove <--port=<PORT>>"
+    echo "sdb_dds_ctl rotatelog [--logszlimitmb=<LOGSIZE>] [--lognumlimit=<LOGNUM>]"
     echo ""
     echo "Action"
     echo "   [ start ]                              start node"
@@ -1198,10 +1357,12 @@ function show_help(){
     echo "   [ initdb ]                             init db node with command options"
     echo "   [ initrt ]                             init router node with command options"
     echo "   [ remove ]                             remove the stopped node"
+    echo "   [ rotatelog ]                          rotate log files of running nodes"
     echo ""
     echo "Command options"
     echo "-h [ --help ]                             help"
     echo "-v [ --version ]                          version"
+    echo "-l [ --long ]                             used in \"list\", list more details"
     echo "   [ --port ]                             used in \"start|stop|list|remove|initdb|initrt\", specify node port"
     echo "                                          default 27017 in \"initdb|initrt\""
     echo "   [ --all ]                              used in \"start|stop\", specify all nodes"
@@ -1215,6 +1376,8 @@ function show_help(){
     echo "   [ --configsvr ]                        used in \"initdb\", declare the node type is configsvr"
     echo "   [ --configdb ]                         used in \"initrt\", sepcify the config db replname, the host and the port of all nodes in the config db for router to use"
     echo "                                          the format like --configdb=\"REPLNAME/HOST:PORT[,HOST:PORT,...]\""
+    echo "   [ --logszlimitmb ]                     used in \"rotatelog\", log files that exceed the size limit will be rotated, default 256MB"
+    echo "   [ --lognumlimit  ]                     used in \"rotatelog\", the oldest log files will be removed if the number of rotated log files exceeds the limit"
 }
 
 configfile_first_use="true"
@@ -1228,6 +1391,8 @@ force_first_use="true"
 shardsvr_first_use="true"
 configsvr_first_use="true"
 allnodes_first_use="true"
+logszlimitmb_first_use="true"
+lognumlimit_first_use="true"
 
 function check_first_use(){
     local is_first=`eval echo \$\{${1}_first_use\}`
@@ -1250,7 +1415,7 @@ function check_first_use(){
 PARAMETER_COUNT=$#
 test $# -eq 0 && { show_help && exit 1; }
 
-ARGS=`getopt -o hv --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,help,version -n "${ME}" -- "$@"`
+ARGS=`getopt -o hvl --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,logszlimitmb:,lognumlimit:,help,version,long -n "${ME}" -- "$@"`
 rc=$?
 test $rc -ne 0 && exit $rc
 
@@ -1321,11 +1486,22 @@ do
                                             check_first_use "allnodes"
                                             shift 1
                                             ;;
+        --logszlimitmb )                    LOG_FILE_SZ_LIMIT_MB="${2}"
+                                            check_first_use "logszlimitmb"
+                                            shift 2
+                                            ;;
+        --lognumlimit )                     LOG_FILE_NUM_LIMIT="${2}"
+                                            check_first_use "lognumlimit"
+                                            shift 2
+                                            ;;
         -h | --help )                       show_help
                                             exit 0
                                             ;;
         -v | --version )                    show_version
                                             exit 0
+                                            ;;
+        -l | --long )                       LIST_DETAILS="true"
+                                            shift 1
                                             ;;
         -- )                                shift 1
                                             break
@@ -1367,6 +1543,9 @@ case "${MODE}" in
                 shift 1
                 ;;
     stop )      check_start_or_stop
+                shift 1
+                ;;
+    rotatelog ) check_rotatelog
                 shift 1
                 ;;
     * )         echo "[ERROR] ${ME}: unrecognized operation mode \"$1\"" >&2
