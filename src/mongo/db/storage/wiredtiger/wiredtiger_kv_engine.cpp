@@ -53,6 +53,8 @@
 #include <boost/filesystem/path.hpp>
 #include <boost/system/error_code.hpp>
 #include <fmt/format.h>
+#include <libarchive/archive.h>
+#include <libarchive/archive_entry.h>
 #include <valgrind/valgrind.h>
 
 #include "mongo/base/error_codes.h"
@@ -2147,6 +2149,106 @@ Status WiredTigerKVEngine::hotBackup(OperationContext* opCtx, const std::string&
 
     return Status::OK();
 }
+
+namespace {
+
+template<typename T1, typename T2>
+void a_assert_eq(struct archive *a, T1 r1, T2 r2) {
+    if (r1 != r2) {
+        std::stringstream ss;
+        ss << "libarchive error " << archive_errno(a);
+        ss << ": " << archive_error_string(a);
+        throw std::runtime_error(ss.str());
+    }
+}
+
+} // namespace
+
+Status WiredTigerKVEngine::hotBackupTar(OperationContext* opCtx, const std::string& path) {
+    namespace fs = boost::filesystem;
+
+    WiredTigerHotBackupGuard backupGuard{opCtx};
+    // list of DBs to backup
+    std::vector<DBTuple> dbList;
+    // list of files to backup
+    std::vector<FileTuple> filesList;
+    // total size of files to backup
+    boost::uintmax_t totalfsize = 0;
+
+    auto status = _hotBackupPopulateLists(opCtx, "", dbList, filesList, totalfsize);
+    if (!status.isOK()) {
+        return status;
+    }
+
+    ProgressMeterHolder progressMeter;
+    setupHotBackupProgressMeter(opCtx, progressMeter, totalfsize);
+
+    // Write tar archive
+    try {
+        struct archive *a{archive_write_new()};
+        if (a == nullptr)
+            throw std::runtime_error("cannot create archive");
+        ON_BLOCK_EXIT([&] { archive_write_free(a);});
+        a_assert_eq(a, 0, archive_write_set_format_pax_restricted(a));
+        a_assert_eq(a, 0, archive_write_open_filename(a, path.c_str()));
+
+        struct archive_entry *entry{archive_entry_new()};
+        if (entry == nullptr)
+            throw std::runtime_error("cannot create archive entry");
+        ON_BLOCK_EXIT([&] { archive_entry_free(entry);});
+
+        constexpr int bufsize = 8 * 1024;
+        auto buf = std::make_unique<char[]>(bufsize);
+        auto bufptr = buf.get();
+        constexpr auto samplerate = 128;
+        auto sampler = 1;
+
+        for (auto&& file : filesList) {
+            fs::path srcFile{std::get<0>(file)};
+            fs::path destFile{std::get<1>(file)};
+            auto fsize{std::get<2>(file)};
+            auto fmtime{std::get<3>(file)};
+
+            LOGV2_DEBUG(29005, 2, "backup of file: {srcFile}",
+                        "srcFile"_attr = srcFile.string());
+            LOGV2_DEBUG(29006, 2, "    storing as: {destFile}",
+                        "destFile"_attr = destFile.string());
+
+            archive_entry_clear(entry);
+            archive_entry_set_pathname(entry, destFile.string().c_str());
+            archive_entry_set_size(entry, fsize);
+            archive_entry_set_filetype(entry, AE_IFREG);
+            archive_entry_set_perm(entry, 0660);
+            archive_entry_set_mtime(entry, fmtime, 0);
+            a_assert_eq(a, 0, archive_write_header(a, entry));
+
+            std::ifstream src{};
+            src.exceptions(std::ios::failbit | std::ios::badbit);
+            src.open(srcFile.string(), std::ios::binary);
+
+            while (fsize > 0) {
+                if (--sampler == 0) {
+                    opCtx->checkForInterrupt();
+                    sampler = samplerate;
+                }
+                auto cnt = bufsize;
+                if (fsize < bufsize)
+                    cnt = fsize;
+                src.read(bufptr, cnt);
+                a_assert_eq(a, cnt, archive_write_data(a, bufptr, cnt));
+                fsize -= cnt;
+                progressMeter.hit(cnt);
+            }
+        }
+    } catch (const fs::filesystem_error& ex) {
+        return Status(ErrorCodes::InvalidPath, ex.what());
+    } catch (const std::exception& ex) {
+        return Status(ErrorCodes::InternalError, ex.what());
+    }
+
+    return Status::OK();
+}
+
 void WiredTigerKVEngine::syncSizeInfo(bool sync) const {
     if (!_sizeStorer)
         return;

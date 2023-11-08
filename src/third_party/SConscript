@@ -13,12 +13,16 @@ zlibSuffix = '-1.2.13'
 pcreSuffix = "-8.42"
 icuSuffix = '-57.1'
 tomcryptSuffix = '-1.18.2'
+libarchiveSuffix = '-3.4.0'
 variantSuffix = '-1.4.0'
 
 thirdPartyEnvironmentModifications = {
     'abseil-cpp' : {
         'CPPPATH' : ['#/src/third_party/abseil-cpp-master/abseil-cpp'],
     },
+   'libarchive' : {
+        'CPPPATH' : ['#/src/third_party/libarchive' + libarchiveSuffix],
+   },
    'fmt' : {
         'CPPPATH' : ['#src/third_party/fmt/dist/include'],
    },
@@ -667,3 +671,12 @@ if get_option('ssl') == 'on':
         name="kms_message",
     )
 
+archiveEnv = env.Clone()
+archiveEnv.InjectThirdParty(libraries=['libarchive'])
+archiveEnv.SConscript('libarchive' + libarchiveSuffix + '/libarchive/SConscript', exports={ 'env' : archiveEnv})
+archiveEnv = archiveEnv.Clone(
+    LIBDEPS_INTERFACE=[
+        'libarchive' + libarchiveSuffix + '/libarchive/libarchive'
+    ])
+
+archiveEnv.ShimLibrary(name="archive")

@@ -217,6 +217,7 @@ public:
         OperationContext* opCtx) override;
 
     Status hotBackup(OperationContext* opCtx, const std::string& path) override;
+    Status hotBackupTar(OperationContext* opCtx, const std::string& path) override;
 
     int64_t getIdentSize(OperationContext* opCtx, StringData ident) override;
 

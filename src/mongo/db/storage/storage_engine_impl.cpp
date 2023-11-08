@@ -81,6 +81,10 @@ Status StorageEngineImpl::hotBackup(OperationContext* opCtx, const std::string& 
     return _engine->hotBackup(opCtx, path);
 }
 
+Status StorageEngineImpl::hotBackupTar(OperationContext* opCtx, const std::string& path) {
+    return _engine->hotBackupTar(opCtx, path);
+}
+
 void StorageEngineImpl::keydbDropDatabase(const TenantDatabaseName& tenantDbName) {
     _engine->keydbDropDatabase(tenantDbName);
 }

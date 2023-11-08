@@ -47,7 +47,7 @@ namespace mongo {
 }
 using namespace mongo;
 
-namespace percona {
+namespace sequoiadb {
 
 class CreateBackupCommand : public ErrmsgCommandDeprecated {
 public:
@@ -87,10 +87,20 @@ bool CreateBackupCommand::errmsgRun(mongo::OperationContext* opCtx,
                               std::string& errmsg,
                               BSONObjBuilder& result) {
     BSONElement destPathElem = cmdObj["backupDir"];
+    BSONElement archiveElem = cmdObj["archive"];
+    // Command object must specify only one of 'backupDir', 'archive'
+    if ((destPathElem ? 1 : 0) + (archiveElem ? 1 : 0) > 1) {
+        errmsg = "Cannot specify more than one of 'backupDir' and 'archive'";
+        return false;
+    }
 
     Status status{Status::OK()};
 
     if (destPathElem) {
+        if (destPathElem.type() != BSONType::String) {
+            errmsg = "'backupDir' field must be a path string";
+            return false;
+        }
         namespace fs = boost::filesystem;
         const std::string& dest = destPathElem.String();
         fs::path destPath(dest);
@@ -100,9 +110,17 @@ bool CreateBackupCommand::errmsgRun(mongo::OperationContext* opCtx,
             if (!destPath.is_absolute()) {
                 errmsg = "Destination path must be absolute";
                 return false;
+            } else if (fs::exists(destPath)) {
+                if (!fs::is_directory(destPath)) {
+                    errmsg = "Destination path must be a directory";
+                    return false;
+                } else if (!fs::is_empty(destPath)) {
+                    errmsg = "Destination directory must be empty";
+                    return false;
+                }
+            } else {
+                fs::create_directory(destPath);
             }
-
-            fs::create_directory(destPath);
         } catch (const fs::filesystem_error& ex) {
             errmsg = ex.what();
             return false;
@@ -114,8 +132,43 @@ bool CreateBackupCommand::errmsgRun(mongo::OperationContext* opCtx,
 
         // Do the backup itself.
         status = se->hotBackup(opCtx, dest);
+    } else if (archiveElem) {
+        if (archiveElem.type() != BSONType::String) {
+            errmsg = "'archive' field must be a path string";
+            return false;
+        }
+        namespace fs = boost::filesystem;
+        const std::string& dest = archiveElem.String();
+        fs::path destPath(dest);
+
+        // Validate destination directory.
+        try {
+            if (!destPath.is_absolute()) {
+                errmsg = "Destination path must be absolute";
+                return false;
+            } else if (fs::exists(destPath)) {
+                if (fs::is_directory(destPath)) {
+                    errmsg = "Destination path already exists as a directory";
+                    return false;
+                } else {
+                    errmsg = "Destination file already exists";
+                    return false;
+                }
+            }
+            fs::create_directory(destPath.parent_path());
+        } catch (const fs::filesystem_error& ex) {
+            errmsg = ex.what();
+            return false;
+        }
+
+        // Flush all files first.
+        auto se = getGlobalServiceContext()->getStorageEngine();
+        se->flushAllFiles(opCtx, true);
+
+        // Do the backup itself.
+        status = se->hotBackupTar(opCtx, dest);
     } else {
-        errmsg = "command object must specify 'backupDir' field";
+        errmsg = "command object must specify one of 'backupDir' or 'archive' fields";
         return false;
     }
 
