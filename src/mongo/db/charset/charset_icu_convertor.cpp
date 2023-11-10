@@ -214,8 +214,18 @@ void CharsetICUConvertor::_convert(const BSONObj& inObject, BSONObjBuilder& outB
                 outBuilder.appendAs(elem, newFieldName);
                 break;
             }
-            case Code:
-            case Symbol:
+            case Code: {
+                std::string outString;
+                convert(elem.valueStringData(), outString);
+                outBuilder.appendCode(newFieldName, outString);
+                break;
+            }
+            case Symbol: {
+                std::string outString;
+                convert(elem.valueStringData(), outString);
+                outBuilder.appendSymbol(newFieldName, outString);
+                break;
+            }
             case String: {
                 std::string outString;
                 convert(elem.valueStringData(), outString);
