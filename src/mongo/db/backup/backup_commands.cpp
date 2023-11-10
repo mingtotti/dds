@@ -180,4 +180,4 @@ bool CreateBackupCommand::errmsgRun(mongo::OperationContext* opCtx,
     return true;
 }
 
-}  // end of percona namespace.
+}  // end of sequoiadb namespace.
