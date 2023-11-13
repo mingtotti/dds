@@ -996,6 +996,12 @@ public:
         return static_cast<Derived&>(*this);
     }
 
+    Derived& appendSymbol(StringData symbol) {
+        _b.appendSymbol(_fieldCount, symbol);
+        ++_fieldCount;
+        return static_cast<Derived&>(*this);
+    }
+
     Derived& appendCodeWScope(StringData code, const BSONObj& scope) {
         _b.appendCodeWScope(_fieldCount, code, scope);
         ++_fieldCount;
