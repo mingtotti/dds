@@ -72,7 +72,7 @@ function exec_cmd()
     local cmd="${1}"
     local cur_user=`whoami`
     if [[ "${cur_user}" == "root" ]]; then
-        su "${DDS_USER}" -c "${cmd}"
+        su - "${DDS_USER}" -c "${cmd}"
     elif [[ "${cur_user}" == "${DDS_USER}" ]]; then
         eval "${cmd}"
     fi
@@ -85,7 +85,7 @@ function exec_cmd_with_pid()
     local cur_user=`whoami`
 
     if [[ "${cur_user}" == "root" ]]; then
-        su "${DDS_USER}" -c "${cmd}"
+        su - "${DDS_USER}" -c "${cmd}"
     elif [[ "${cur_user}" == "${DDS_USER}" ]]; then
         eval "${cmd}"
     fi
@@ -959,6 +959,9 @@ function check_init(){
         echo "[ERROR] Nothing to init" >&2 && exit 1
     fi
 
+    CONFIG_FILE=$(realpath $CONFIG_FILE)
+    test $? -ne 0 && echo "[ERROR] Failed to get \"${CONFIG_FILE}\" full name" >&2 && exit 10
+
     # check port in --configfile file
     local port=`grep -E '^ *port *: *[0-9]+ *$' "${CONFIG_FILE}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
     test "${port}" == "" && echo "[ERROR] Unable to find port in file \"${CONFIG_FILE}\"" >&2 && exit 9
@@ -1059,6 +1062,9 @@ function init(){
 function check_initdb(){
     test "${INIT_DBPATH}" == "" && echo "[ERROR] \"initdb\" needs to be used with \"--dbpath\"" >&2 && exit 1
 
+    INIT_DBPATH=$(realpath $INIT_DBPATH)
+    test $? -ne 0 && echo "[ERROR] Failed to get path \"${INIT_DBPATH}\" full name" >&2 && exit 10
+
     if [[ "${INIT_CONFIGSVR}" == "true" && "${INIT_SHARDSVR}" == "true" ]]; then
         echo "[ERROR] \"--shardsvr\" and \"--configsvr\" cannot be specified at the same time" >&2
         exit 1
@@ -1101,20 +1107,15 @@ function initdb(){
     exec_cmd "mkdir -p ${INIT_DBPATH}"
     test $? -ne 0 && echo "[ERROR] Failed to mkdir path \"${INIT_DBPATH}\"" >&2 && exec_cmd "rm -f ${yaml}" && exit 10
 
-    local cur_path=`pwd`
-    local real_dbpath
-    cd "${INIT_DBPATH}" && real_dbpath=`pwd` && cd "${cur_path}"
-    test $? -ne 0 && echo "[ERROR] Failed to get path \"${INIT_DBPATH}\" full name" >&2 && exec_cmd "rm -f ${yaml}" && exit 10
-
-    exec_cmd "touch ${real_dbpath}/mongod.log"
-    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${real_dbpath}/mongod.log\"" >&2 && exec_cmd "rm -rf ${yaml} ${real_dbpath}" && exit 10
+    exec_cmd "touch ${INIT_DBPATH}/mongod.log"
+    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${INIT_DBPATH}/mongod.log\"" >&2 && exec_cmd "rm -rf ${yaml} ${INIT_DBPATH}" && exit 10
 
     exec_cmd "echo 'systemLog:' >> ${yaml}"
     exec_cmd "echo '  destination: file' >> ${yaml}"
-    exec_cmd "echo '  path: ${real_dbpath}/mongod.log' >> ${yaml}"
+    exec_cmd "echo '  path: ${INIT_DBPATH}/mongod.log' >> ${yaml}"
     exec_cmd "echo '  logAppend: true' >> ${yaml}"
     exec_cmd "echo 'storage:' >> ${yaml}"
-    exec_cmd "echo '  dbPath: ${real_dbpath}' >> ${yaml}"
+    exec_cmd "echo '  dbPath: ${INIT_DBPATH}' >> ${yaml}"
     exec_cmd "echo 'net:' >> ${yaml}"
     exec_cmd "echo '  bindIp: ${INIT_BINDIP}' >> ${yaml}"
     exec_cmd "echo '  port: ${PORT}' >> ${yaml}"
@@ -1138,6 +1139,9 @@ function initdb(){
 function check_initrt(){
     test "${INIT_DBPATH}" == "" && echo "[ERROR] \"initrt\" needs to be used with \"--dbpath\"" >&2 && exit 1
     test "${INIT_CONFIGDB}" == "" && echo "[ERROR] \"initrt\" needs to be used with \"--configdb\"" >&2 && exit 1
+
+    INIT_DBPATH=$(realpath $INIT_DBPATH)
+    test $? -ne 0 && echo "[ERROR] Failed to get path \"${INIT_DBPATH}\" full name" >&2 && exit 10
 
     exec_cmd "test -d ${INIT_DBPATH} > /dev/null 2>&1"
     if [ $? == 0 ]; then
@@ -1171,17 +1175,12 @@ function initrt(){
     exec_cmd "mkdir -p ${INIT_DBPATH}"
     test $? -ne 0 && echo "[ERROR] Failed to mkdir path \"${INIT_DBPATH}\"" >&2 && exec_cmd "rm -f ${yaml}" && exit 10
 
-    local cur_path=`pwd`
-    local real_dbpath
-    cd "${INIT_DBPATH}" && real_dbpath=`pwd` && cd "${cur_path}"
-    test $? -ne 0 && echo "[ERROR] Failed to get path \"${INIT_DBPATH}\" full name" >&2 && exec_cmd "rm -f ${yaml}" && exit 10
-
-    exec_cmd "touch ${real_dbpath}/mongos.log"
-    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${real_dbpath}/mongos.log\"" >&2 && exec_cmd "rm -rf ${yaml} ${real_dbpath}" && exit 10
+    exec_cmd "touch ${INIT_DBPATH}/mongos.log"
+    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${INIT_DBPATH}/mongos.log\"" >&2 && exec_cmd "rm -rf ${yaml} ${INIT_DBPATH}" && exit 10
 
     exec_cmd "echo 'systemLog:' >> ${yaml}"
     exec_cmd "echo '  destination: file' >> ${yaml}"
-    exec_cmd "echo '  path: ${real_dbpath}/mongos.log' >> ${yaml}"
+    exec_cmd "echo '  path: ${INIT_DBPATH}/mongos.log' >> ${yaml}"
     exec_cmd "echo '  logAppend: true' >> ${yaml}"
     exec_cmd "echo 'net:' >> ${yaml}"
     exec_cmd "echo '  bindIp: ${INIT_BINDIP}' >> ${yaml}"
