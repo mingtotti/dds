@@ -19,6 +19,7 @@
 
 ME=$(basename "$0")
 CONFIG_FILE=
+PASSED_CONFIG_FILE=
 IS_ALL_PORT="false"
 REMOVE_ALL_NODES="false"
 STOP_BY_FORCE="false"
@@ -27,6 +28,7 @@ MODE=
 DDS_USER=
 PORT=
 INIT_DBPATH=
+PASSED_INIT_DBPATH=
 INIT_BINDIP=
 INIT_REPLNAME=
 INIT_SHARDSVR="false"
@@ -952,15 +954,15 @@ function remove_one(){
 
 function check_init(){
     # check --configfile file exist
-    if [ "${CONFIG_FILE}" != "" ]; then
-        ls "${CONFIG_FILE}" > /dev/null 2>&1
-        test $? -ne 0 && echo "[ERROR] File \"${CONFIG_FILE}\" does not exist" >&2 && exit 9
+    if [ "${PASSED_CONFIG_FILE}" != "" ]; then
+        ls "${PASSED_CONFIG_FILE}" > /dev/null 2>&1
+        test $? -ne 0 && echo "[ERROR] File \"${PASSED_CONFIG_FILE}\" does not exist" >&2 && exit 9
     else
         echo "[ERROR] Nothing to init" >&2 && exit 1
     fi
 
-    CONFIG_FILE=$(realpath $CONFIG_FILE)
-    test $? -ne 0 && echo "[ERROR] Failed to get \"${CONFIG_FILE}\" full name" >&2 && exit 10
+    CONFIG_FILE=$(realpath -m $PASSED_CONFIG_FILE)
+    test $? -ne 0 && echo "[ERROR] Failed to get \"${PASSED_CONFIG_FILE}\" full name" >&2 && exit 10
 
     # check port in --configfile file
     local port=`grep -E '^ *port *: *[0-9]+ *$' "${CONFIG_FILE}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
@@ -1060,10 +1062,10 @@ function init(){
 }
 
 function check_initdb(){
-    test "${INIT_DBPATH}" == "" && echo "[ERROR] \"initdb\" needs to be used with \"--dbpath\"" >&2 && exit 1
+    test "${PASSED_INIT_DBPATH}" == "" && echo "[ERROR] \"initdb\" needs to be used with \"--dbpath\"" >&2 && exit 1
 
-    INIT_DBPATH=$(realpath $INIT_DBPATH)
-    test $? -ne 0 && echo "[ERROR] Failed to get path \"${INIT_DBPATH}\" full name" >&2 && exit 10
+    INIT_DBPATH=$(realpath -m $PASSED_INIT_DBPATH)
+    test $? -ne 0 && echo "[ERROR] Failed to get dbpath \"${PASSED_INIT_DBPATH}\" full name" >&2 && exit 10
 
     if [[ "${INIT_CONFIGSVR}" == "true" && "${INIT_SHARDSVR}" == "true" ]]; then
         echo "[ERROR] \"--shardsvr\" and \"--configsvr\" cannot be specified at the same time" >&2
@@ -1137,11 +1139,11 @@ function initdb(){
 }
 
 function check_initrt(){
-    test "${INIT_DBPATH}" == "" && echo "[ERROR] \"initrt\" needs to be used with \"--dbpath\"" >&2 && exit 1
+    test "${PASSED_INIT_DBPATH}" == "" && echo "[ERROR] \"initrt\" needs to be used with \"--dbpath\"" >&2 && exit 1
     test "${INIT_CONFIGDB}" == "" && echo "[ERROR] \"initrt\" needs to be used with \"--configdb\"" >&2 && exit 1
 
-    INIT_DBPATH=$(realpath $INIT_DBPATH)
-    test $? -ne 0 && echo "[ERROR] Failed to get path \"${INIT_DBPATH}\" full name" >&2 && exit 10
+    INIT_DBPATH=$(realpath -m $PASSED_INIT_DBPATH)
+    test $? -ne 0 && echo "[ERROR] Failed to get dbpath \"${PASSED_INIT_DBPATH}\" full name" >&2 && exit 10
 
     exec_cmd "test -d ${INIT_DBPATH} > /dev/null 2>&1"
     if [ $? == 0 ]; then
@@ -1442,7 +1444,7 @@ do
                                             check_first_use "all"
                                             shift 1
                                             ;;
-        --configfile )                      CONFIG_FILE="${2}"
+        --configfile )                      PASSED_CONFIG_FILE="${2}"
                                             check_first_use "configfile"
                                             shift 2
                                             ;;
@@ -1457,7 +1459,7 @@ do
         # --role )                            ROLE="${2}"
         #                                     shift 2
         #                                     ;;
-        --dbpath )                          INIT_DBPATH="${2}"
+        --dbpath )                          PASSED_INIT_DBPATH="${2}"
                                             check_first_use "dbpath"
                                             shift 2
                                             ;;
