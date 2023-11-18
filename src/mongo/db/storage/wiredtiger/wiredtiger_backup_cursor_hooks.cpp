@@ -237,6 +237,7 @@ void WiredTigerBackupCursorHooks::_closeBackupCursor(OperationContext* opCtx,
     LOGV2(29092, "Closed backup cursor", "backupId"_attr = backupId);
     _state = kInactive;
     _openCursor = boost::none;
+    _filenamesBeenRead.clear();
 }
 
 BackupCursorExtendState WiredTigerBackupCursorHooks::extendBackupCursor(OperationContext* opCtx,
@@ -300,6 +301,21 @@ BackupCursorExtendState WiredTigerBackupCursorHooks::extendBackupCursor(Operatio
 bool WiredTigerBackupCursorHooks::isBackupCursorOpen() const {
     stdx::lock_guard<stdx::mutex> lk(_mutex);
     return _state == kBackupCursorOpened;
+}
+
+bool WiredTigerBackupCursorHooks::isFileReturnedByCursor(const UUID& backupId,
+                                                         std::string filename) {
+    stdx::lock_guard<stdx::mutex> lk(_mutex);
+    return _state == kBackupCursorOpened && backupId == *_openCursor &&
+        std::any_of(_filenamesBeenRead.cbegin(), _filenamesBeenRead.cend(), [&filename](auto item) {
+               return filename == item;
+           });
+}
+
+void WiredTigerBackupCursorHooks::addFilename(const UUID& backupId, std::string filename) {
+    stdx::lock_guard<stdx::mutex> lk(_mutex);
+    if (_state == kBackupCursorOpened && backupId == *_openCursor)
+        _filenamesBeenRead.push_back(std::move(filename));
 }
 
 void WiredTigerBackupCursorHooks::tryEnterHotBackup() {

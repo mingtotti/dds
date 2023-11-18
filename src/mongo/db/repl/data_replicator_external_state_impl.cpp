@@ -180,6 +180,16 @@ StatusWith<LastVote> DataReplicatorExternalStateImpl::loadLocalLastVoteDocument(
     return _replicationCoordinatorExternalState->loadLocalLastVoteDocument(opCtx);
 }
 
+Status DataReplicatorExternalStateImpl::storeLocalLastVoteDocument(OperationContext* opCtx,
+                                                                   const LastVote& lastVote) const {
+    return _replicationCoordinatorExternalState->storeLocalLastVoteDocument(opCtx, lastVote);
+}
+
+StatusWith<OpTimeAndWallTime> DataReplicatorExternalStateImpl::loadLastOpTimeAndWallTime(
+    OperationContext* opCtx) const {
+    return _replicationCoordinatorExternalState->loadLastOpTimeAndWallTime(opCtx);
+}
+
 JournalListener* DataReplicatorExternalStateImpl::getReplicationJournalListener() {
     return _replicationCoordinatorExternalState->getReplicationJournalListener();
 }

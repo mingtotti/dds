@@ -122,6 +122,8 @@ DocumentSource::GetNextResult DocumentSourceBackupCursor::doGetNext() {
                        {"ns"_sd, _docIt->ns()},
                        {"uuid"_sd, _docIt->uuid() ? _docIt->uuid()->toString() : ""}};
     }
+    BackupCursorHooks::get(pExpCtx->opCtx->getServiceContext())
+        ->addFilename(_backupCursorState.backupId, _docIt->filePath());
     ++_docIt;
 
     return doc;

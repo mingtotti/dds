@@ -212,42 +212,20 @@ InitialSyncer::InitialSyncer(
     StorageInterface* storage,
     ReplicationProcess* replicationProcess,
     const OnCompletionFn& onCompletion)
-    : _fetchCount(0),
-      _opts(opts),
-      _dataReplicatorExternalState(std::move(dataReplicatorExternalState)),
-      _exec(_dataReplicatorExternalState->getSharedTaskExecutor()),
-      _clonerExec(_exec),
-      _writerPool(writerPool),
-      _storage(storage),
-      _replicationProcess(replicationProcess),
-      _onCompletion(onCompletion),
-      _createClientFn(
-          [] { return std::make_unique<DBClientConnection>(true /* autoReconnect */); }),
-      _createOplogFetcherFn(CreateOplogFetcherFn::get()) {
-    uassert(ErrorCodes::BadValue, "task executor cannot be null", _exec);
-    uassert(ErrorCodes::BadValue, "invalid storage interface", _storage);
-    uassert(ErrorCodes::BadValue, "invalid replication process", _replicationProcess);
-    uassert(ErrorCodes::BadValue, "invalid getMyLastOptime function", _opts.getMyLastOptime);
-    uassert(ErrorCodes::BadValue, "invalid setMyLastOptime function", _opts.setMyLastOptime);
-    uassert(ErrorCodes::BadValue, "invalid resetOptimes function", _opts.resetOptimes);
-    uassert(ErrorCodes::BadValue, "invalid sync source selector", _opts.syncSourceSelector);
-    uassert(ErrorCodes::BadValue, "callback function cannot be null", _onCompletion);
-}
+    : InitialSyncerBase(opts,
+                        std::move(dataReplicatorExternalState),
+                        writerPool,
+                        storage,
+                        replicationProcess,
+                        onCompletion),
+      _fetchCount(0),
+      _createOplogFetcherFn(CreateOplogFetcherFn::get()) {}
 
 InitialSyncer::~InitialSyncer() {
     DESTRUCTOR_GUARD({
         shutdown().transitional_ignore();
         join();
     });
-}
-
-bool InitialSyncer::isActive() const {
-    stdx::lock_guard<Latch> lock(_mutex);
-    return _isActive_inlock();
-}
-
-bool InitialSyncer::_isActive_inlock() const {
-    return State::kRunning == _state || State::kShuttingDown == _state;
 }
 
 std::string InitialSyncer::getInitialSyncMethod() const {
@@ -364,11 +342,6 @@ void InitialSyncer::join() {
     _stateCondition.wait(lk, [this]() { return !_isActive_inlock(); });
 }
 
-InitialSyncer::State InitialSyncer::getState_forTest() const {
-    stdx::lock_guard<Latch> lk(_mutex);
-    return _state;
-}
-
 Date_t InitialSyncer::getWallClockTime_forTest() const {
     stdx::lock_guard<Latch> lk(_mutex);
     return _lastApplied.wallTime;
@@ -381,15 +354,6 @@ void InitialSyncer::setAllowedOutageDuration_forTest(Milliseconds allowedOutageD
         stdx::lock_guard<InitialSyncSharedData> lk(*_sharedData);
         _sharedData->setAllowedOutageDuration_forTest(lk, allowedOutageDuration);
     }
-}
-
-bool InitialSyncer::_isShuttingDown() const {
-    stdx::lock_guard<Latch> lock(_mutex);
-    return _isShuttingDown_inlock();
-}
-
-bool InitialSyncer::_isShuttingDown_inlock() const {
-    return State::kShuttingDown == _state;
 }
 
 std::string InitialSyncer::getDiagnosticString() const {
@@ -2034,59 +1998,6 @@ void InitialSyncer::_clearRetriableError(WithLock lk) {
     _retryingOperation = boost::none;
 }
 
-Status InitialSyncer::_checkForShutdownAndConvertStatus_inlock(
-    const executor::TaskExecutor::CallbackArgs& callbackArgs, const std::string& message) {
-    return _checkForShutdownAndConvertStatus_inlock(callbackArgs.status, message);
-}
-
-Status InitialSyncer::_checkForShutdownAndConvertStatus_inlock(const Status& status,
-                                                               const std::string& message) {
-
-    if (_isShuttingDown_inlock()) {
-        return Status(ErrorCodes::CallbackCanceled, message + ": initial syncer is shutting down");
-    }
-
-    return status.withContext(message);
-}
-
-Status InitialSyncer::_scheduleWorkAndSaveHandle_inlock(
-    executor::TaskExecutor::CallbackFn work,
-    executor::TaskExecutor::CallbackHandle* handle,
-    const std::string& name) {
-    invariant(handle);
-    if (_isShuttingDown_inlock()) {
-        return Status(ErrorCodes::CallbackCanceled,
-                      str::stream() << "failed to schedule work " << name
-                                    << ": initial syncer is shutting down");
-    }
-    auto result = (*_attemptExec)->scheduleWork(std::move(work));
-    if (!result.isOK()) {
-        return result.getStatus().withContext(str::stream() << "failed to schedule work " << name);
-    }
-    *handle = result.getValue();
-    return Status::OK();
-}
-
-Status InitialSyncer::_scheduleWorkAtAndSaveHandle_inlock(
-    Date_t when,
-    executor::TaskExecutor::CallbackFn work,
-    executor::TaskExecutor::CallbackHandle* handle,
-    const std::string& name) {
-    invariant(handle);
-    if (_isShuttingDown_inlock()) {
-        return Status(ErrorCodes::CallbackCanceled,
-                      str::stream() << "failed to schedule work " << name << " at "
-                                    << when.toString() << ": initial syncer is shutting down");
-    }
-    auto result = (*_attemptExec)->scheduleWorkAt(when, std::move(work));
-    if (!result.isOK()) {
-        return result.getStatus().withContext(str::stream() << "failed to schedule work " << name
-                                                            << " at " << when.toString());
-    }
-    *handle = result.getValue();
-    return Status::OK();
-}
-
 void InitialSyncer::_cancelHandle_inlock(executor::TaskExecutor::CallbackHandle handle) {
     if (!handle) {
         return;
@@ -2215,27 +2126,6 @@ void InitialSyncer::Stats::append(BSONObjBuilder* builder) const {
         arrBuilder.append(initialSyncAttemptInfos[i].toBSON());
     }
     arrBuilder.doneFast();
-}
-
-std::string InitialSyncer::InitialSyncAttemptInfo::toString() const {
-    return toBSON().toString();
-}
-
-BSONObj InitialSyncer::InitialSyncAttemptInfo::toBSON() const {
-    BSONObjBuilder bob;
-    append(&bob);
-    return bob.obj();
-}
-
-void InitialSyncer::InitialSyncAttemptInfo::append(BSONObjBuilder* builder) const {
-    builder->appendNumber("durationMillis", durationMillis);
-    builder->append("status", status.toString());
-    builder->append("syncSource", syncSource.toString());
-    if (rollBackId >= 0) {
-        builder->append("rollBackId", rollBackId);
-    }
-    builder->append("operationsRetried", operationsRetried);
-    builder->append("totalTimeUnreachableMillis", totalTimeUnreachableMillis);
 }
 
 bool InitialSyncer::OplogFetcherRestartDecisionInitialSyncer::shouldContinue(OplogFetcher* fetcher,

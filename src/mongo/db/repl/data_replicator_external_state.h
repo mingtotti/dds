@@ -150,6 +150,12 @@ public:
      */
     virtual StatusWith<LastVote> loadLocalLastVoteDocument(OperationContext* opCtx) const = 0;
 
+    virtual Status storeLocalLastVoteDocument(OperationContext* opCtx,
+                                              const LastVote& lastVote) const = 0;
+
+    virtual StatusWith<OpTimeAndWallTime> loadLastOpTimeAndWallTime(
+        OperationContext* opCtx) const = 0;
+
     /**
      * Returns the replication journal listener.
      */

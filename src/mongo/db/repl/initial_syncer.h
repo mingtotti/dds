@@ -41,10 +41,9 @@
 #include "mongo/bson/timestamp.h"
 #include "mongo/client/fetcher.h"
 #include "mongo/db/namespace_string.h"
-#include "mongo/db/repl/callback_completion_guard.h"
 #include "mongo/db/repl/data_replicator_external_state.h"
 #include "mongo/db/repl/initial_sync_shared_data.h"
-#include "mongo/db/repl/initial_syncer_interface.h"
+#include "mongo/db/repl/initial_syncer_base.h"
 #include "mongo/db/repl/multiapplier.h"
 #include "mongo/db/repl/oplog_applier.h"
 #include "mongo/db/repl/oplog_buffer.h"
@@ -89,29 +88,11 @@ class StorageInterface;
  * Entry Points:
  *      -- startup: Start initial sync.
  */
-class InitialSyncer : public InitialSyncerInterface {
+class InitialSyncer : public InitialSyncerBase {
     InitialSyncer(const InitialSyncer&) = delete;
     InitialSyncer& operator=(const InitialSyncer&) = delete;
 
 public:
-    /**
-     * Callback completion guard for initial syncer.
-     */
-    using OnCompletionGuard = CallbackCompletionGuard<StatusWith<OpTimeAndWallTime>>;
-
-    struct InitialSyncAttemptInfo {
-        int durationMillis;
-        Status status;
-        HostAndPort syncSource;
-        int rollBackId;
-        int operationsRetried;
-        int totalTimeUnreachableMillis;
-
-        std::string toString() const;
-        BSONObj toBSON() const;
-        void append(BSONObjBuilder* builder) const;
-    };
-
     class OplogFetcherRestartDecisionInitialSyncer
         : public OplogFetcher::OplogFetcherRestartDecision {
 
@@ -132,19 +113,6 @@ public:
 
         // The operation, if any, currently being retried because of a network error.
         InitialSyncSharedData::RetryableOperation _retryingOperation;
-    };
-
-    struct Stats {
-        std::uint32_t failedInitialSyncAttempts{0};
-        std::uint32_t maxFailedInitialSyncAttempts{0};
-        Date_t initialSyncStart;
-        Date_t initialSyncEnd;
-        std::vector<InitialSyncer::InitialSyncAttemptInfo> initialSyncAttemptInfos;
-        std::weak_ptr<executor::TaskExecutor> exec;
-
-        std::string toString() const;
-        BSONObj toBSON() const;
-        void append(BSONObjBuilder* builder) const;
     };
 
     InitialSyncer(InitialSyncerInterface::Options opts,
@@ -226,17 +194,7 @@ public:
      */
     void waitForCloner_forTest();
 
-    // State transitions:
-    // PreStart --> Running --> ShuttingDown --> Complete
-    // It is possible to skip intermediate states. For example, calling shutdown() when the data
-    // replicator has not started will transition from PreStart directly to Complete.
-    enum class State { kPreStart, kRunning, kShuttingDown, kComplete };
-
-    /**
-     * Returns current initial syncer state.
-     * For testing only.
-     */
-    State getState_forTest() const;
+    
 
     /**
      * Returns the wall clock time component of _lastApplied.
@@ -257,22 +215,10 @@ private:
     };
 
     /**
-     * Returns true if we are still processing initial sync tasks (_state is either Running or
-     * Shutdown).
-     */
-    bool _isActive_inlock() const;
-
-    /**
      * Cancels all outstanding work.
      * Used by shutdown() and CompletionGuard::setResultAndCancelRemainingWork().
      */
     void _cancelRemainingWork_inlock();
-
-    /**
-     * Returns true if the initial syncer has received a shutdown request (_state is ShuttingDown).
-     */
-    bool _isShuttingDown() const;
-    bool _isShuttingDown_inlock() const;
 
     /**
      * Initial sync flowchart:
@@ -571,31 +517,6 @@ private:
     void _clearRetriableError(WithLock lk);
 
     /**
-     * Checks the given status (or embedded status inside the callback args) and current data
-     * replicator shutdown state. If the given status is not OK or if we are shutting down, returns
-     * a new error status that should be passed to _finishCallback. The reason in the new error
-     * status will include 'message'.
-     * Otherwise, returns Status::OK().
-     */
-    Status _checkForShutdownAndConvertStatus_inlock(
-        const executor::TaskExecutor::CallbackArgs& callbackArgs, const std::string& message);
-    Status _checkForShutdownAndConvertStatus_inlock(const Status& status,
-                                                    const std::string& message);
-
-    /**
-     * Schedules work to be run by the task executor.
-     * Saves handle if work was successfully scheduled.
-     * Returns scheduleWork status (without the handle).
-     */
-    Status _scheduleWorkAndSaveHandle_inlock(executor::TaskExecutor::CallbackFn work,
-                                             executor::TaskExecutor::CallbackHandle* handle,
-                                             const std::string& name);
-    Status _scheduleWorkAtAndSaveHandle_inlock(Date_t when,
-                                               executor::TaskExecutor::CallbackFn work,
-                                               executor::TaskExecutor::CallbackHandle* handle,
-                                               const std::string& name);
-
-    /**
      * Cancels task executor callback handle if not null.
      */
     void _cancelHandle_inlock(executor::TaskExecutor::CallbackHandle handle);
@@ -628,27 +549,8 @@ private:
     // (MX) Must hold _mutex and be in a callback in _exec to write; must either hold
     //      _mutex or be in a callback in _exec to read.
 
-    mutable Mutex _mutex = MONGO_MAKE_LATCH("InitialSyncer::_mutex");           // (S)
-    const InitialSyncerInterface::Options _opts;                                // (R)
-    std::unique_ptr<DataReplicatorExternalState> _dataReplicatorExternalState;  // (R)
-    std::shared_ptr<executor::TaskExecutor> _exec;                              // (R)
-    std::unique_ptr<executor::ScopedTaskExecutor> _attemptExec;                 // (X)
-    // The executor that the Cloner thread runs on.  In production code this is the same as _exec,
-    // but for unit testing, _exec is single-threaded and our NetworkInterfaceMock runs it in
-    // lockstep with the unit test code.  If we pause the cloners using failpoints
-    // NetworkInterfaceMock is unaware of this and this causes our unit tests to deadlock.
-    std::shared_ptr<executor::TaskExecutor> _clonerExec;               // (R)
-    std::unique_ptr<executor::ScopedTaskExecutor> _clonerAttemptExec;  // (X)
-    ThreadPool* _writerPool;                                           // (R)
-    StorageInterface* _storage;                                        // (R)
-    ReplicationProcess* _replicationProcess;                           // (S)
-
-    // This is invoked with the final status of the initial sync. If startup() fails, this callback
-    // is never invoked. The caller gets the last applied optime when the initial sync completes
-    // successfully or an error status.
-    // '_onCompletion' is cleared on completion (in _finishCallback()) in order to release any
-    // resources that might be held by the callback function object.
-    OnCompletionFn _onCompletion;  // (M)
+    // Used to create the OplogFetcher for the InitialSyncer.
+    std::unique_ptr<OplogFetcherFactory> _createOplogFetcherFn;
 
     // Handle to currently scheduled _startInitialSyncAttemptCallback() task.
     executor::TaskExecutor::CallbackHandle _startInitialSyncAttemptHandle;  // (M)
@@ -677,36 +579,14 @@ private:
     std::unique_ptr<Fetcher> _lastOplogEntryFetcher;       // (S)
     std::unique_ptr<Fetcher> _fCVFetcher;                  // (S)
     std::unique_ptr<MultiApplier> _applier;                // (M)
-    HostAndPort _syncSource;                               // (M)
-    std::unique_ptr<DBClientConnection> _client;           // (M)
     OpTime _lastFetched;                                   // (MX)
     OpTimeAndWallTime _lastApplied;                        // (MX)
 
     std::unique_ptr<OplogBuffer> _oplogBuffer;    // (M)
     std::unique_ptr<OplogApplier> _oplogApplier;  // (M)
 
-    // Used to signal changes in _state.
-    mutable stdx::condition_variable _stateCondition;
-
-    // Current initial syncer state. See comments for State enum class for details.
-    State _state = State::kPreStart;  // (M)
-
-    // Used to create the DBClientConnection for the cloners
-    CreateClientFn _createClientFn;
-
-    // Used to create the OplogFetcher for the InitialSyncer.
-    std::unique_ptr<OplogFetcherFactory> _createOplogFetcherFn;
-
-    // Contains stats on the current initial sync request (includes all attempts).
-    // To access these stats in a user-readable format, use getInitialSyncProgress().
-    Stats _stats;  // (M)
-
     // Data shared by cloners and fetcher.  Follow InitialSyncSharedData synchronization rules.
     std::unique_ptr<InitialSyncSharedData> _sharedData;  // (S)
-
-    // Amount of time an outage is allowed to continue before the initial sync attempt is marked
-    // as failed.
-    Milliseconds _allowedOutageDuration;  // (M)
 
     // The initial sync attempt has been canceled
     bool _attemptCanceled = false;  // (X)

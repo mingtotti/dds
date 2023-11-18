@@ -1195,6 +1195,11 @@ env.Library(
         'initial_syncer.cpp',
         'initial_syncer_common_stats.cpp',
         'initial_syncer_factory.cpp',
+        'initial_syncer_base.cpp',
+        'file_copy_based_initial_syncer.cpp',
+        'backup_file_cloner.cpp',
+        'initial_sync_file_mover.cpp',
+        'file_copy_based_sync_source_resolver.cpp'
     ],
     LIBDEPS=[
         '$BUILD_DIR/mongo/client/clientdriver_network',

@@ -34,6 +34,7 @@ Copyright (C) 2021-present Percona and/or its affiliates. All rights reserved.
 #include "mongo/platform/basic.h"
 
 #include "mongo/db/pipeline/document_source_backup_cursor_extend.h"
+#include "mongo/db/storage/backup_cursor_hooks.h"
 
 #include "mongo/logv2/log.h"
 
@@ -74,6 +75,8 @@ DocumentSource::GetNextResult DocumentSourceBackupCursorExtend::doGetNext() {
     if (_fileIt != _filenames.end()) {
         Document doc = {{"filename"_sd, *_fileIt},
                         {"required"_sd, true}};
+        BackupCursorHooks::get(pExpCtx->opCtx->getServiceContext())
+            ->addFilename(_backupId, *_fileIt);
         ++_fileIt;
 
         return doc;

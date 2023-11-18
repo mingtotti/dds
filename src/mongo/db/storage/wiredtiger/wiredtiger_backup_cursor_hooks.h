@@ -61,6 +61,10 @@ public:
 
     virtual bool isBackupCursorOpen() const override;
 
+    virtual bool isFileReturnedByCursor(const UUID& backupId, std::string filename) override;
+
+    virtual void addFilename(const UUID& backupId, std::string filename) override;
+
 private:
     friend class WiredTigerHotBackupGuard;
 
@@ -78,6 +82,7 @@ private:
     // When state is `kBackupCursorOpened`, _openCursor contains the cursorId of the active backup
     // cursor. Otherwise it is boost::none.
     boost::optional<UUID> _openCursor = boost::none;
+    std::vector<std::string> _filenamesBeenRead;
 };
 
 class WiredTigerHotBackupGuard {

@@ -261,6 +261,15 @@ public:
         MONGO_UNREACHABLE;
     }
 
+    Status storeLocalLastVoteDocument(OperationContext* opCtx,
+                                      const LastVote& lastVote) const final {
+        MONGO_UNREACHABLE;
+    }
+
+    StatusWith<OpTimeAndWallTime> loadLastOpTimeAndWallTime(OperationContext* opCtx) const final {
+        MONGO_UNREACHABLE;
+    }
+
     JournalListener* getReplicationJournalListener() final {
         MONGO_UNREACHABLE;
     }
