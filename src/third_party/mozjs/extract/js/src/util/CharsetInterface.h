@@ -32,6 +32,7 @@ typedef std::function<uint8_t*(const uint8_t*)>
   ConvertToUTF8Func;
 typedef std::function<uint8_t*(const uint8_t*)>
   ConvertFromUTF8Func;
+typedef std::function<bool(uint8_t)> IsTailingByteFunc;
 
 struct CharsetInterface {
   GetUConverterFunc GetUConverter = nullptr;
@@ -49,6 +50,10 @@ struct CharsetInterface {
 
   ConvertToUTF8Func ConvertToUTF8 = nullptr;
   ConvertFromUTF8Func ConvertFromUTF8 = nullptr;
+
+  IsTailingByteFunc IsTailingByte = nullptr;
+
+  bool canReverseSearch = false;
 
   CharsetInterface();
 };

@@ -82,31 +82,36 @@ void copyString8to32(UChar32* uchar32output,
             uchar32 = pIn[0];
             pIn += 1;
         } else if (pIn[0] >= 0x81 && pIn[0] <= 0xFE) {
-            if ((pIn[1] >= 0x40 && pIn[1] <= 0x7E) ||
+            if (!pIn[1]) {
+                // need next byte
+                break;
+            } else if ((pIn[1] >= 0x40 && pIn[1] <= 0x7E) ||
                 (pIn[1] >= 0x80 && pIn[1] <= 0xFE)) {
                 uchar32 = (pIn[0] << 8) | pIn[1];
                 pIn += 2;
-            }
-            else if (pIn[1] >= 0x30 && pIn[1] <= 0x39) {
-                if ((pIn[2] >= 0x81 && pIn[2] <= 0xFE)) {
-                    if ((pIn[3] >= 0x30 && pIn[3] <= 0x39)) {
+            } else if (pIn[1] >= 0x30 && pIn[1] <= 0x39) {
+                if (!pIn[2]) {
+                    // need next byte
+                    break;
+                } else if ((pIn[2] >= 0x81 && pIn[2] <= 0xFE)) {
+                    if (!pIn[3]) {
+                        // need next byte
+                        break;
+                    } else if ((pIn[3] >= 0x30 && pIn[3] <= 0x39)) {
                         uchar32 = (((pIn[1] & 0x0F) + 1) << 20) |
                                   (((pIn[3] & 0x0F) + 1) << 16) |
                                   (pIn[0] << 8) |
                                   (pIn[2]);
                         pIn += 4;
-                    }
-                    else {
+                    } else {
                         conversionErrorCode |= BadGB18030_invalid_byte;
                         pIn += 4;
                     }
-                }
-                else {
+                } else {
                     conversionErrorCode |= BadGB18030_invalid_byte;
                     pIn += 3;
                 }
-            }
-            else {
+            } else {
                 conversionErrorCode |= BadGB18030_invalid_byte;
                 pIn += 2;
             }

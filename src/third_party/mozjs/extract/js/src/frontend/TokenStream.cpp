@@ -20,6 +20,7 @@
 #include "mozilla/TextUtils.h"
 #include "mozilla/Utf8.h"
 
+#include "util/CharsetInterface.h"
 #include <algorithm>
 #include <iterator>
 #include <stdarg.h>
@@ -1381,10 +1382,63 @@ size_t SourceUnits<Utf8Unit>::findWindowStart(size_t offset) const {
     return PointerRangeSize(p, initial);
   };
 
+  if (GetGlobCharsetInterface().canReverseSearch) {
+    while (true) {
+      MOZ_ASSERT(earliestPossibleStart <= p);
+      MOZ_ASSERT(HalfWindowSize() <= WindowRadius);
+      if (p <= earliestPossibleStart || HalfWindowSize() >= WindowRadius) {
+        break;
+      }
+
+      // Peek backward for a line break, and only decrement if there is none.
+      uint8_t prev = p[-1].toUint8();
+
+      // First check for the ASCII LineTerminators.
+      if (prev == '\r' || prev == '\n') {
+        break;
+      }
+
+      // Now check for the non-ASCII LineTerminators U+2028 LINE SEPARATOR
+      // (0xE2 0x80 0xA8) and U+2029 PARAGRAPH (0xE2 0x80 0xA9).  If there
+      // aren't three code units available, some comparison here will fail
+      // before we'd underflow.
+      if (MOZ_UNLIKELY((prev == 0xA8 || prev == 0xA9) &&
+                      p[-2].toUint8() == 0x80 && p[-3].toUint8() == 0xE2)) {
+        break;
+      }
+
+      // Rewind over the non-LineTerminator.  This can't underflow
+      // |earliestPossibleStart| because it begins a code point.
+      while (IsTrailingUnit(*--p)) {
+        continue;
+      }
+
+      MOZ_ASSERT(earliestPossibleStart <= p);
+
+      // But if we underflowed |WindowRadius|, adjust forward and stop.
+      if (HalfWindowSize() > WindowRadius) {
+        static_assert(WindowRadius > 3,
+                      "skipping over non-lead code units below must not "
+                      "advance past |offset|");
+
+        while (IsTrailingUnit(*++p)) {
+          continue;
+        }
+
+        MOZ_ASSERT(HalfWindowSize() < WindowRadius);
+        break;
+      }
+    }
+
+    MOZ_ASSERT(HalfWindowSize() <= WindowRadius);
+    return offset - HalfWindowSize();
+  }
+
+  // can not reverse search, so we search backward to beginning first
+  // and then search forward to find the right position
   while (true) {
     MOZ_ASSERT(earliestPossibleStart <= p);
-    MOZ_ASSERT(HalfWindowSize() <= WindowRadius);
-    if (p <= earliestPossibleStart || HalfWindowSize() >= WindowRadius) {
+    if (p <= earliestPossibleStart) {
       break;
     }
 
@@ -1404,27 +1458,28 @@ size_t SourceUnits<Utf8Unit>::findWindowStart(size_t offset) const {
                      p[-2].toUint8() == 0x80 && p[-3].toUint8() == 0xE2)) {
       break;
     }
+    --p;
+  }
 
-    // Rewind over the non-LineTerminator.  This can't underflow
-    // |earliestPossibleStart| because it begins a code point.
-    while (IsTrailingUnit(*--p)) {
-      continue;
-    }
-
-    MOZ_ASSERT(earliestPossibleStart <= p);
-
-    // But if we underflowed |WindowRadius|, adjust forward and stop.
-    if (HalfWindowSize() > WindowRadius) {
-      static_assert(WindowRadius > 3,
-                    "skipping over non-lead code units below must not "
-                    "advance past |offset|");
-
-      while (IsTrailingUnit(*++p)) {
-        continue;
+  if (HalfWindowSize() > WindowRadius) {
+    while (true) {
+      MOZ_ASSERT(p <= limit_);
+      if (p >= initial) {
+        break;
       }
 
-      MOZ_ASSERT(HalfWindowSize() < WindowRadius);
-      break;
+      PeekedCodePoint<Utf8Unit> peeked = PeekCodePoint(p, initial);
+      if (peeked.isNone()) {
+        break;  // encoding error
+      }
+
+      uint8_t len = peeked.lengthInUnits();
+      if (HalfWindowSize() - len < WindowRadius) {
+        p += len;
+        break;
+      }
+
+      p += len;
     }
   }
 

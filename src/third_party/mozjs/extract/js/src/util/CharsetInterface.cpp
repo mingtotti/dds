@@ -19,7 +19,8 @@ CharsetInterface::CharsetInterface()
     GetCPSize(utf8::GetCPSize),
     CheckCPValid(utf8::CheckCPValid),
     ConvertToUTF8(utf8::ConvertToUTF8),
-    ConvertFromUTF8(utf8::ConvertFromUTF8) {
+    ConvertFromUTF8(utf8::ConvertFromUTF8),
+    canReverseSearch(true) {
 }
 
 CharsetInterface& GetGlobCharsetInterface() {
@@ -35,6 +36,7 @@ void initCharsetInterfaceUTF8() {
   GetGlobCharsetInterface().CheckCPValid = utf8::CheckCPValid;
   GetGlobCharsetInterface().ConvertToUTF8 = utf8::ConvertToUTF8;
   GetGlobCharsetInterface().ConvertFromUTF8 = utf8::ConvertFromUTF8;
+  GetGlobCharsetInterface().canReverseSearch = true;
 }
 
 void initCharsetInterfaceGB18030() {
@@ -45,6 +47,7 @@ void initCharsetInterfaceGB18030() {
   GetGlobCharsetInterface().CheckCPValid = gb18030::CheckCPValid;
   GetGlobCharsetInterface().ConvertToUTF8 = gb18030::ConvertToUTF8;
   GetGlobCharsetInterface().ConvertFromUTF8 = gb18030::ConvertFromUTF8;
+  GetGlobCharsetInterface().canReverseSearch = false;
 }
 
 }
