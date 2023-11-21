@@ -588,6 +588,18 @@ public:
      */
     void restoreMaxTimeMS();
 
+    int get_nested_level() {
+        return _nested_level;
+    }
+
+    void add_nested_level() {
+        _nested_level++;
+    }
+
+    void dec_nested_level() {
+        _nested_level--;
+    }
+
 private:
     StatusWith<stdx::cv_status> waitForConditionOrInterruptNoAssertUntil(
         stdx::condition_variable& cv, BasicLockableAdapter m, Date_t deadline) noexcept override;
@@ -771,6 +783,9 @@ private:
 
     // Whether this operation is an exhaust command.
     bool _exhaust = false;
+
+    // handleRequest nested level
+    int _nested_level = 0;
 };
 
 // Gets a TimeZoneDatabase pointer from the ServiceContext.

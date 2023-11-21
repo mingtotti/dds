@@ -2020,14 +2020,24 @@ Future<DbResponse> receivedCommands(std::shared_ptr<HandleRequest::ExecutionCont
     CharsetEnum system_charset = CharsetEnum::kUTF8;
     CharsetEnum client_charset = execContext->getOpCtx()->getClient()->getClientCharset();
     CharsetEnum results_charset = execContext->getOpCtx()->getClient()->getResultsCharset();
+    int nested_level = execContext->getOpCtx()->get_nested_level();
 
-    // Set Message convertor
-    auto inConvertor = CharsetConvertorFactory::get(client_charset, system_charset);
-    execContext->setMessageConvertor(inConvertor);
+    // Set convertor for first coming in
+    if (0 == nested_level) {
+        // Set Message convertor
+        auto inConvertor =
+            CharsetConvertorFactory::get(client_charset, system_charset);
+        execContext->setMessageConvertor(inConvertor);
 
-    // Set ReplyBuilder convertor
-    auto outConvertor = CharsetConvertorFactory::get(system_charset, results_charset);
-    execContext->getReplyBuilder()->setConvert(outConvertor);
+        // Set ReplyBuilder convertor
+        auto outConvertor =
+            CharsetConvertorFactory::get(system_charset, results_charset);
+        execContext->getReplyBuilder()->setConvert(outConvertor);
+    } else {
+        execContext->setMessageConvertor(nullptr);
+        execContext->getReplyBuilder()->setConvert(nullptr);
+    }
+    execContext->getOpCtx()->add_nested_level();
     return parseCommand(execContext)
         .then([execContext]() mutable { return executeCommand(std::move(execContext)); })
         .onError([execContext](Status status) {
@@ -2054,7 +2064,10 @@ Future<DbResponse> receivedCommands(std::shared_ptr<HandleRequest::ExecutionCont
                 iassert(status);
             }
         })
-        .then([execContext]() mutable { return makeCommandResponse(std::move(execContext)); });
+        .then([execContext]() mutable {
+                execContext->getOpCtx()->dec_nested_level();
+                return makeCommandResponse(std::move(execContext));
+            });
 }
 
 struct CommandOpRunner : HandleRequest::OpRunner {

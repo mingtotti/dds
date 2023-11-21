@@ -1185,14 +1185,21 @@ void ClientCommand::_parseMessage() try {
     CharsetEnum client_charset = _rec->getOpCtx()->getClient()->getClientCharset();
     CharsetEnum results_charset = _rec->getOpCtx()->getClient()->getResultsCharset();
 
-    // Set Message convertor
-    auto inConvertor = CharsetConvertorFactory::get(client_charset, system_charset);
-    _rec->setMessageConvertor(inConvertor);
+    if (0 == _rec->getOpCtx()->get_nested_level()) {
+        // Set Message convertor
+        auto inConvertor =
+            CharsetConvertorFactory::get(client_charset, system_charset);
+        _rec->setMessageConvertor(inConvertor);
 
-    // Set ReplyBuilder convertor
-    auto outConvertor = CharsetConvertorFactory::get(system_charset, results_charset);
-    _rec->getReplyBuilder()->setConvert(outConvertor);
-
+        // Set ReplyBuilder convertor
+        auto outConvertor =
+            CharsetConvertorFactory::get(system_charset, results_charset);
+        _rec->getReplyBuilder()->setConvert(outConvertor);
+    } else {
+        _rec->setMessageConvertor(nullptr);
+        _rec->getReplyBuilder()->setConvert(nullptr);
+    }
+    _rec->getOpCtx()->add_nested_level();
     auto opMsgReq = rpc::opMsgRequestFromAnyProtocol(msg);
     if (msg.operation() == dbQuery) {
         checkAllowedOpQueryCommand(*(_rec->getOpCtx()->getClient()), opMsgReq.getCommandName());
@@ -1298,6 +1305,7 @@ DbResponse ClientCommand::_produceResponse() {
         reply->reset();
         reply->getBodyBuilder().appendElements(*doc);
     }
+    _rec->getOpCtx()->dec_nested_level();
 
     dbResponse.response = reply->done();
 
