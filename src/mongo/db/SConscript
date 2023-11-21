@@ -328,6 +328,8 @@ env.Library(
     target="server_options",
     source=[
         "server_options_helpers.cpp",
+        "redaction_parameter.cpp",
+        'redaction_parameter.idl',
         'server_options_helpers.idl',
     ],
     LIBDEPS=[

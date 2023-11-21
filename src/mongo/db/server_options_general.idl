@@ -105,6 +105,10 @@ configs:
         arg_vartype: String
         default: asio
         hidden: true
+    'security.redactClientLogData':
+        description: 'Redact client data written to the diagnostics log'
+        short_name: redactClientLogData
+        arg_vartype: Switch
     'processManagement.pidFilePath':
         description: 'Full path to pidfile (if not set, no pidfile is created)'
         short_name: pidfilepath
