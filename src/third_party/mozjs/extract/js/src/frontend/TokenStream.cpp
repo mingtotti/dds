@@ -686,7 +686,7 @@ inline void SourceUnits<Utf8Unit>::assertNextCodePoint(
 #endif  // DEBUG
 
 static MOZ_ALWAYS_INLINE void RetractPointerToCodePointBoundary(
-    const Utf8Unit** ptr, const Utf8Unit* limit) {
+    const Utf8Unit** ptr, const Utf8Unit* start, const Utf8Unit* limit) {
   MOZ_ASSERT(*ptr <= limit);
 
   // |limit| is a code point boundary.
@@ -698,11 +698,31 @@ static MOZ_ALWAYS_INLINE void RetractPointerToCodePointBoundary(
 #ifdef DEBUG
   size_t retracted = 0;
 #endif
-  while (MOZ_UNLIKELY(IsTrailingUnit((*ptr)[0]))) {
-    --*ptr;
+  if (GetGlobCharsetInterface().canReverseSearch) {
+    while (MOZ_UNLIKELY(IsTrailingUnit((*ptr)[0]))) {
+      --*ptr;
 #ifdef DEBUG
-    retracted++;
+      retracted++;
 #endif
+    }
+  } else {
+    const Utf8Unit *p = start;
+    while (true) {
+      MOZ_ASSERT(p <= *ptr);
+
+      PeekedCodePoint<Utf8Unit> peeked = PeekCodePoint(p, limit);
+      if (peeked.isNone()) {
+        break;  // encoding error
+      }
+
+      uint8_t len = peeked.lengthInUnits();
+      if (p + len > *ptr) {
+        *ptr = p;
+        break;
+      }
+
+      p += len;
+    }
   }
 
   MOZ_ASSERT(retracted < 4,
@@ -711,7 +731,7 @@ static MOZ_ALWAYS_INLINE void RetractPointerToCodePointBoundary(
 }
 
 static MOZ_ALWAYS_INLINE void RetractPointerToCodePointBoundary(
-    const char16_t** ptr, const char16_t* limit) {
+    const char16_t** ptr, const char16_t* start, const char16_t* limit) {
   MOZ_ASSERT(*ptr <= limit);
 
   // |limit| is a code point boundary.
@@ -841,10 +861,11 @@ uint32_t TokenStreamAnyChars::computePartialColumn(
     MOZ_ASSERT(index < this->lastChunkVectorForLine_->length());
 
     uint32_t naiveOffset = start + index * ColumnChunkLength;
+    const Unit* startPtr = sourceUnits.codeUnitPtrAt(start);
     const Unit* naivePtr = sourceUnits.codeUnitPtrAt(naiveOffset);
 
     const Unit* actualPtr = naivePtr;
-    RetractPointerToCodePointBoundary(&actualPtr, limit);
+    RetractPointerToCodePointBoundary(&actualPtr, startPtr, limit);
 
 #ifdef DEBUG
     if ((*this->lastChunkVectorForLine_)[index].unitsType() ==
@@ -920,7 +941,7 @@ uint32_t TokenStreamAnyChars::computePartialColumn(
 
       // Prior tokenizing ensured that [begin, limit) is validly encoded, and
       // |begin < chunkLimit|, so any retraction here can't underflow.
-      RetractPointerToCodePointBoundary(&chunkLimit, limit);
+      RetractPointerToCodePointBoundary(&chunkLimit, begin, limit);
 
       MOZ_ASSERT(begin < chunkLimit);
       MOZ_ASSERT(chunkLimit <= limit);
