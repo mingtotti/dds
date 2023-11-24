@@ -16,6 +16,7 @@
 #   13    failed to remove node in guard list
 #   14    the port in the yaml file does not match the port in the yaml filename
 #   15    one or more nodes rotate logs failed
+#   16    config file yaml format error
 
 ME=$(basename "$0")
 CONFIG_FILE=
@@ -738,8 +739,7 @@ function list_one(){
     local cluster_role
     local type
     local dbpath=`get_dbpath_from_yaml "${yaml}"`
-    local logpath=$(get_logpath_from_yaml "$yaml")
-    local is_syslog
+    local logpath=`get_value_of_second_key_from_yaml "${yaml}" "systemLog" "path"`
     local status
     local start_time
     local pid
@@ -754,12 +754,15 @@ function list_one(){
     fi
 
     if [ "$LIST_DETAILS" == "true" ]; then
-        logtype=$(get_log_type "${yaml}")
+        logtype=$(get_value_of_second_key_from_yaml "${yaml}" "systemLog" "destination")
         if [ "$logtype" != "file" ] && [ "$logtype" != "syslog" ]; then
             LIST_ERR_MSG[${#LIST_ERR_MSG[@]}]="[ERROR] Invalid log type on \"${yaml}\""
             return 3
         elif [ "$logtype" == "syslog" ] && [ "$logpath" != "" ]; then
             LIST_ERR_MSG[${#LIST_ERR_MSG[@]}]="[ERROR] Cannot specify log path when log type is set to syslog on \"${yaml}\""
+            return 3
+        elif [ "$logtype" != "syslog" ] && [ "$logpath" == "" ]; then
+            LIST_ERR_MSG[${#LIST_ERR_MSG[@]}]="[ERROR] Unable to find correct logpath in file \"${yaml}\""
             return 3
         fi
     fi
@@ -803,7 +806,6 @@ function list_one(){
         else
             cluster_role="-"
             type="router"
-            local logpath=`get_logpath_from_yaml "${yaml}"`
             dbpath="${logpath%/*}"
         fi
     # other
@@ -878,11 +880,17 @@ function check_remove_one(){
     fi
 
     # check log type
-    local is_syslog=`cat "${yaml}" | grep "destination" | grep "syslog"`
+    local logtype
+    logtype=`get_value_of_second_key_from_yaml "${yaml}" "systemLog" "destination"`
+    test $? -ne 0 && echo "[ERROR] Unable to check logpath type in file \"${yaml}\"" >&2 && return 6
     # check logpath
-    local logpath=`get_logpath_from_yaml "${yaml}"`
+    local logpath
+    logpath=`get_value_of_second_key_from_yaml "${yaml}" "systemLog" "path"`
     test $? -ne 0 && echo "[ERROR] Unable to find logpath in file \"${yaml}\"" >&2 && return 6
     if [ "${logpath}" != "" ]; then
+        if [ "${logtype}" != "file" ]; then
+            echo "[ERROR] The logpath requires the destination is file, please check \"${yaml}\"" >&2 && return 6
+        fi
         # without mongod.log
         ls "${logpath%/*}" > /dev/null 2>&1
         if [ $? -eq 0 ]; then
@@ -891,7 +899,7 @@ function check_remove_one(){
         else
             echo "[WARNING] The logpath ${logpath%/*} does not exist"
         fi
-    elif [[ "${is_syslog}" == "" && "${is_mongos}" != "" ]]; then
+    elif [[ "${logtype}" != "syslog" && "${is_mongos}" != "" ]]; then
         echo "[ERROR] Unable to find logpath in file \"${yaml}\"" >&2 && return 5
     fi
     return 0
@@ -924,7 +932,7 @@ function remove_one(){
     local rc=0
     local port=`grep -E '^ *port *: *[0-9]+ *$' "${yaml}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
     local dbpath=`get_dbpath_from_yaml "${yaml}"`
-    local logpath=`get_logpath_from_yaml "${yaml}"`
+    local logpath=`get_value_of_second_key_from_yaml "${yaml}" "systemLog" "path"`
 
     remove_guard "${yaml}"
     test $? -ne 0 && return 6
@@ -996,12 +1004,17 @@ function check_init(){
     fi
 
     # check log type
-    local is_syslog=`cat "${CONFIG_FILE}" | grep "destination" | grep "syslog"`
+    local logtype
+    logtype=`get_value_of_second_key_from_yaml "${CONFIG_FILE}" "systemLog" "destination"`
+    test $? -ne 0 && echo "[ERROR] Unable to check logpath type in file \"${CONFIG_FILE}\"" >&2 && exit 10
     # check logpath
     local logpath
-    logpath=`get_logpath_from_yaml "${CONFIG_FILE}"`
+    logpath=`get_value_of_second_key_from_yaml "${CONFIG_FILE}" "systemLog" "path"`
     test $? -ne 0 && echo "[ERROR] Unable to find correct logpath in file \"${CONFIG_FILE}\"" >&2 && exit 10
     if [ "${logpath}" != "" ]; then
+        if [ "${logtype}" != "file" ]; then
+            echo "[ERROR] The logpath requires the destination is file" >&2 && exit 10
+        fi
         # without mongod.log
         exec_cmd "test -d ${logpath%/*} > /dev/null 2>&1"
         if [ $? == 0 ]; then
@@ -1013,7 +1026,7 @@ function check_init(){
                 echo "[ERROR] The log path directory \"${logpath%/*}\" is not empty" >&2 && exit 5
             fi
         fi
-    elif [[ "${is_syslog}" == "" ]]; then
+    elif [ "${logtype}" != "syslog" ]; then
         echo "[ERROR] Unable to find logpath in file \"${CONFIG_FILE}\"" >&2 && exit 5
     fi
 }
@@ -1023,8 +1036,7 @@ function init(){
     local yaml="${CONF_LOCAL_PATH}/${port}.yaml"
     local dbpath=`get_dbpath_from_yaml "${CONFIG_FILE}"`
     local dbpath_is_create="false"
-    local logpath=`get_logpath_from_yaml "${CONFIG_FILE}"`
-    local is_syslog=`cat "${CONFIG_FILE}" | grep "destination" | grep "syslog"`
+    local logpath=`get_value_of_second_key_from_yaml "${CONFIG_FILE}" "systemLog" "path"`
 
     exec_cmd "cp ${CONFIG_FILE} ${yaml}"
     test $? -ne 0 && echo "[ERROR] Failed to init node with \"${CONFIG_FILE}\"" >&2 && exit 10
@@ -1315,24 +1327,43 @@ function get_dbpath_from_yaml(){
     return $rc
 }
 
-function get_logpath_from_yaml(){
-    local yaml="${1}"
-    # with mongod.log
-    local logpath=`grep -E '^ *path *:' "${yaml}" | sed 's/^ *path *: *\(.*\) *$/\1/' | sed 's/"\(.*\)"/\1/'`
-    local rc=$?
-    test `grep -E '^ *path *:' "${yaml}" | wc -l` -gt 1 && return 3
-    echo "${logpath}"
-    return $rc
-}
-
 function get_node_conf_files(){
     echo $(ls -p "${CONF_LOCAL_PATH}" | grep -E '^[0-9]+\.yaml$')
 }
 
-function get_log_type(){
+# parse yaml, $1 is yaml, $2 is first key like systemLog, $3 is second key like path, echo the value of the second key
+# if yaml have more than one second key, this function will return an error
+function get_value_of_second_key_from_yaml(){
     local yaml="${1}"
-    local type_value=$(grep 'destination:' "$yaml" | awk -F 'destination:' '{gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2}')
-    echo "$type_value"
+    local first_key="${2}"
+    local second_key="${3}"
+    local cur_first_key=
+    local second_value=
+
+    if [[ "`grep "^${first_key} *: *$" "${yaml}"`" == "" || "`grep " *${second_key} *: *" "${yaml}"`" == "" ]]; then
+        return 16
+    fi
+
+    while IFS= read -r line
+    do
+        if [ "`echo "${line}" | grep '^[^ ]'`" != "" ]; then
+            cur_first_key="`echo ${line} | sed 's/ *: *$//'`"
+            continue
+        fi
+
+        if [ "${cur_first_key}" == "${first_key}" ]; then
+            if [ "`echo "${line}" | grep "^ \+${second_key} *: *"`" != "" ]; then
+                if [ "${second_value}" != "" ]; then
+                    return 16
+                fi
+                second_value="`echo "${line}" | sed "s/^ *${second_key} *: *\(.*\) *$/\1/" | sed 's/"\(.*\)"/\1/'`"
+            fi
+        else
+            continue
+        fi
+    done < "${yaml}"
+    test "${second_value}" == "" && return 16
+    echo "${second_value}"
 }
 
 function show_version(){
@@ -1411,8 +1442,7 @@ function check_first_use(){
 ##################################
 #    main entry
 ##################################
-
-#arse command line parameters
+#parse command line parameters
 PARAMETER_COUNT=$#
 test $# -eq 0 && { show_help && exit 1; }
 
