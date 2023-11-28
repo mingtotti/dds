@@ -1,0 +1,2354 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+    <shortName>sequoiadds</shortName>
+    <fullName>SequoiaDB(DDS) Server</fullName>
+    <version>1.0</version>
+    <installationType>normal</installationType>
+    <overwritePolicy>always</overwritePolicy>
+    <customLanguageFileList>
+        <language>
+            <code>zh_CN</code>
+            <encoding>utf-8</encoding>
+            <file>${build_project_directory}/${product_shortname}_cn.lng</file>
+        </language>
+        <language>
+            <code>en</code>
+            <encoding>utf-8</encoding>
+            <file>${build_project_directory}/${product_shortname}_en.lng</file>
+        </language>
+    </customLanguageFileList>
+    <functionDefinitionList>
+        <actionDefinition name="formatString">
+            <actionList>
+                <globalVariables names="${outLine}" />
+                <setInstallerVariable name="fixedLenth" value="70" />
+                <setInstallerVariable name="strLine" value="${strPrefix}" />
+                <setInstallerVariable name="wholeLine" value="${strPrefix}${strSuffix}" />
+                <while>
+                    <actionList>
+                        <setInstallerVariable name="strLine" value="${strLine} " />
+                        <setInstallerVariable name="wholeLine" value="${wholeLine} " />
+                    </actionList>
+                    <conditionRuleList>
+                        <compareTextLength text="${wholeLine}" logic="less" length="${fixedLenth}" />
+                    </conditionRuleList>
+                </while>
+                <setInstallerVariable name="${outLine}" value="${strLine}${strSuffix}&#xA;" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="strPrefix" value="" default="" />
+                <stringParameter name="strSuffix" value="" default="" />
+                <stringParameter name="outLine" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="removeDirFromPath">
+            <actionList>
+                <logMessage text="enter removeDirFromPath" />
+                <setInstallerVariable name="user" value="${env(USER)}">
+                    <ruleList>
+                        <isFalse value="${installer_is_root_install}" />
+                    </ruleList>
+                </setInstallerVariable>
+                <setInstallerVariable name="envFile" value="~${user}/.bashrc" />
+                <logMessage text="envFile=~${user}/.bashrc" />
+                <pathManipulation>
+                    <action>absolutize</action>
+                    <path>${binPath}</path>
+                    <variable>newBinPath</variable>
+                </pathManipulation>
+                <setInstallerVariableFromScriptOutput>
+                    <exec>grep</exec>
+                    <execArgs>-n "^export PATH=\"${newBinPath}:\$PATH\"$" ${envFile} | awk -F ":" '{print $1}'|sort -r| tr '\n' ' '</execArgs>
+                    <name>line_num1</name>
+                </setInstallerVariableFromScriptOutput>
+                <foreach variables="line">
+                    <values>${line_num1}</values>
+                    <actionList>
+                        <actionGroup>
+                            <actionList>
+                                <logMessage text="line=${line}" />
+                                <runProgram>
+                                    <program>sed</program>
+                                    <programArguments>-i "${line}d" ${envFile}</programArguments>
+                                </runProgram>
+                                <logMessage text="sed -i &quot;${line}d&quot; ${envFile}: ${program_stdout}&#xA;${program_stderr}" />
+                            </actionList>
+                            <ruleList>
+                                <compareValues value1="${line}" logic="greater" value2="0" />
+                            </ruleList>
+                        </actionGroup>
+                    </actionList>
+                </foreach>
+                <pathManipulation>
+                    <action>absolutize</action>
+                    <path>${libPath}</path>
+                    <variable>newLibPath</variable>
+                </pathManipulation>
+                <setInstallerVariableFromScriptOutput>
+                    <exec>grep</exec>
+                    <execArgs>-n "^export LD_LIBRARY_PATH=\"${newLibPath}:\$LD_LIBRARY_PATH\"$" ${envFile} | awk -F ":" '{print $1}' |sort -r| tr '\n' ' '</execArgs>
+                    <name>line_num2</name>
+                </setInstallerVariableFromScriptOutput>
+                <foreach variables="line">
+                    <values>${line_num2}</values>
+                    <actionList>
+                        <actionGroup>
+                            <actionList>
+                                <runProgram>
+                                    <program>sed</program>
+                                    <programArguments>-i "${line}d" ${envFile}</programArguments>
+                                </runProgram>
+                                <logMessage text="sed -i &quot;${line}d&quot; ${envFile}: ${program_stdout}&#xA;${program_stderr}" />
+                            </actionList>
+                            <ruleList>
+                                <compareValues value1="${line}" logic="greater" value2="0" />
+                            </ruleList>
+                        </actionGroup>
+                    </actionList>
+                </foreach>
+                <logMessage text="leave removeDirFromPath" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="envFile" value="" default="~${user}/.bashrc" />
+                <stringParameter name="binPath" value="" default="${installdir}/bin" />
+                <stringParameter name="libPath" value="" default="${installdir}/lib" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="addDirToPath">
+            <actionList>
+                <logMessage text="enter addDirToPath" />
+                <setInstallerVariable name="user" value="${env(USER)}">
+                    <ruleList>
+                        <isFalse value="${installer_is_root_install}" />
+                    </ruleList>
+                </setInstallerVariable>
+                <setInstallerVariable name="envFile" value="~${user}/.bashrc" />
+                <logMessage text="envFile=~${user}/.bashrc" />
+                <pathManipulation>
+                    <action>absolutize</action>
+                    <path>${binPath}</path>
+                    <variable>newBinPath</variable>
+                </pathManipulation>
+                <runProgram>
+                    <program>grep</program>
+                    <programArguments>-q "^export PATH=\"${newBinPath}:\$PATH\"$" ${envFile}</programArguments>
+                    <abortOnError>0</abortOnError>
+                    <showMessageOnError>0</showMessageOnError>
+                </runProgram>
+                <addDirectoryToPath>
+                    <insertAt>beginning</insertAt>
+                    <username>${user}</username>
+                    <path>${newBinPath}</path>
+                    <ruleList>
+                        <compareText logic="does_not_equal" text="${program_exit_code}" value="0" />
+                    </ruleList>
+                </addDirectoryToPath>
+                <logMessage text="addEnvironmentVariable ${newBinPath}:${'$PATH'}" />
+                <pathManipulation>
+                    <action>absolutize</action>
+                    <path>${libPath}</path>
+                    <variable>newLibPath</variable>
+                </pathManipulation>
+                <runProgram>
+                    <program>grep</program>
+                    <programArguments>-q "^export LD_LIBRARY_PATH=\"${newLibPath}:\$LD_LIBRARY_PATH\"$" ${envFile}</programArguments>
+                    <abortOnError>0</abortOnError>
+                    <showMessageOnError>0</showMessageOnError>
+                </runProgram>
+                <runProgram>
+                    <abortOnError>0</abortOnError>
+                    <program>echo</program>
+                    <programArguments>"export LD_LIBRARY_PATH=\"${newLibPath}:\$LD_LIBRARY_PATH\"" &gt;&gt; ${envFile}</programArguments>
+                    <ruleList>
+                        <compareText logic="does_not_equal" text="${program_exit_code}" value="0" />
+                    </ruleList>
+                </runProgram>
+                <logMessage text="addEnvironmentVariable ${newLibPath}:${'$LD_LIBRARY_PATH'}" />
+                <logMessage text="leave addDirToPath" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="envFile" value="" default="~${user}/.bashrc" />
+                <stringParameter name="binPath" value="" default="${installdir}/bin" />
+                <stringParameter name="libPath" value="" default="${installdir}/lib" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="getSysConfFilename">
+            <actionList>
+                <logMessage text="enter getSysConfFilename" />
+                <globalVariables names="${sysConfFile}" />
+                <setInstallerVariable name="pathPrefix" value="/etc/default" />
+                <setInstallerVariable name="isTwice" value="false" />
+                <setInstallerVariable name="fileName" value="${originSysConfFile}" />
+                <while>
+                    <actionList>
+                        <setInstallerVariable name="file" value="" />
+                        <if>
+                            <conditionRuleList>
+                                <isFalse value="${supportMulVersion}" />
+                            </conditionRuleList>
+                            <actionList>
+                                <setInstallerVariable name="file" value="${pathPrefix}/${fileName}" />
+                            </actionList>
+                            <elseActionList>
+                                <setInstallerVariableFromScriptOutput name="files" exec="find" execArgs="${pathPrefix} -name &quot;${fileName}*&quot;" />
+                                <setInstallerVariable name="is_exist" value="false" />
+                                <foreach variables="file">
+                                    <values>${files}</values>
+                                    <actionList>
+                                        <setInstallerVariable name="dir" value="" />
+                                        <propertiesFileGet file="${file}" key="INSTALL_DIR" variable="dir">
+                                            <ruleList>
+                                                <fileTest path="${file}" condition="exists" />
+                                            </ruleList>
+                                        </propertiesFileGet>
+                                        <if>
+                                            <conditionRuleList>
+                                                <compareText text="${installdir}" logic="equals" value="${dir}" />
+                                            </conditionRuleList>
+                                            <actionList>
+                                                <setInstallerVariable name="is_exist" value="true" />
+                                            </actionList>
+                                            <elseActionList>
+                                                <setInstallerVariable name="is_exist" value="false" />
+                                            </elseActionList>
+                                        </if>
+                                        <break>
+                                            <ruleList>
+                                                <ruleGroup ruleEvaluationLogic="and">
+                                                    <ruleList>
+                                                        <isTrue value="${is_exist}" />
+                                                    </ruleList>
+                                                </ruleGroup>
+                                            </ruleList>
+                                        </break>
+                                    </actionList>
+                                </foreach>
+                                <setInstallerVariable name="i" value="0" />
+                                <while>
+                                    <conditionRuleList>
+                                        <isFalse value="${is_exist}" />
+                                    </conditionRuleList>
+                                    <actionList>
+                                        <if>
+                                            <conditionRuleList>
+                                                <compareValues value1="${i}" logic="equals" value2="0" />
+                                            </conditionRuleList>
+                                            <actionList>
+                                                <setInstallerVariable name="file" value="${pathPrefix}/${fileName}" />
+                                            </actionList>
+                                            <elseActionList>
+                                                <setInstallerVariable name="file" value="${pathPrefix}/${fileName}${i}" />
+                                            </elseActionList>
+                                        </if>
+                                        <break>
+                                            <ruleList>
+                                                <fileTest path="${file}" condition="exists" negate="1" />
+                                            </ruleList>
+                                        </break>
+                                        <mathExpression>
+                                            <text>${i}+1</text>
+                                            <variable>i</variable>
+                                        </mathExpression>
+                                    </actionList>
+                                </while>
+                            </elseActionList>
+                        </if>
+                        <setInstallerVariable name="${sysConfFile}" value="${file}" />
+                        <break>
+                            <ruleEvaluationLogic>or</ruleEvaluationLogic>
+                            <ruleList>
+                                <fileExists path="${file}" />
+                                <isTrue value="${installer_is_root_install}" />
+                                <isTrue value="${isTwice}" />
+                            </ruleList>
+                        </break>
+                        <setInstallerVariable name="pathPrefix" value="${user_home_directory}" />
+                        <setInstallerVariable name="isTwice" value="true" />
+                        <setInstallerVariable name="fileName" value=".${originSysConfFile}" />
+                    </actionList>
+                </while>
+                <logMessage text="leave getSysConfFilename" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="originSysConfFile" value="" default="" />
+                <stringParameter name="supportMulVersion" value="false" default="false" />
+                <stringParameter name="sysConfFile" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="wrapUnpackFile">
+            <actionList>
+                <unpackFile>
+                    <component>${component}</component>
+                    <destination>${destination}</destination>
+                    <folder>${folder}</folder>
+                    <origin>${origin}</origin>
+                    <abortOnError>1</abortOnError>
+                    <onErrorActionList>
+                        <formatString strPrefix="unPackFile ${origin}:" strSuffix="fail" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </onErrorActionList>
+                </unpackFile>
+                <formatString strPrefix="unPackFile ${origin}:" strSuffix="succ" outLine="currentLine" />
+                <setInstallerVariable name="${outstr}" value="${currentLine}" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="component" value="" default="" />
+                <stringParameter name="destination" value="" default="" />
+                <stringParameter name="folder" value="" default="" />
+                <stringParameter name="origin" value="" default="" />
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="getServiceName">
+            <actionList>
+                <globalVariables names="${name}" />
+                <if>
+                    <conditionRuleList>
+                        <isTrue value="${supportMulVersion}" />
+                    </conditionRuleList>
+                    <actionList>
+                        <setInstallerVariable name="i" value="0" />
+                        <while>
+                            <actionList>
+                                <if>
+                                    <conditionRuleList>
+                                        <compareValues value1="${i}" logic="equals" value2="0" />
+                                    </conditionRuleList>
+                                    <actionList>
+                                        <setInstallerVariable name="file" value="/etc/default/${originSysConfFile}" />
+                                        <setInstallerVariable name="${name}" value="${originSvcName}" />
+                                    </actionList>
+                                    <elseActionList>
+                                        <setInstallerVariable name="file" value="/etc/default/${originSysConfFile}${i}" />
+                                        <setInstallerVariable name="${name}" value="${originSvcName}${i}" />
+                                    </elseActionList>
+                                </if>
+                                <break>
+                                    <ruleEvaluationLogic>or</ruleEvaluationLogic>
+                                    <ruleList>
+                                        <fileExists path="${file}" negate="1" />
+                                        <compareText text="${file}" logic="equals" value="${sysConfFile}" />
+                                    </ruleList>
+                                </break>
+                                <mathExpression>
+                                    <text>${i}+1</text>
+                                    <variable>i</variable>
+                                </mathExpression>
+                            </actionList>
+                        </while>
+                    </actionList>
+                    <elseActionList>
+                        <setInstallerVariable name="${name}" value="${originSvcName}" />
+                    </elseActionList>
+                </if>
+            </actionList>
+            <parameterList>
+                <stringParameter name="name" value="" default="" />
+                <stringParameter name="originSysConfFile" value="" default="" />
+                <stringParameter name="originSvcName" value="" default="" />
+                <stringParameter name="sysConfFile" value="" default="" />
+                <stringParameter name="supportMulVersion" value="false" default="false" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="checkUmask">
+            <actionList>
+                <setInstallerVariableFromScriptOutput>
+                    <name>full_mask</name>
+                    <exec>umask</exec>
+                </setInstallerVariableFromScriptOutput>
+                <globalVariables names="${outstr}" />
+                <if>
+                    <conditionRuleList>
+                        <compareText>
+                            <logic>${logic}</logic>
+                            <text>${full_mask}</text>
+                            <value>${mode}</value>
+                            <negate>1</negate>
+                        </compareText>
+                    </conditionRuleList>
+                    <actionList>
+                        <formatString strPrefix="umask(real: ${full_mask}, expect: ${mode}):" strSuffix="fail" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </actionList>
+                    <elseActionList>
+                        <formatString strPrefix="umask:" strSuffix="pass" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </elseActionList>
+                </if>
+            </actionList>
+            <parameterList>
+                <stringParameter name="mode" value="" default="0022" />
+                <stringParameter name="logic" value="" default="equals" />
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="checkFreeDiskSpaceWrap">
+            <actionList>
+                <getFreeDiskSpace path="${installdir}" units="GB" variable="diskSpace" />
+                <globalVariables names="${outstr}" />
+                <setInstallerVariable name="result" value="true" />
+                <if>
+                    <conditionRuleList>
+                        <checkFreeDiskSpace>
+                            <logic>${logic}</logic>
+                            <path>${installdir}</path>
+                            <size>${size}</size>
+                            <units>${units}</units>
+                            <negate>1</negate>
+                        </checkFreeDiskSpace>
+                    </conditionRuleList>
+                    <actionList>
+                        <setInstallerVariable name="result" value="false" />
+                    </actionList>
+                </if>
+                <throwError>
+                    <text>${msg(Installer.Errmsg.checkFreeDiskSpace)}</text>
+                    <ruleList>
+                        <isFalse value="${result}" />
+                    </ruleList>
+                </throwError>
+            </actionList>
+            <parameterList>
+                <stringParameter name="size" value="" default="" />
+                <stringParameter name="logic" value="" default="greater_or_equal" />
+                <stringParameter name="units" value="" default="GB" />
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="checkHostName">
+            <actionList>
+                <globalVariables names="${outstr}" />
+                <if>
+                    <conditionRuleEvaluationLogic>or</conditionRuleEvaluationLogic>
+                    <conditionRuleList>
+                        <compareText text="${machine_hostname}" logic="equals" value="localhost" />
+                        <compareText text="${machine_hostname}" logic="equals" value="(none)" />
+                        <compareTextLength text="${machine_hostname}" logic="equals" length="0" />
+                        <hostValidation>
+                            <host>${machine_hostname}</host>
+                            <type>hostname</type>
+                            <condition>is_not_valid</condition>
+                        </hostValidation>
+                    </conditionRuleList>
+                    <actionList>
+                        <formatString strPrefix="hostName:" strSuffix="fail" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </actionList>
+                    <elseActionList>
+                        <formatString strPrefix="hostName:" strSuffix="pass" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </elseActionList>
+                </if>
+            </actionList>
+            <parameterList>
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="checkEtcHosts">
+            <actionList>
+                <globalVariables names="${outstr}" />
+                <if>
+                    <conditionRuleList>
+                        <compareText logic="equals" text="${machine_ipaddr}" value="127.0.0.1" />
+                    </conditionRuleList>
+                    <actionList>
+                        <formatString strPrefix="etcHosts:" strSuffix="fail" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </actionList>
+                    <elseActionList>
+                        <formatString strPrefix="etcHosts:" strSuffix="pass" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </elseActionList>
+                </if>
+            </actionList>
+            <parameterList>
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="checkUlimit">
+            <actionList>
+                <globalVariables names="${outstr}" />
+                <if>
+                    <conditionRuleList>
+                        <resourceLimitTest>
+                            <limitType>hard</limitType>
+                            <logic>${logic}</logic>
+                            <type>${type}</type>
+                            <value>${value}</value>
+                        </resourceLimitTest>
+                    </conditionRuleList>
+                    <actionList>
+                        <formatString strPrefix="   ${type}:" strSuffix="pass" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </actionList>
+                    <elseActionList>
+                        <setInstallerVariableFromScriptOutput exec="ulimit" execArgs="${typealias}" name="realvalue" />
+                        <formatString strPrefix="      ${type}(real:${realvalue}, expect:${value}):" strSuffix="fail" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </elseActionList>
+                </if>
+            </actionList>
+            <parameterList>
+                <stringParameter name="logic" value="" default="greater_or_equal" />
+                <stringParameter name="name" value="" default="" />
+                <stringParameter name="value" value="" default="" />
+                <stringParameter name="outstr" value="" default="" />
+                <stringParameter name="typealias" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="checkEnvVariable">
+            <actionList>
+                <globalVariables names="${outstr}" />
+                <if>
+                    <conditionRuleList>
+                        <compareText>
+                            <text>${env(${name})}</text>
+                            <logic>does_not_equal</logic>
+                            <value />
+                            <negate>1</negate>
+                        </compareText>
+                    </conditionRuleList>
+                    <actionList>
+                        <formatString strPrefix="   ${name}:" strSuffix="fail" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </actionList>
+                    <elseActionList>
+                        <formatString strPrefix="   ${name}:" strSuffix="pass" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </elseActionList>
+                </if>
+            </actionList>
+            <parameterList>
+                <stringParameter name="name" value="" default="" />
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="runScriptWithNotExit">
+            <actionList>
+                <globalVariables names="${outstr}" />
+                <setInstallerVariableFromRegEx name="fileName" pattern=".+/(.+)$" substitution="\1" text="${scriptFile}" />
+                <setInstallerVariableFromScriptOutput>
+                    <name>output</name>
+                    <exec>${scriptFile}</exec>
+                    <execArgs>${input}</execArgs>
+                    <abortOnError>0</abortOnError>
+                    <showMessageOnError>0</showMessageOnError>
+                </setInstallerVariableFromScriptOutput>
+                <if>
+                    <conditionRuleList>
+                        <compareValues>
+                            <logic>equals</logic>
+                            <value1>${program_exit_code}</value1>
+                            <value2>0</value2>
+                        </compareValues>
+                    </conditionRuleList>
+                    <actionList>
+                        <formatString strPrefix="exec ${fileName}:" strSuffix="succ" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </actionList>
+                    <elseActionList>
+                        <formatString strPrefix="exec ${fileName}:" strSuffix="fail" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                        <consoleWrite text="failed exec ${scriptFile} ${input}: ${output}&#xA;" />
+                        <exit exitCode="${program_exit_code}" />
+                    </elseActionList>
+                </if>
+                <!--consoleWrite text="exec ${scriptFile} ${input}: ${output}&#10;"/-->
+            </actionList>
+            <parameterList>
+                <stringParameter name="scriptFile" value="" default="" />
+                <stringParameter name="input" value="" default="" />
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="getServiceType">
+            <actionList>
+                <getSymLinkTarget variable="pid1_fullpath">
+                    <link>/proc/1/exe</link>
+                </getSymLinkTarget>
+                <setInstallerVariableFromRegEx>
+                    <name>pid1_exe</name>
+                    <pattern>(.*)/(.*)</pattern>
+                    <substitution>\2</substitution>
+                    <text>${pid1_fullpath}</text>
+                </setInstallerVariableFromRegEx>
+                <globalVariables names="${type}" />
+                <setInstallerVariable name="${type}" value="unknown" />
+                <setInstallerVariable name="${type}" value="SysV">
+                    <ruleList>
+                        <compareValues value1="${pid1_exe}" logic="equals" value2="init" />
+                    </ruleList>
+                </setInstallerVariable>
+                <setInstallerVariable name="${type}" value="systemd">
+                    <ruleList>
+                        <compareValues value1="${pid1_exe}" logic="equals" value2="systemd" />
+                    </ruleList>
+                </setInstallerVariable>
+            </actionList>
+            <parameterList>
+                <stringParameter name="type" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="deleteEnv">
+            <actionList>
+                <deleteEnvironmentVariable>
+                    <name>${varName}</name>
+                    <scope>user</scope>
+                    <username>${user}</username>
+                </deleteEnvironmentVariable>
+            </actionList>
+            <parameterList>
+                <stringParameter name="varName" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="addEnv">
+            <actionList>
+                <addEnvironmentVariable>
+                    <name>${varName}</name>
+                    <scope>user</scope>
+                    <username>${user}</username>
+                    <value>${varValue}</value>
+                </addEnvironmentVariable>
+            </actionList>
+            <parameterList>
+                <stringParameter name="varName" value="" default="" />
+                <stringParameter name="varValue" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="removeSystemdService">
+            <actionList>
+                <logMessage text="enter removeSystemdService" />
+                <globalVariables names="${outPut}" />
+                <runProgram>
+                    <program>systemctl</program>
+                    <programArguments>disable ${name}.service</programArguments>
+                    <abortOnError>0</abortOnError>
+                    <showMessageOnError>0</showMessageOnError>
+                </runProgram>
+                <deleteFile path="${newsysconf_default}/${name}.service" />
+                <deleteFile path="${newsysconf_ubuntu}/${name}.service" />
+                <runProgram>
+                    <program>systemctl</program>
+                    <programArguments>daemon-reload</programArguments>
+                    <customErrorMessage>${msg(Installer.Errmsg.systemctlreload)}</customErrorMessage>
+                </runProgram>
+                <if>
+                    <conditionRuleList>
+                        <compareValues>
+                            <logic>equals</logic>
+                            <value1>${program_exit_code}</value1>
+                            <value2>0</value2>
+                        </compareValues>
+                    </conditionRuleList>
+                    <actionList>
+                        <formatString strPrefix="remove ${name}.service:" strSuffix="succ" outLine="currentLine" />
+                        <setInstallerVariable name="${outPut}" value="${currentLine}" />
+                    </actionList>
+                    <elseActionList>
+                        <formatString strPrefix="remove ${name}.service:" strSuffix="fail" outLine="currentLine" />
+                        <setInstallerVariable name="${outPut}" value="${currentLine}" />
+                    </elseActionList>
+                </if>
+                <logMessage text="leave removeSystemdService" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="name" value="" default="" />
+                <stringParameter name="outPut" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="removeMyService">
+            <actionList>
+                <logMessage text="enter removeMyService" />
+                <globalVariables names="${outstr}" />
+                <actionGroup>
+                    <actionList>
+                        <getServiceType type="serviceType" />
+                        <if>
+                            <conditionRuleList>
+                                <compareText text="${serviceType}" logic="equals" value="SysV" />
+                            </conditionRuleList>
+                            <actionList>
+                                <removeUnixService name="${name}" />
+                                <if>
+                                    <conditionRuleList>
+                                        <compareValues>
+                                            <logic>equals</logic>
+                                            <value1>${program_exit_code}</value1>
+                                            <value2>0</value2>
+                                        </compareValues>
+                                    </conditionRuleList>
+                                    <actionList>
+                                        <formatString strPrefix="remove ${name}.service:" strSuffix="succ" outLine="currentLine" />
+                                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                                    </actionList>
+                                    <elseActionList>
+                                        <formatString strPrefix="remove ${name}.service::" strSuffix="fail" outLine="currentLine" />
+                                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                                    </elseActionList>
+                                </if>
+                            </actionList>
+                        </if>
+                        <if>
+                            <conditionRuleList>
+                                <compareText text="${serviceType}" logic="equals" value="systemd" />
+                            </conditionRuleList>
+                            <actionList>
+                                <removeSystemdService name="${name}" outPut="currentLine" />
+                                <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                            </actionList>
+                        </if>
+                    </actionList>
+                    <ruleList>
+                        <isTrue value="${installer_is_root_install}" />
+                    </ruleList>
+                </actionGroup>
+                <logMessage text="leave removeMyService" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="name" value="" default="" />
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="startService">
+            <actionList>
+                <actionGroup>
+                    <actionList>
+                        <globalVariables names="${outstr}" />
+                        <runProgram>
+                            <!--in case did not reload /etc/init.d/${service_name} -->
+                            <abortOnError>0</abortOnError>
+                            <showMessageOnError>0</showMessageOnError>
+                            <program>systemctl</program>
+                            <programArguments>daemon-reload</programArguments>
+                        </runProgram>
+                        <runProgram>
+                            <customErrorMessage>${msg(Installer.Errmsg.startservice)}</customErrorMessage>
+                            <program>service</program>
+                            <programArguments>${name} start</programArguments>
+                            <onErrorActionList>
+                                <consoleWrite text="&#xA;error message:&#xA;${program_stdout}&#xA;" />
+                            </onErrorActionList>
+                        </runProgram>
+                        <if>
+                            <conditionRuleList>
+                                <compareValues>
+                                    <logic>equals</logic>
+                                    <value1>${program_exit_code}</value1>
+                                    <value2>0</value2>
+                                </compareValues>
+                            </conditionRuleList>
+                            <actionList>
+                                <formatString strPrefix="service ${name} start:" strSuffix="succ" outLine="currentLine" />
+                                <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                            </actionList>
+                            <elseActionList>
+                                <formatString strPrefix="service ${name} start:" strSuffix="fail" outLine="currentLine" />
+                                <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                            </elseActionList>
+                        </if>
+                    </actionList>
+                    <ruleList>
+                        <isTrue value="${installer_is_root_install}" />
+                    </ruleList>
+                </actionGroup>
+            </actionList>
+            <parameterList>
+                <stringParameter name="name" value="" default="" />
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <!--stop service-->
+        <actionDefinition name="stopService">
+            <actionList>
+                <logMessage text="enter stopService" />
+                <logMessage text="service ${name} stop" />
+                <actionGroup>
+                    <actionList>
+                        <runProgram>
+                            <program>service</program>
+                            <programArguments>${name} stop</programArguments>
+                            <abortOnError>0</abortOnError>
+                            <showMessageOnError>0</showMessageOnError>
+                        </runProgram>
+                        <if>
+                            <conditionRuleList>
+                                <compareValues value1="${program_exit_code}" logic="does_not_equal" value2="0" />
+                            </conditionRuleList>
+                            <actionList>
+                                <formatString strPrefix="service ${name} stop:" strSuffix="fail" outLine="currentLine" />
+                                <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                                <!--consoleWrite text="&#10;${msg(Installer.Errmsg.stopservice)}&#10;"/-->
+                                <!--exit exitCode="1"/-->
+                                <!--exit uninstallation-->
+                            </actionList>
+                            <elseActionList>
+                                <formatString strPrefix="service ${name} stop:" strSuffix="succ" outLine="currentLine" />
+                                <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                            </elseActionList>
+                        </if>
+                    </actionList>
+                    <ruleList>
+                        <isTrue value="${installer_is_root_install}" />
+                    </ruleList>
+                </actionGroup>
+                <logMessage text="leave stopService" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="name" value="" default="" />
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="getServiceStatus">
+            <actionList>
+                <globalVariables names="${status}" />
+                <runProgram>
+                    <program>service</program>
+                    <programArguments>${name} status</programArguments>
+                    <abortOnError>0</abortOnError>
+                    <showMessageOnError>0</showMessageOnError>
+                </runProgram>
+                <setInstallerVariable name="${status}" value="${program_exit_code}" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="name" value="" default="" />
+                <stringParameter name="status" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="addDefaultService">
+            <actionList>
+                <substitute>
+                    <files>${initFile}</files>
+                    <type>exact</type>
+                    <substitutionList>
+                        <substitution pattern="SYS_INSTALL_DIR" value="${installdir}" />
+                        <substitution pattern="SYS_USER" value="${user}" />
+                        <substitution pattern="SYS_SERVICE_NAME" value="${name}" />
+                    </substitutionList>
+                </substitute>
+                <addUnixService>
+                    <customErrorMessage>${msg(Installer.Errmsg.addservice)}</customErrorMessage>
+                    <name>${name}</name>
+                    <program>${initFile}</program>
+                </addUnixService>
+                <if>
+                    <conditionRuleList>
+                        <compareValues value1="${program_exit_code}" logic="does_not_equal" value2="0" />
+                    </conditionRuleList>
+                    <actionList>
+                        <formatString strPrefix="addService ${name}:" strSuffix="fail" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                        <!--consoleWrite text="&#10;${msg(Installer.Errmsg.stopservice)}&#10;"/-->
+                        <!--exit exitCode="1"/-->
+                        <!--exit uninstallation-->
+                    </actionList>
+                    <elseActionList>
+                        <formatString strPrefix="addService ${name}:" strSuffix="succ" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </elseActionList>
+                </if>
+                <deleteFile path="${systemdFile}" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="name" value="" default="" />
+                <stringParameter name="systemdFile" value="" default="" />
+                <stringParameter name="initFile" value="" default="" />
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="addSystemdService">
+            <actionList>
+                <substitute>
+                    <files>${systemdFile}</files>
+                    <type>exact</type>
+                    <substitutionList>
+                        <substitution pattern="SYS_INSTALL_DIR" value="${installdir}" />
+                        <substitution pattern="SYS_USER" value="${user}" />
+                        <substitution pattern="SYS_SERVICE_NAME" value="${name}" />
+                    </substitutionList>
+                </substitute>
+                <copyFile origin="${systemdFile}">
+                    <destination>${newsysconf_default}/${name}.service</destination>
+                    <ruleList>
+                        <fileTest condition="is_not_empty" path="${newsysconf_default}" />
+                    </ruleList>
+                </copyFile>
+                <copyFile origin="${systemdFile}">
+                    <destination>${newsysconf_ubuntu}/${name}.service</destination>
+                    <ruleList>
+                        <fileTest condition="is_not_empty" path="${newsysconf_ubuntu}" />
+                    </ruleList>
+                </copyFile>
+                <deleteFile path="${systemdfile}" />
+                <runProgram>
+                    <program>systemctl</program>
+                    <programArguments>daemon-reload</programArguments>
+                    <customErrorMessage>${msg(Installer.Errmsg.systemctlreload)}</customErrorMessage>
+                </runProgram>
+                <runProgram>
+                    <program>systemctl</program>
+                    <programArguments>enable ${name}.service</programArguments>
+                    <customErrorMessage>${msg(Installer.Errmsg.addservice)}</customErrorMessage>
+                </runProgram>
+                <if>
+                    <conditionRuleList>
+                        <compareValues value1="${program_exit_code}" logic="does_not_equal" value2="0" />
+                    </conditionRuleList>
+                    <actionList>
+                        <formatString strPrefix="addService ${name}:" strSuffix="fail" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                        <!--consoleWrite text="&#10;${msg(Installer.Errmsg.stopservice)}&#10;"/-->
+                        <!--exit exitCode="1"/-->
+                        <!--exit uninstallation-->
+                    </actionList>
+                    <elseActionList>
+                        <formatString strPrefix="addService ${name}:" strSuffix="succ" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </elseActionList>
+                </if>
+            </actionList>
+            <parameterList>
+                <stringParameter name="name" value="" default="" />
+                <stringParameter name="systemdFile" value="" default="" />
+                <stringParameter name="initFile" value="" default="" />
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="addMyService">
+            <actionList>
+                <actionGroup>
+                    <actionList>
+                        <getServiceType type="serviceType" />
+                        <if>
+                            <conditionRuleList>
+                                <compareText text="${serviceType}" logic="equals" value="SysV" />
+                            </conditionRuleList>
+                            <actionList>
+                                <addDefaultService>
+                                    <name>${name}</name>
+                                    <systemdFile>${systemdFile}</systemdFile>
+                                    <initFile>${initFile}</initFile>
+                                    <outstr>currentLine</outstr>
+                                </addDefaultService>
+                                <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                            </actionList>
+                        </if>
+                        <if>
+                            <conditionRuleList>
+                                <compareText text="${serviceType}" logic="equals" value="systemd" />
+                            </conditionRuleList>
+                            <actionList>
+                                <addSystemdService>
+                                    <name>${name}</name>
+                                    <systemdFile>${systemdFile}</systemdFile>
+                                    <initFile>${initFile}</initFile>
+                                    <outstr>currentLine</outstr>
+                                </addSystemdService>
+                                <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                            </actionList>
+                        </if>
+                    </actionList>
+                    <ruleList>
+                        <isTrue value="${installer_is_root_install}" />
+                    </ruleList>
+                </actionGroup>
+            </actionList>
+            <parameterList>
+                <stringParameter name="name" value="" default="" />
+                <stringParameter name="systemdFile" value="" default="" />
+                <stringParameter name="initFile" value="" default="" />
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="createSoftLink">
+            <actionList>
+                <createSymLink linkName="${linkName}">
+                    <target>${target}</target>
+                </createSymLink>
+                <runProgram>
+                    <program>chown</program>
+                    <programArguments>-h ${user}:${groupname} ${linkName}</programArguments>
+                    <ruleList>
+                        <isTrue value="${enableUser}" />
+                    </ruleList>
+                </runProgram>
+            </actionList>
+            <parameterList>
+                <stringParameter name="linkName" value="" default="" />
+                <stringParameter name="target" value="" default="" />
+                <stringParameter name="enableUser" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="pathMaintain">
+            <actionList>
+                <stringModify>
+                    <variable>installdir</variable>
+                    <logic>trim</logic>
+                    <text>${installdir}</text>
+                </stringModify>
+                <throwError>
+                    <text>${msg(Installer.Errmsg.prefix.check)}</text>
+                    <ruleList>
+                        <compareText logic="contains" text="${installdir}" value=" " />
+                    </ruleList>
+                </throwError>
+                <!--remove last '/' in installdir-->
+                <setInstallerVariableFromRegEx>
+                    <name>installdir</name>
+                    <pattern>/+$</pattern>
+                    <substitution />
+                    <text>${installdir}</text>
+                </setInstallerVariableFromRegEx>
+                <!--remove last '\' in installdir-->
+                <setInstallerVariableFromRegEx>
+                    <name>installdir</name>
+                    <pattern>\\+$</pattern>
+                    <substitution />
+                    <text>${installdir}</text>
+                </setInstallerVariableFromRegEx>
+                <pathManipulation>
+                    <action>absolutize</action>
+                    <path>${installdir}</path>
+                    <variable>installdir</variable>
+                </pathManipulation>
+            </actionList>
+        </actionDefinition>
+        <actionDefinition name="genChoices">
+            <actionList>
+                <globalVariables names="${optionText}" />
+                <globalVariables names="${installationNum}" />
+                <globalVariables names="${oldInstalldir}" />
+                <setInstallerVariable name="installation_num" />
+                <setInstallerVariable name="pathPrefix" value="/etc/default" />
+                <setInstallerVariable name="twice" value="false" />
+                <setInstallerVariable name="text" value="" />
+                <setInstallerVariable name="filenamePrefix" value="${origin_sys_conf_file}" />
+                <while>
+                    <actionList>
+                        <!--获取旧版本版本信息列表-->
+                        <setInstallerVariableFromScriptOutput>
+                            <name>installInfos</name>
+                            <exec>find</exec>
+                            <execArgs>${pathPrefix} -name "${filenamePrefix}*" | xargs grep -E "INSTALL_DIR|VERSION" | awk -F = '{print $2}'</execArgs>
+                        </setInstallerVariableFromScriptOutput>
+                        <!--将旧版本安装路径列表添加到可选项列表中-->
+                        <foreach variables="fileds" values="${installInfos}">
+                            <actionList>
+                                <continue>
+                                    <ruleList>
+                                        <compareText text="${fileds}" logic="contains" value="/" />
+                                        <fileTest path="${fileds}/bin" condition="is_empty" />
+                                    </ruleList>
+                                </continue>
+                                <if>
+                                    <conditionRuleList>
+                                        <compareText text="${fileds}" logic="contains" value="/" />
+                                    </conditionRuleList>
+                                    <actionList>
+                                        <!---处理安装路径-->
+                                        <setInstallerVariable name="show_text" value="${show_text}    ${fileds}" />
+                                        <setInstallerVariable name="${oldInstalldir}" value="${fileds}" />
+                                    </actionList>
+                                    <elseActionList>
+                                        <!---处理版本信息-->
+                                        <setInstallerVariableFromRegEx name="show_text" pattern="'" text="${fileds}" />
+                                        <continue />
+                                    </elseActionList>
+                                </if>
+                                <setInstallerVariable name="text" value="${text}&#xA;${fileds}=${show_text}" />
+                                <mathExpression>
+                                    <text>${installation_num} + 1</text>
+                                    <variable>installation_num</variable>
+                                </mathExpression>
+                            </actionList>
+                        </foreach>
+                        <break>
+                            <ruleEvaluationLogic>or</ruleEvaluationLogic>
+                            <ruleList>
+                                <isTrue value="${installer_is_root_install}" />
+                                <isTrue value="${twice}" />
+                            </ruleList>
+                        </break>
+                        <setInstallerVariable name="pathPrefix" value="${user_home_directory}" />
+                        <setInstallerVariable name="twice" value="true" />
+                        <setInstallerVariable name="filenamePrefix" value=".${origin_sys_conf_file}" />
+                    </actionList>
+                </while>
+                <!--指定installmode时不需要other选项-->
+                <setInstallerVariable name="fileds" value="" />
+                <setInstallerVariable name="show_text" value="other option" />
+                <setInstallerVariable name="${optionText}" value="${text}&#xA;${fileds}=${show_text}" />
+                <setInstallerVariable name="${installationNum}" value="${installation_num}" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="oldInstalldir" value="" default="" />
+                <stringParameter name="installationNum" value="" default="" />
+                <stringParameter name="optionText" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="runScriptWithExit">
+            <actionList>
+                <globalVariables names="${outstr}" />
+                <setInstallerVariableFromRegEx name="fileName" pattern=".+/(.+)$" substitution="\1" text="${scriptFile}" />
+                <if>
+                    <conditionRuleEvaluationLogic>or</conditionRuleEvaluationLogic>
+                    <conditionRuleList>
+                        <isFalse value="${privilege}" />
+                        <ruleGroup ruleEvaluationLogic="and">
+                            <ruleList>
+                                <isTrue value="${privilege}" />
+                                <isTrue value="${installer_is_root_install}" />
+                            </ruleList>
+                        </ruleGroup>
+                    </conditionRuleList>
+                    <actionList>
+                        <runProgram>
+                            <program>${scriptFile}</program>
+                            <programArguments>${parameters}</programArguments>
+                            <abortOnError>0</abortOnError>
+                            <showMessageOnError>0</showMessageOnError>
+                        </runProgram>
+                        <if>
+                            <conditionRuleList>
+                                <compareValues value1="${program_exit_code}" logic="does_not_equal" value2="0" />
+                            </conditionRuleList>
+                            <actionList>
+                                <formatString strPrefix="exec ${fileName}:" strSuffix="fail" outLine="currentLine" />
+                                <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                                <consoleWrite text="&#xA;${program_stdout}&#xA;" />
+                                <consoleWrite text="&#xA;${program_stderr}&#xA;" />
+                                <exit exitCode="1" />
+                            </actionList>
+                            <elseActionList>
+                                <formatString strPrefix="exec ${fileName}:" strSuffix="succ" outLine="currentLine" />
+                                <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                            </elseActionList>
+                        </if>
+                    </actionList>
+                    <elseActionList>
+                        <formatString strPrefix="exec ${scriptFile} ${parameters}:" strSuffix="skip" outLine="currentLine" />
+                        <setInstallerVariable name="${outstr}" value="${currentLine}" />
+                    </elseActionList>
+                </if>
+            </actionList>
+            <parameterList>
+                <stringParameter name="scriptFile" value="" default="" />
+                <stringParameter name="parameters" value="" default="" />
+                <stringParameter name="outstr" value="" default="" />
+                <stringParameter name="privilege" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="getPrevVersionInfo">
+            <actionList>
+                <logMessage text="enter getPrevVersionInfo" />
+                <globalVariables names="${pervProductType}" />
+                <globalVariables names="${pervProductVersion}" />
+                <globalVariables names="${pervGitVersion}" />
+                <actionGroup>
+                    <actionList>
+                        <readFile path="${versionFile}" name="version_content" />
+                        <setInstallerVariable name="${pervProductType}" value="C" persist="1" />
+                        <setInstallerVariable name="${pervProductType}" value="E" persist="1">
+                            <ruleList>
+                                <compareText text="${version_content}" logic="contains" value="Enterprise" />
+                            </ruleList>
+                        </setInstallerVariable>
+                        <logMessage text="pervProductType=${pervProductType}" />
+                        <setInstallerVariableFromRegEx>
+                            <name>first_line</name>
+                            <pattern>^([^\n]*)(\n|$).*</pattern>
+                            <substitution>\1</substitution>
+                            <text>${version_content}</text>
+                        </setInstallerVariableFromRegEx>
+                        <setInstallerVariableFromRegEx>
+                            <name>version_content</name>
+                            <pattern>^[^\n]*(\n|$)(.*)</pattern>
+                            <substitution>\2</substitution>
+                            <text>${version_content}</text>
+                        </setInstallerVariableFromRegEx>
+                        <setInstallerVariableFromRegEx>
+                            <name>git_version</name>
+                            <pattern>^([^\n]*)(\n|$).*</pattern>
+                            <substitution>\1</substitution>
+                            <text>${version_content}</text>
+                        </setInstallerVariableFromRegEx>
+                        <setInstallerVariableFromRegEx>
+                            <name>version_content</name>
+                            <pattern>^[^\n]*(\n|$)(.*)</pattern>
+                            <substitution>\2</substitution>
+                            <text>${version_content}</text>
+                        </setInstallerVariableFromRegEx>
+                        <setInstallerVariableFromRegEx>
+                            <name>git_version</name>
+                            <pattern>^([^\n]*)(\n|$).*</pattern>
+                            <substitution>\1</substitution>
+                            <text>${version_content}</text>
+                            <ruleList>
+                                <compareText text="${git_version}" logic="does_not_contain" value="Git version" />
+                            </ruleList>
+                        </setInstallerVariableFromRegEx>
+                        <setInstallerVariableFromRegEx>
+                            <name>version_content</name>
+                            <pattern>^[^\n]*(\n|$)(.*)</pattern>
+                            <substitution>\2</substitution>
+                            <text>${version_content}</text>
+                            <ruleList>
+                                <compareText text="${git_version}" logic="does_not_contain" value="Git version" />
+                            </ruleList>
+                        </setInstallerVariableFromRegEx>
+                        <setInstallerVariableFromRegEx>
+                            <name>perv_product_version</name>
+                            <pattern>^.+:(.+)$</pattern>
+                            <substitution>\1</substitution>
+                            <text>${first_line}</text>
+                        </setInstallerVariableFromRegEx>
+                        <setInstallerVariableFromRegEx>
+                            <name>perv_git_version</name>
+                            <pattern>^.+:(.+)$</pattern>
+                            <substitution>\1</substitution>
+                            <text>${git_version}</text>
+                        </setInstallerVariableFromRegEx>
+                        <logMessage text="pervProductType=${perv_product_version}" />
+                        <logMessage text="pervProductType=${perv_git_version}" />
+                        <stringModify logic="trim" text="${perv_product_version}" variable="${pervProductVersion}" />
+                        <stringModify logic="trim" text="${perv_git_version}" variable="${pervGitVersion}" />
+                    </actionList>
+                    <ruleList>
+                        <fileTest condition="exists" path="${versionFile}" />
+                    </ruleList>
+                </actionGroup>
+                <logMessage text="leave getPrevVersionInfo" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="versionFile" value="${installdir}/VERSION" default="${installdir}/VERSION" />
+                <stringParameter name="pervProductType" value="" default="" />
+                <stringParameter name="pervProductVersion" value="" default="finish" />
+                <stringParameter name="pervGitVersion" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="generateSysConf">
+            <actionList>
+                <deleteFile path="${sysConfFile}" />
+                <touchFile path="${sysConfFile}" />
+                <changeOwnerAndGroup>
+                    <files>${sysConfFile}</files>
+                    <group>${groupname}</group>
+                    <owner>${user}</owner>
+                    <ruleList>
+                        <isTrue value="${enableUser}" />
+                    </ruleList>
+                </changeOwnerAndGroup>
+                <addFilesToUninstaller files="${sysConfFile}" />
+                <changePermissions files="${sysConfFile}" permissions="0644" />
+                <propertiesFileSet>
+                    <file>${sysConfFile}</file>
+                    <key>NAME</key>
+                    <value>${service_name}</value>
+                    <ruleList>
+                        <isTrue value="${enableUser}" />
+                    </ruleList>
+                </propertiesFileSet>
+                <propertiesFileSet>
+                    <file>${sysConfFile}</file>
+                    <key>VERSION</key>
+                    <value>${product_version}</value>
+                </propertiesFileSet>
+                <propertiesFileSet>
+                    <file>${sysConfFile}</file>
+                    <key>USER</key>
+                    <value>${user}</value>
+                    <ruleList>
+                        <isTrue value="${enableUser}" />
+                    </ruleList>
+                </propertiesFileSet>
+                <propertiesFileSet>
+                    <file>${sysConfFile}</file>
+                    <key>USER</key>
+                    <value>${env(USER)}</value>
+                    <ruleList>
+                        <isFalse value="${enableUser}" />
+                    </ruleList>
+                </propertiesFileSet>
+                <propertiesFileSet>
+                    <file>${sysConfFile}</file>
+                    <key>INSTALL_DIR</key>
+                    <value>${installdir}</value>
+                </propertiesFileSet>
+                <setInstallerVariable name="md5sum" value="0000" />
+                <setInstallerVariableFromScriptOutput>
+                    <exec>md5sum</exec>
+                    <execArgs>"${installer_pathname}" | cut -c 1-32</execArgs>
+                    <name>md5sum</name>
+                </setInstallerVariableFromScriptOutput>
+                <propertiesFileSet>
+                    <file>${sysConfFile}</file>
+                    <key>MD5</key>
+                    <value>${md5sum}</value>
+                </propertiesFileSet>
+                <addTextToFile>
+                    <!--Linefeed at the end of the file-->
+                    <file>${sysConfFile}</file>
+                    <text />
+                </addTextToFile>
+            </actionList>
+            <parameterList>
+                <stringParameter name="enableUser" value="true" default="" />
+                <stringParameter name="sysConfFile" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="getPrevUser">
+            <actionList>
+                <logMessage text="enter getPrevUser " />
+                <globalVariables names="${user}" />
+                <setInstallerVariable name="current_user" value="" />
+                <actionGroup>
+                    <actionList>
+                        <propertiesFileGet>
+                            <file>${sysConfFile}</file>
+                            <key>USER</key>
+                            <variable>current_user</variable>
+                            <ruleList>
+                                <propertiesFileTest>
+                                    <path>${sysConfFile}</path>
+                                    <key>USER</key>
+                                    <logic>exists</logic>
+                                </propertiesFileTest>
+                            </ruleList>
+                        </propertiesFileGet>
+                        <logMessage text="current_user=${current_user} " />
+                        <setInstallerVariable name="${user}" value="${current_user}" />
+                    </actionList>
+                    <ruleList>
+                        <fileTest path="${sysConfFile}" condition="exists" />
+                    </ruleList>
+                </actionGroup>
+                <logMessage text="leave getPrevUser " />
+            </actionList>
+            <parameterList>
+                <stringParameter name="user" value="" default="" />
+                <stringParameter name="sysConfFile" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="getPrevServiceName">
+            <actionList>
+                <logMessage text="enter getPrevServiceName" />
+                <globalVariables names="${serviceName}" />
+                <actionGroup>
+                    <actionList>
+                        <propertiesFileGet>
+                            <file>${sysConfFile}</file>
+                            <key>NAME</key>
+                            <variable>${serviceName}</variable>
+                            <ruleList>
+                                <propertiesFileTest>
+                                    <path>${sysConfFile}</path>
+                                    <key>NAME</key>
+                                    <logic>exists</logic>
+                                </propertiesFileTest>
+                            </ruleList>
+                        </propertiesFileGet>
+                        <logMessage text="${sysConfFile} NAME=${serviceName}" />
+                    </actionList>
+                    <ruleList>
+                        <fileTest path="${sysConfFile}" condition="exists" />
+                    </ruleList>
+                </actionGroup>
+                <logMessage text="leave getPrevServiceName" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="serviceName" value="" default="" />
+                <stringParameter name="sysConfFile" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="procBackup">
+            <actionList>
+                <logMessage text="enter procBackup" />
+                <setInstallerVariableFromScriptOutput>
+                    <name>backup_directorys</name>
+                    <exec>ls</exec>
+                    <execArgs>-tr</execArgs>
+                    <workingDirectory>${installdir}/rollback</workingDirectory>
+                </setInstallerVariableFromScriptOutput>
+                <setInstallerVariable name="backup_directory_count" value="0" />
+                <setInstallerVariable name="limit_backup_directory_count" value="3" />
+                <foreach variables="backup_directory">
+                    <values>${backup_directorys}</values>
+                    <actionList>
+                        <mathExpression>
+                            <text>${backup_directory_count}+1</text>
+                            <variable>backup_directory_count</variable>
+                        </mathExpression>
+                    </actionList>
+                </foreach>
+                <logMessage text="backup_directory_count=${backup_directory_count}" />
+                <foreach variables="backup_directory">
+                    <values>${backup_directorys}</values>
+                    <actionList>
+                        <setInstallerVariable name="full_backup_directory" value="${installdir}/rollback/${backup_directory}" />
+                        <logMessage text="proc ${full_backup_directory}" />
+                        <deleteFile path="${full_backup_directory}">
+                            <ruleList>
+                                <fileTest path="${full_backup_directory}" condition="exists" />
+                                <compareValues value1="${backup_directory_count}" logic="greater" value2="${limit_backup_directory_count}" />
+                            </ruleList>
+                        </deleteFile>
+                        <mathExpression>
+                            <text>${backup_directory_count}-1</text>
+                            <variable>backup_directory_count</variable>
+                        </mathExpression>
+                    </actionList>
+                </foreach>
+                <logMessage text="leave procBackup" />
+            </actionList>
+        </actionDefinition>
+        <actionDefinition name="genBasicInfo">
+            <actionList>
+                <logMessage text="enter genBasicInfo" />
+                <globalVariables names="${outstr}" />
+                <formatString strPrefix="productname:" strSuffix="${product_name}" outLine="currentLine" />
+                <setInstallerVariable name="basicinfo" value="${currentLine}" />
+                <formatString strPrefix="stage:" strSuffix="${stage}" outLine="currentLine" />
+                <setInstallerVariable name="basicinfo" value="${basicinfo}${currentLine}" />
+                <formatString strPrefix="status:" strSuffix="${status}" outLine="currentLine" />
+                <setInstallerVariable name="basicinfo" value="${basicinfo}${currentLine}" />
+                <logMessage text="genBasicInfo: stage=${stage}" />
+                <if>
+                    <conditionRuleList>
+                        <compareText text="${stage}" logic="does_not_equal" value="normal" />
+                    </conditionRuleList>
+                    <actionList>
+                        <formatString strPrefix="previous version:" strSuffix="${perv_product_version}" outLine="currentLine" />
+                        <setInstallerVariable name="basicinfo" value="${basicinfo}${currentLine}" />
+                        <formatString strPrefix="previous Git version:" strSuffix="${perv_git_version}" outLine="currentLine" />
+                        <setInstallerVariable name="basicinfo" value="${basicinfo}${currentLine}" />
+                    </actionList>
+                </if>
+                <formatString strPrefix="current version:" strSuffix="${product_version}" outLine="currentLine" />
+                <setInstallerVariable name="basicinfo" value="${basicinfo}${currentLine}" />
+                <setInstallerVariable name="version_file" value="${installdir}/VERSION" />
+                <setInstallerVariable name="version_file" value="${installdir}/upgrade/VERSION">
+                    <ruleList>
+                        <fileTest path="${installdir}/upgrade/VERSION" condition="exists" />
+                    </ruleList>
+                </setInstallerVariable>
+                <logMessage text="genBasicInfo: version_file=${version_file}" />
+                <getPrevVersionInfo>
+                    <versionFile>${version_file}</versionFile>
+                    <pervProductType>perv_product_type</pervProductType>
+                    <pervProductVersion>perv_product_version</pervProductVersion>
+                    <pervGitVersion>perv_git_version</pervGitVersion>
+                </getPrevVersionInfo>
+                <formatString strPrefix="current Git version:" strSuffix="${perv_git_version}" outLine="currentLine" />
+                <setInstallerVariable name="basicinfo" value="${basicinfo}${currentLine}" />
+                <setInstallerVariable name="${outstr}" value="${basicinfo}" />
+                <logMessage text="leave genBasicInfo" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="status" value="" default="finish" />
+                <stringParameter name="outstr" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+    </functionDefinitionList>
+    <preInitializationActionList>
+        <logMessage text="enter main preInitializationActionList" />
+        <createTimeStamp>
+            <variable>time</variable>
+            <format>%Y-%m-%d-%H_%M_%S</format>
+        </createTimeStamp>
+        <setInstallerVariable name="stage" value="" />
+        <setInstallerVariable name="finish" value="false" />
+        <setInstallerVariable name="exist_installation" value="false" />
+        <setInstallerVariable name="project.rollbackBackupDirectory" value="${installdir}/rollback/BackupDir_${time}" />
+        <setInstallerVariable name="add_user_done" value="false" />
+        <setInstallerVariable name="add_service_done" value="false" persist="1" />
+        <setInstallerVariable name="add_group_done" value="false" />
+        <setInstallerVariable name="add_sysconf_done" value="false" />
+        <setInstallerVariable name="old_installation_num" value="0" />
+        <setInstallerVariable name="service_name" value="" persist="1" />
+        <setInstallerVariable name="sys_conf_file" value="" persist="1" />
+        <setInstallerVariable name="newsysconf_default" value="/usr/lib/systemd/system" persist="1" />
+        <setInstallerVariable name="newsysconf_ubuntu" value="/lib/systemd/system" persist="1" />
+        <setInstallerVariable name="perv_git_version" value="" persist="1" />
+        <setInstallerVariable name="product_type" value="C" persist="1" />
+        <setInstallerVariable name="product_type" value="E" persist="1">
+            <ruleList>
+                <compareText text="${enterprise}" logic="contains" value="enterprise" />
+            </ruleList>
+        </setInstallerVariable>
+        <setInstallerVariable name="perv_product_version" value="" persist="1" />
+        <setInstallerVariable name="perv_product_type" value="" persist="1" />
+        <setInstallerVariable name="enable_user">
+            <value>true</value>
+        </setInstallerVariable>
+        <setInstallerVariable name="enable_service">
+            <value>true</value>
+        </setInstallerVariable>
+        <setInstallerVariable name="origin_service_name">
+            <value>sequoiadb-dds-guard</value>
+        </setInstallerVariable>
+        <setInstallerVariable name="service_name" persist="1">
+            <value>sequoiadb-dds-guard</value>
+        </setInstallerVariable>
+        <logMessage text="enable_user=${enable_user} enable_service=${enable_service} service_name=${service_name}" />
+        <setInstallerVariable name="install_report" value="**********************************************************************&#xA;" />
+        <setInstallerVariable name="install_report" value="${install_report}                     System Installation Report      &#xA;" />
+        <setInstallerVariable name="install_report" value="${install_report}**********************************************************************&#xA;" />
+        <setInstallerVariable name="checkitem" value="Checking items: &#xA;" />
+        <setInstallerVariable name="checkitem" value="${checkitem}----------------------------------------------------------------------&#xA;" />
+        <setInstallerVariable name="actionitem" value="Action items: &#xA;" />
+        <setInstallerVariable name="actionitem" value="${actionitem}----------------------------------------------------------------------&#xA;" />
+        <setInstallerVariable name="privilege" value="false" persist="1" />
+        <setInstallerVariable name="privilege" persist="1">
+            <value>true</value>
+        </setInstallerVariable>
+        <setInstallerVariable name="privilege" value="true" persist="1">
+            <ruleEvaluationLogic>or</ruleEvaluationLogic>
+            <ruleList>
+                <isTrue value="${enable_service}" />
+                <isTrue value="${enable_user}" />
+            </ruleList>
+        </setInstallerVariable>
+        <setInstallerVariable name="old_installdir" value="" persist="1" />
+        <if>
+            <conditionRuleList>
+                <compareTextLength>
+                    <text>${sub_product_name}</text>
+                    <logic>equals</logic>
+                    <length>0</length>
+                </compareTextLength>
+            </conditionRuleList>
+            <actionList>
+                <setInstallerVariable name="product_name" value="${product_shortname}" />
+            </actionList>
+            <elseActionList>
+                <setInstallerVariable name="product_name" value="${product_shortname}-${sub_product_name}" />
+            </elseActionList>
+        </if>
+        <logMessage text="privilege=${privilege} product_name=${product_name}" />
+        <logMessage text="leave main preInitializationActionList" />
+    </preInitializationActionList>
+    <initializationActionList>
+        <logMessage text="enter main initializationActionList" />
+        <actionGroup>
+            <actionList>
+                <consoleWrite text="${msg(Installer.Errormsg.privilege)} &#xA;" />
+                <exit exitCode="1" />
+            </actionList>
+            <ruleList>
+                <isTrue value="${root_install_only}" />
+                <isFalse value="${installer_is_root_install}" />
+            </ruleList>
+        </actionGroup>
+        <setInstallerVariable name="temp_directory" value="${system_temp_directory}/${product_name}${time}" />
+        <createDirectory>
+            <path>${temp_directory}</path>
+        </createDirectory>
+        <logMessage text="leave main initializationActionList" />
+    </initializationActionList>
+    <preInstallationActionList>
+        <logMessage text="enter main preInstallationActionList" />
+        <!--parameter passed in command line, should not ask again in dialog or gui-->
+        <setInstallerVariable name="parameter(installdir).ask" value="0">
+            <ruleList>
+                <compareText text="${installer_command_line_arguments}" value="--prefix" logic="contains" />
+            </ruleList>
+        </setInstallerVariable>
+        <if>
+            <conditionRuleList>
+                <compareText text="${installer_command_line_arguments}" value="--prefix" logic="contains" />
+            </conditionRuleList>
+            <actionList>
+                <pathMaintain />
+            </actionList>
+        </if>
+        <if>
+            <conditionRuleList>
+                <compareText text="${installer_command_line_arguments}" value="--prefix" logic="does_not_contain" />
+            </conditionRuleList>
+            <actionList>
+                <setInstallerVariable name="option_text" value="" />
+                <if>
+                    <conditionRuleList>
+                        <isTrue value="${supportmultversion}" />
+                    </conditionRuleList>
+                    <actionList>
+                        <genChoices>
+                            <optionText>option_text</optionText>
+                            <installationNum>old_installation_num</installationNum>
+                            <oldInstalldir>old_installdir</oldInstalldir>
+                        </genChoices>
+                        <addChoiceOptionsFromText>
+                            <name>choices</name>
+                            <text>${option_text}</text>
+                        </addChoiceOptionsFromText>
+                    </actionList>
+                </if>
+            </actionList>
+        </if>
+        <if>
+            <conditionRuleList>
+                <compareValues logic="equals" value1="${sys_conf_file}" value2="" />
+            </conditionRuleList>
+            <actionList>
+                <getSysConfFilename>
+                    <originSysConfFile>${origin_sys_conf_file}</originSysConfFile>
+                    <supportMulVersion>${supportmultversion}</supportMulVersion>
+                    <sysConfFile>sys_conf_file</sysConfFile>
+                </getSysConfFilename>
+            </actionList>
+        </if>
+        <logMessage text="sys_conf_file=${sys_conf_file}" />
+        <if>
+            <conditionRuleList>
+                <fileTest condition="exists" path="${sys_conf_file}" />
+            </conditionRuleList>
+            <actionList>
+                <propertiesFileGet>
+                    <file>${sys_conf_file}</file>
+                    <key>INSTALL_DIR</key>
+                    <variable>old_installdir</variable>
+                    <ruleList>
+                        <propertiesFileTest>
+                            <path>${sys_conf_file}</path>
+                            <key>INSTALL_DIR</key>
+                            <logic>exists</logic>
+                        </propertiesFileTest>
+                    </ruleList>
+                </propertiesFileGet>
+            </actionList>
+        </if>
+        <logMessage text="installdir=${old_installdir}" />
+        <setInstallerVariable>
+            <name>exist_installation</name>
+            <value>true</value>
+            <ruleList>
+                <fileTest condition="exists" path="${old_installdir}" />
+                <fileTest condition="exists" path="${old_installdir}/uninstall" />
+                <fileTest condition="exists" path="${sys_conf_file}" />
+            </ruleList>
+        </setInstallerVariable>
+        <logMessage text="exist_installation=${exist_installation} installdir=${installdir}" />
+        <throwError>
+            <text>${msg(Upgrader.Errmsg.noinstallation)}</text>
+            <ruleList>
+                <compareText text="${installer_command_line_arguments}" value="--prefix" logic="contains" />
+                <isTrue value="${exist_installation}" />
+                <compareText logic="does_not_equal" text="${installdir}" value="${old_installdir}" />
+            </ruleList>
+        </throwError>
+        <actionGroup>
+            <actionList>
+                <setInstallerVariable name="parameter(installdir).ask" value="0" />
+                <setInstallerVariable name="installdir" value="${old_installdir}" />
+            </actionList>
+            <ruleList>
+                <isTrue value="${exist_installation}" />
+            </ruleList>
+        </actionGroup>
+        <setInstallerVariable name="parameter(installmode).ask" value="0">
+            <ruleList>
+                <compareText text="${installer_command_line_arguments}" value="--installmode" logic="contains" />
+            </ruleList>
+        </setInstallerVariable>
+        <setInstallerVariable name="parameter(privileged).ask" value="0">
+            <ruleList>
+                <compareText text="${installer_command_line_arguments}" value="--privileged" logic="contains" />
+            </ruleList>
+        </setInstallerVariable>
+        <setInstallerVariable name="parameter(user).ask" value="0">
+            <ruleList>
+                <compareText text="${installer_command_line_arguments}" value="--user" logic="contains" />
+            </ruleList>
+        </setInstallerVariable>
+        <setInstallerVariable name="parameter(groupname).ask" value="0">
+            <ruleList>
+                <compareText text="${installer_command_line_arguments}" value="--groupname" logic="contains" />
+            </ruleList>
+        </setInstallerVariable>
+        <setInstallerVariable name="parameter(password).ask" value="0">
+            <ruleEvaluationLogic>or</ruleEvaluationLogic>
+            <ruleList>
+                <compareText text="${installer_command_line_arguments}" value="--password" logic="contains" />
+                <compareText text="${installer_command_line_arguments}" value="--userpasswd" logic="contains" />
+            </ruleList>
+        </setInstallerVariable>
+        <logMessage text="leave main preInstallationActionList" />
+    </preInstallationActionList>
+    <parameterList>
+        <stringParameter name="sub_product_name" ask="0">
+            <value />
+        </stringParameter>
+        <stringParameter name="hybrid" value="" ask="0" />
+        <stringParameter name="enterprise" value="" ask="0" />
+        <stringParameter name="supportmultversion" ask="0">
+            <value>false</value>
+        </stringParameter>
+        <stringParameter name="origin_sys_conf_file" ask="0">
+            <value>sequoiadb-dds</value>
+        </stringParameter>
+        <stringParameter name="root_install_only" ask="0">
+            <value>true</value>
+        </stringParameter>
+        <stringParameter name="privilege" ask="0">
+            <value>true</value>
+        </stringParameter>
+        <booleanParameter name="show_license" ask="0">
+            <value>false</value>
+        </booleanParameter>
+        <stringParameter name="origin_full_path" value="${build_project_directory}/${origin_path}" ask="0" />
+        <!--keep variable in both running time and building time-->
+        <choiceParameter name="choices">
+            <insertBefore>installdir</insertBefore>
+            <explanation>${msg(Installer.Parameter.installdir.explanation)}</explanation>
+            <cliOptionShow>0</cliOptionShow>
+            <ruleList>
+                <compareText text="${installer_command_line_arguments}" value="--prefix" logic="does_not_contain" />
+                <compareValues logic="greater" value1="${old_installation_num}" value2="0" />
+            </ruleList>
+            <postShowPageActionList>
+                <setInstallerVariable>
+                    <name>installdir</name>
+                    <value>${choices}</value>
+                    <ruleList>
+                        <compareValues logic="does_not_equal" value1="${choices}" value2="" />
+                    </ruleList>
+                </setInstallerVariable>
+                <getSysConfFilename>
+                    <originSysConfFile>${origin_sys_conf_file}</originSysConfFile>
+                    <supportMulVersion>${supportmultversion}</supportMulVersion>
+                    <sysConfFile>sys_conf_file</sysConfFile>
+                </getSysConfFilename>
+                <setInstallerVariable>
+                    <name>exist_installation</name>
+                    <value>true</value>
+                    <ruleList>
+                        <fileTest condition="exists" path="${sys_conf_file}" />
+                        <fileTest condition="exists" path="${installdir}" />
+                        <fileTest condition="exists" path="${installdir}/uninstall" />
+                    </ruleList>
+                </setInstallerVariable>
+            </postShowPageActionList>
+        </choiceParameter>
+        <directoryParameter name="installdir">
+            <insertAfter>choices</insertAfter>
+            <description>Installer.Parameter.installdir.description</description>
+            <explanation>Installer.Parameter.installdir.explanation</explanation>
+            <value />
+            <default>${platform_install_prefix}/${product_shortname}/${sub_product_name}</default>
+            <ask>yes</ask>
+            <cliOptionName>prefix</cliOptionName>
+            <mustBeWritable>yes</mustBeWritable>
+            <width>40</width>
+            <postShowPageActionList>
+                <pathMaintain />
+                <getSysConfFilename>
+                    <originSysConfFile>${origin_sys_conf_file}</originSysConfFile>
+                    <supportMulVersion>${supportmultversion}</supportMulVersion>
+                    <sysConfFile>sys_conf_file</sysConfFile>
+                </getSysConfFilename>
+                <setInstallerVariable>
+                    <name>exist_installation</name>
+                    <value>true</value>
+                    <ruleList>
+                        <fileTest condition="exists" path="${sys_conf_file}" />
+                        <fileTest condition="exists" path="${installdir}" />
+                        <fileTest condition="exists" path="${installdir}/uninstall" />
+                    </ruleList>
+                </setInstallerVariable>
+            </postShowPageActionList>
+        </directoryParameter>
+        <choiceParameter name="installmode">
+            <insertAfter>installdir</insertAfter>
+            <value />
+            <default />
+            <cliOptionText>${msg(Upgrader.Parameter.upgrade.explanation)}</cliOptionText>
+            <cliOptionName>installmode</cliOptionName>
+            <description>${msg(Installer.Parameter.upgrade.description)}</description>
+            <explanation>${msg(Installer.Parameter.upgrade.explanation)}</explanation>
+            <optionList>
+                <option>
+                    <text>upgrade</text>
+                    <value>upgrade</value>
+                </option>
+                <option>
+                    <text>cover</text>
+                    <value>cover</value>
+                </option>
+            </optionList>
+            <validationActionList>
+                <setInstallerVariable name="privilege" persist="1">
+                    <value>true</value>
+                    <ruleList>
+                        <compareText logic="equals" text="${installmode}" value="cover" />
+                    </ruleList>
+                </setInstallerVariable>
+                <setInstallerVariable name="privilege" persist="1">
+                    <value>true</value>
+                    <ruleList>
+                        <compareText logic="equals" text="${installmode}" value="upgrade" />
+                    </ruleList>
+                </setInstallerVariable>
+            </validationActionList>
+            <ruleList>
+                <isTrue value="${exist_installation}" />
+            </ruleList>
+        </choiceParameter>
+        <booleanParameter name="privileged">
+            <insertAfter>installmode</insertAfter>
+            <value />
+            <default>false</default>
+            <cliOptionName>privileged</cliOptionName>
+            <cliOptionText>${msg(Install.Paramers.Privileged.Description)}</cliOptionText>
+            <explanation>${msg(Install.Paramers.Privileged.Explanation)}</explanation>
+            <description>${msg(Install.Paramers.Privileged.Description)}</description>
+            <postShowPageActionList>
+                <setInstallerVariable name="enable_user" value="false" />
+            </postShowPageActionList>
+            <validationActionList>
+                <consoleWrite text="${msg(Installer.Errormsg.privilege)} &#xA;">
+                    <ruleList>
+                        <isFalse value="${privileged}" />
+                    </ruleList>
+                </consoleWrite>
+                <exit exitCode="1">
+                    <ruleList>
+                        <isFalse value="${privileged}" />
+                    </ruleList>
+                </exit>
+            </validationActionList>
+            <ruleList>
+                <isFalse value="${installer_is_root_install}" />
+                <isFalse value="${root_install_only}" />
+                <isTrue value="${privilege}" />
+            </ruleList>
+        </booleanParameter>
+        <stringParameter name="user">
+            <insertAfter>privileged</insertAfter>
+            <title>${msg(Installer.Parameter.user.title)}</title>
+            <description>${msg(Installer.Parameter.user.username.description)}</description>
+            <explanation />
+            <value>sdbadmin</value>
+            <default>sdbadmin</default>
+            <cliOptionName>username</cliOptionName>
+            <allowEmptyValue>0</allowEmptyValue>
+            <width>40</width>
+            <postShowPageActionList>
+                <setInstallerVariable name="exist_user" value="false" />
+                <actionGroup>
+                    <actionList>
+                        <setInstallerVariable>
+                            <name>exist_user</name>
+                            <value>true</value>
+                        </setInstallerVariable>
+                        <setInstallerVariableFromScriptOutput>
+                            <exec>id</exec>
+                            <execArgs>-ng ${user}</execArgs>
+                            <name>groupname</name>
+                        </setInstallerVariableFromScriptOutput>
+                        <logMessage text="groupname=${groupname}" />
+                    </actionList>
+                    <ruleList>
+                        <userTest logic="exists" username="${user}" />
+                    </ruleList>
+                </actionGroup>
+            </postShowPageActionList>
+            <ruleList>
+                <isTrue value="${enable_user}" />
+                <compareValues value1="${installmode}" value2="upgrade" logic="does_not_equal" />
+                <compareValues value1="${installmode}" value2="cover" logic="does_not_equal" />
+            </ruleList>
+        </stringParameter>
+        <stringParameter name="groupname">
+            <insertAfter>user</insertAfter>
+            <description>${msg(Installer.Parameter.user.groupname.description)}</description>
+            <explanation />
+            <value>sdbadmin_group</value>
+            <default>sdbadmin_group</default>
+            <allowEmptyValue>0</allowEmptyValue>
+            <width>40</width>
+            <ruleList>
+                <isTrue value="${enable_user}" />
+                <isFalse value="${exist_user}" />
+                <compareValues value1="${installmode}" value2="upgrade" logic="does_not_equal" />
+                <compareValues value1="${installmode}" value2="cover" logic="does_not_equal" />
+            </ruleList>
+        </stringParameter>
+        <booleanParameter name="change_password">
+            <insertAfter>groupname</insertAfter>
+            <title>${msg(Installer.Parameter.user.password.change.title)}</title>
+            <description>${msg(Installer.Parameter.isChangePassword.description)}</description>
+            <explanation />
+            <value />
+            <default>false</default>
+            <cliOptionShow>0</cliOptionShow>
+            <ruleList>
+                <isTrue value="${enable_user}" />
+                <isTrue value="${exist_user}" />
+                <compareValues value1="${installmode}" value2="upgrade" logic="does_not_equal" />
+                <compareValues value1="${installmode}" value2="cover" logic="does_not_equal" />
+            </ruleList>
+        </booleanParameter>
+        <passwordParameter name="password">
+            <insertAfter>change_password</insertAfter>
+            <description>${msg(Installer.Parameter.user.password.description)}</description>
+            <explanation />
+            <value />
+            <default>Admin@1024</default>
+            <cliOptionName>userpasswd</cliOptionName>
+            <allowEmptyValue>0</allowEmptyValue>
+            <descriptionRetype>${msg(Installer.Parameter.user.reentrypw.description)}</descriptionRetype>
+            <width>20</width>
+            <ruleEvaluationLogic>or</ruleEvaluationLogic>
+            <ruleList>
+                <ruleGroup ruleEvaluationLogic="and">
+                    <ruleList>
+                        <isTrue value="${enable_user}" />
+                        <isFalse value="${exist_user}" />
+                        <compareValues value1="${installmode}" value2="upgrade" logic="does_not_equal" />
+                        <compareValues value1="${installmode}" value2="cover" logic="does_not_equal" />
+                    </ruleList>
+                </ruleGroup>
+                <isTrue value="${change_password}" />
+            </ruleList>
+        </passwordParameter>
+    </parameterList>
+    <readyToInstallActionList>
+        <logMessage text="enter main readyToInstallActionList" />
+        <logMessage text="groupname=${groupname}" />
+        <!--指定静默模式时，存在多个版本且未指定安装路径时报错-->
+        <throwError>
+            <text>${msg(Upgrader.Errmsg.multipleinstallation)}</text>
+            <ruleList>
+                <compareValues logic="greater" value1="${old_installation_num}" value2="1" />
+                <compareValues logic="equals" value1="${installer_ui}" value2="unattended" />
+                <compareText text="${installer_command_line_arguments}" value="--prefix" logic="does_not_contain" />
+            </ruleList>
+        </throwError>
+        <!--只存在一个安装且未指定prefix参数时，设置installdir为当前已存在的安装路径，以便升级或覆盖安装使用-->
+        <setInstallerVariable name="installdir" value="${old_installdir}" persist="1">
+            <ruleList>
+                <compareValues logic="equals" value1="${old_installation_num}" value2="1" />
+                <compareValues logic="equals" value1="${installer_ui}" value2="unattended" />
+                <compareText text="${installer_command_line_arguments}" value="--prefix" logic="does_not_contain" />
+            </ruleList>
+        </setInstallerVariable>
+        <throwError>
+            <text>${msg(Installer.Errmsg.prefix.check)}</text>
+            <ruleList>
+                <compareText logic="contains" text="${installdir}" value=" " />
+            </ruleList>
+        </throwError>
+        <!--升级模式时，不存在旧的安装则报错-->
+        <throwError>
+            <text>${msg(Upgrader.Errmsg.noinstallation)}</text>
+            <ruleList>
+                <compareValues logic="equals" value1="${installmode}" value2="upgrade" />
+                <isFalse value="${exist_installation}" />
+            </ruleList>
+        </throwError>
+        <setInstallerVariable name="project.rollbackBackupDirectory" value="${installdir}/rollback/BackupDir_${time}" />
+        <setInstallerVariable name="project.installationType" value="upgrade">
+            <ruleEvaluationLogic>or</ruleEvaluationLogic>
+            <ruleList>
+                <compareValues value1="${installmode}" logic="equals" value2="upgrade" />
+                <ruleGroup>
+                    <ruleList>
+                        <compareValues value1="${installmode}" logic="does_not_equal" value2="cover" />
+                        <isTrue value="${exist_installation}" />
+                    </ruleList>
+                </ruleGroup>
+            </ruleList>
+        </setInstallerVariable>
+        <setInstallerVariable name="project.installationType" value="cover">
+            <ruleList>
+                <compareValues value1="${installmode}" logic="equals" value2="cover" />
+                <fileTest condition="exists" path="${installdir}" />
+                <fileTest condition="exists" path="${installdir}/uninstall" />
+            </ruleList>
+        </setInstallerVariable>
+        <showWarning>
+            <text>${msg(Installer.Warnmsg.installation.notexist.text)}</text>
+            <title>${msg(Installer.Warnmsg.installation.notexist.title)}</title>
+            <ruleList>
+                <ruleGroup ruleEvaluationLogic="or">
+                    <ruleList>
+                        <fileTest condition="not_exists" path="${installdir}" />
+                        <fileTest condition="not_exists" path="${installdir}/uninstall" />
+                    </ruleList>
+                </ruleGroup>
+                <compareText text="${installmode}" logic="equals" value="cover" />
+            </ruleList>
+        </showWarning>
+        <setInstallerVariable name="project.installationType" value="normal">
+            <ruleList>
+                <compareValues value1="${installmode}" logic="equals" value2="cover" />
+                <ruleGroup ruleEvaluationLogic="or">
+                    <ruleList>
+                        <fileTest condition="not_exists" path="${installdir}" />
+                        <fileTest condition="not_exists" path="${installdir}/uninstall" />
+                    </ruleList>
+                </ruleGroup>
+            </ruleList>
+        </setInstallerVariable>
+        <!--select component-->
+        <componentSelection>
+            <select>upgrade_component</select>
+            <deselect>normal_component, cover_component</deselect>
+            <ruleList>
+                <compareValues value1="${project.installationType}" value2="upgrade" logic="equals" />
+            </ruleList>
+        </componentSelection>
+        <componentSelection>
+            <select>cover_component</select>
+            <deselect>normal_component, upgrade_component</deselect>
+            <ruleList>
+                <compareValues value1="${project.installationType}" value2="cover" logic="equals" />
+            </ruleList>
+        </componentSelection>
+        <componentSelection>
+            <select>normal_component</select>
+            <deselect>upgrade_component, cover_component</deselect>
+            <ruleList>
+                <compareValues value1="${project.installationType}" value2="normal" logic="equals" />
+            </ruleList>
+        </componentSelection>
+        <logMessage text="leave main readyToInstallActionList" />
+    </readyToInstallActionList>
+    <onExitActionList>
+        <logMessage text="enter main onExitActionList" />
+        <exit exitCode="1">
+            <ruleList>
+                <isTrue value="${root_install_only}" />
+                <isFalse value="${installer_is_root_install}" />
+            </ruleList>
+        </exit>
+        <if>
+            <conditionRuleList>
+                <compareText text="${checkitem}" logic="contains" value="fail" />
+                <isTrue value="${finish}" />
+            </conditionRuleList>
+            <actionList>
+                <consoleWrite text="${msg(Installer.Promptmsg.checkinfo)}&#xA;" />
+            </actionList>
+        </if>
+        <if>
+            <conditionRuleList>
+                <compareText text="${actionitem}" logic="contains" value="fail" />
+                <isTrue value="${finish}" />
+            </conditionRuleList>
+            <actionList>
+                <consoleWrite text="${msg(Installer.Promptmsg.skipinfo)}&#xA;" />
+            </actionList>
+        </if>
+        <!--deleteFile path="${temp_directory}"/-->
+        <setInstallerVariable name="status" value="finish" />
+        <changePermissions permissions="0755" files="${installdir}/uninstall">
+            <ruleList>
+                <fileTest condition="exists" path="${installdir}/uninstall" />
+                <compareText>
+                    <text>${stage}</text>
+                    <logic>does_not_equal</logic>
+                    <value>upgrade</value>
+                </compareText>
+            </ruleList>
+        </changePermissions>
+        <changePermissions permissions="0755" files="${installdir}/uninstall.dat">
+            <ruleList>
+                <fileTest condition="exists" path="${installdir}/uninstall.dat" />
+                <compareText>
+                    <text>${stage}</text>
+                    <logic>does_not_equal</logic>
+                    <value>upgrade</value>
+                </compareText>
+            </ruleList>
+        </changePermissions>
+        <if>
+            <conditionRuleList>
+                <isTrue value="${finish}" />
+            </conditionRuleList>
+            <actionList>
+                <genBasicInfo>
+                    <status>${status}</status>
+                    <outstr>basicInfo</outstr>
+                </genBasicInfo>
+                <pathManipulation>
+                    <action>absolutize</action>
+                    <path>${installdir}/install_report</path>
+                    <variable>report_file</variable>
+                </pathManipulation>
+                <setInstallerVariable name="install_report" value="${install_report}${basicInfo}&#xA;" />
+                <writeFile text="${install_report}${checkitem}${actionitem}">
+                    <path>${report_file}</path>
+                </writeFile>
+            </actionList>
+        </if>
+        <consoleWrite text="${msg(Installer.Promptmsg.installreport)}${report_file}&#xA;">
+            <ruleList>
+                <isTrue value="${finish}" />
+            </ruleList>
+        </consoleWrite>
+        <actionGroup>
+            <actionList>
+                <!--changeOwnerAndGroup>
+          <files>${installdir}</files>
+          <group>${groupname}</group>
+          <owner>${user}</owner>
+        </changeOwnerAndGroup-->
+                <changeOwnerAndGroup>
+                    <files>${report_file}</files>
+                    <group>${groupname}</group>
+                    <owner>${user}</owner>
+                </changeOwnerAndGroup>
+            </actionList>
+            <ruleList>
+                <compareText text="${user}" logic="does_not_equal" value="" />
+            </ruleList>
+        </actionGroup>
+        <addFilesToUninstaller files="${report_file}" />
+        <deleteFile path="${temp_directory}">
+            <ruleList>
+                <fileTest path="${temp_directory}" condition="exists" />
+            </ruleList>
+        </deleteFile>
+        <logMessage text="leave main onExitActionList" />
+    </onExitActionList>
+    <installationAbortedActionList>
+        <logMessage text="enter main installationAbortedActionList" />
+        <actionGroup>
+            <actionList>
+                <consoleWrite text="&#xA;&#xA;${msg(Upgrader.Normalmsg.beginrollback)}&#xA;" />
+                <!--delete unpack files-->
+                <!--deleteFile path="${temp_directory}"/-->
+                <!--restore files-->
+                <actionGroup>
+                    <actionList>
+                        <consoleWrite text="${msg(Upgrader.Normalmsg.rollback.restorefile)}" />
+                        <runProgram>
+                            <program>cp</program>
+                            <programArguments>-rfp ${project.rollbackBackupDirectory}/* /</programArguments>
+                        </runProgram>
+                        <deleteFile path="${project.rollbackBackupDirectory}" />
+                        <consoleWrite text="ok&#xA;" />
+                    </actionList>
+                    <ruleEvaluationLogic>and</ruleEvaluationLogic>
+                    <ruleList>
+                        <compareText logic="equals" text="${upgrade_component_done}" value="begin" />
+                        <fileTest condition="is_not_empty" path="${project.rollbackBackupDirectory}" />
+                    </ruleList>
+                </actionGroup>
+                <!--when rollback, restart service-->
+                <actionGroup>
+                    <actionList>
+                        <consoleWrite text="${msg(Upgrader.Normalmsg.rollbak.startprocess)}" />
+                        <startService name="${service_name}" outstr="currentLine" />
+                        <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}&#xA;" />
+                        <getServiceStatus>
+                            <name>${service_name}</name>
+                            <status>service_status</status>
+                        </getServiceStatus>
+                        <consoleWrite>
+                            <text>${msg(Upgrader.Warnmsg.startprocess)}</text>
+                            <ruleList>
+                                <compareValues value1="${service_status}" logic="does_not_equal" value2="0" />
+                            </ruleList>
+                        </consoleWrite>
+                        <consoleWrite>
+                            <text>ok</text>
+                            <ruleList>
+                                <compareValues value1="${service_status}" logic="equals" value2="0" />
+                            </ruleList>
+                        </consoleWrite>
+                    </actionList>
+                    <ruleList>
+                        <compareText logic="equals" text="${service_origin_status}" value="0" />
+                    </ruleList>
+                </actionGroup>
+            </actionList>
+            <ruleList>
+                <compareText>
+                    <text>${stage}</text>
+                    <logic>equals</logic>
+                    <value>upgrade</value>
+                </compareText>
+            </ruleList>
+        </actionGroup>
+        <actionGroup>
+            <actionList>
+                <actionGroup>
+                    <actionList>
+                        <logMessage text="deleteUser ${user}" />
+                        <deleteUser>
+                            <customErrorMessage>${msg(Installer.Errmsg.deleteuser)}</customErrorMessage>
+                            <username>${user}</username>
+                        </deleteUser>
+                        <if>
+                            <conditionRuleEvaluationLogic>and</conditionRuleEvaluationLogic>
+                            <conditionRuleList>
+                                <compareValues>
+                                    <logic>equals</logic>
+                                    <value1>${program_exit_code}</value1>
+                                    <value2>0</value2>
+                                </compareValues>
+                            </conditionRuleList>
+                            <actionList>
+                                <formatString strPrefix="deleteUser ${user}:" strSuffix="succ" outLine="currentLine" />
+                                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}&#xA;" />
+                            </actionList>
+                            <elseActionList>
+                                <formatString strPrefix="deleteUser ${user}:" strSuffix="fail" outLine="currentLine" />
+                                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}&#xA;" />
+                            </elseActionList>
+                        </if>
+                    </actionList>
+                    <ruleList>
+                        <isTrue value="${add_user_done}" />
+                    </ruleList>
+                </actionGroup>
+                <deleteGroup>
+                    <groupname>${groupname}</groupname>
+                    <ruleList>
+                        <isTrue value="${add_group_done}" />
+                    </ruleList>
+                </deleteGroup>
+                <if>
+                    <conditionRuleList>
+                        <isTrue value="${add_service_done}" />
+                    </conditionRuleList>
+                    <actionList>
+                        <logMessage text="remove service: ${service_name}" />
+                        <removeMyService name="${service_name}" outstr="currentLine" />
+                        <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}&#xA;" />
+                    </actionList>
+                </if>
+                <deleteFile path="${sys_conf_file}">
+                    <ruleList>
+                        <isTrue value="${add_sysconf_done}" />
+                    </ruleList>
+                </deleteFile>
+            </actionList>
+            <ruleList>
+                <compareText>
+                    <text>${stage}</text>
+                    <logic>does_not_equal</logic>
+                    <value>upgrade</value>
+                </compareText>
+            </ruleList>
+        </actionGroup>
+        <genBasicInfo>
+            <status>"interrupt"</status>
+            <outstr>basicInfo</outstr>
+        </genBasicInfo>
+        <pathManipulation>
+            <action>absolutize</action>
+            <path>${installdir}/install_report</path>
+            <variable>report_file</variable>
+        </pathManipulation>
+        <setInstallerVariable name="install_report" value="${install_report}${basicInfo}&#xA;" />
+        <writeFile text="${install_report}${checkitem}${actionitem}">
+            <path>${report_file}</path>
+        </writeFile>
+        <actionGroup>
+            <actionList>
+                <!--changeOwnerAndGroup>
+          <files>${installdir}</files>
+          <group>${groupname}</group>
+          <owner>${user}</owner>
+        </changeOwnerAndGroup-->
+                <changeOwnerAndGroup>
+                    <files>${report_file}</files>
+                    <group>${groupname}</group>
+                    <owner>${user}</owner>
+                </changeOwnerAndGroup>
+            </actionList>
+            <ruleList>
+                <compareText text="${user}" logic="does_not_equal" value="" />
+            </ruleList>
+        </actionGroup>
+        <consoleWrite text="${msg(Installer.Errmsg.installreport)}${report_file}&#xA;" />
+        <logMessage text="leave main installationAbortedActionList" />
+    </installationAbortedActionList>
+    <componentList>
+        <include file="upgrade_component.xml" />
+        <include file="normal_component.xml" />
+        <include file="cover_component.xml" />
+    </componentList>
+    <postInstallationActionList>
+        <logMessage text="enter main postInstallationActionList" />
+        <addDirToPath>
+            <binPath>${installdir}/bin:</binPath>
+            <libPath>${installdir}/lib:</libPath>
+        </addDirToPath>
+        <procBackup />
+        <setInstallerVariable name="finish" value="true" />
+        <logMessage text="leave main postInstallationActionList" />
+    </postInstallationActionList>
+    <preUninstallationActionList>
+        <logMessage text="enter main preUninstallationActionList" />
+        <actionGroup>
+            <actionList>
+                <consoleWrite text="${msg(Installer.Errormsg.privilege)} &#xA;" />
+                <exit exitCode="1" />
+            </actionList>
+            <ruleList>
+                <isTrue value="${root_install_only}" />
+                <isFalse value="${installer_is_root_install}" />
+            </ruleList>
+        </actionGroup>
+        <logMessage text="begin exec preUninstallAction" />
+        <actionGroup>
+            <actionList>
+                <runScriptWithExit>
+                    <scriptFile>${installdir}/script/service_control.sh</scriptFile>
+                    <parameters>--stopService true --path ${installdir}/bin</parameters>
+                    <outstr>currentLine</outstr>
+                </runScriptWithExit>
+                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+                <runScriptWithExit>
+                    <scriptFile>${installdir}/script/set_env.sh</scriptFile>
+                    <parameters>remove ${user} ${installdir}</parameters>
+                    <outstr>currentLine</outstr>
+                </runScriptWithExit>
+                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+            </actionList>
+        </actionGroup>
+        <logMessage text="finish exec preUninstallAction" />
+        <!--stop service and remove service-->
+        <logMessage text="add_service_done=${add_service_done}" />
+        <actionGroup>
+            <actionList>
+                <stopService name="${service_name}" />
+                <removeMyService name="${service_name}" />
+            </actionList>
+            <ruleList>
+                <isTrue value="${add_service_done}" />
+            </ruleList>
+        </actionGroup>
+        <logMessage text="leave main preUninstallationActionList" />
+    </preUninstallationActionList>
+    <postUninstallationActionList>
+        <logMessage text="enter main postUninstallationActionList" />
+        <logMessage text="start exec postUninstallAction" />
+        <actionGroup>
+            <actionList />
+        </actionGroup>
+        <logMessage text="finish exec postUninstallAction" />
+        <removeDirFromPath>
+            <binPath>${installdir}/bin:</binPath>
+            <libPath>${installdir}/lib:</libPath>
+        </removeDirFromPath>
+        <logMessage text="leave main postUninstallationActionList" />
+    </postUninstallationActionList>
+    <installerFilename>sequoiadb-dds-${product_version}-${platform}${enterprise}${hybrid}-installer.${platform_exec_suffix}</installerFilename>
+    <allowLanguageSelection>1</allowLanguageSelection>
+    <allowedLanguages>zh_CN en</allowedLanguages>
+    <defaultLanguage>zh_CN</defaultLanguage>
+    <enableDebugger>1</enableDebugger>
+    <debuggerPassword>sequoiadb</debuggerPassword>
+    <enableRollback>1</enableRollback>
+    <enableTimestamp>1</enableTimestamp>
+    <saveRelativePaths>1</saveRelativePaths>
+    <singleInstanceCheck>1</singleInstanceCheck>
+    <defaultUnixGroup>${groupname}</defaultUnixGroup>
+    <defaultUnixOwner>${user}</defaultUnixOwner>
+    <requireInstallationByRootUser>0</requireInstallationByRootUser>
+    <vendor>SequoiaDB</vendor>
+</project>

@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component>
+    <name>normal_component</name>
+    <parameterList>
+        <booleanParameter name="force">
+            <insertAfter>password</insertAfter>
+            <description>${msg(Installer.Parameter.force.description)}</description>
+            <explanation>${msg(Installer.Parameter.force.explanation)}</explanation>
+            <value>false</value>
+            <default>false</default>
+            <ruleEvaluationLogic>and</ruleEvaluationLogic>
+            <ruleList>
+                <compareText text="${installmode}" logic="does_not_equal" value="" />
+            </ruleList>
+        </booleanParameter>
+    </parameterList>
+    <readyToInstallActionList>
+        <setInstallerVariable name="project.enableRollback" value="0" />
+        <logMessage text="enter normal readyToInstallActionList" />
+        <setInstallerVariable name="stage" value="normal" />
+        <logMessage text="start exec preInstallAction" />
+        <actionGroup>
+            <actionList>
+                <wrapUnpackFile>
+                    <component>normal_component</component>
+                    <destination>${temp_directory}</destination>
+                    <folder>install</folder>
+                    <origin>script/compatible.sh</origin>
+                    <outstr>currentLine</outstr>
+                </wrapUnpackFile>
+                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+                <wrapUnpackFile>
+                    <component>normal_component</component>
+                    <destination>${temp_directory}</destination>
+                    <folder>install</folder>
+                    <origin>script/version.conf</origin>
+                    <outstr>currentLine</outstr>
+                </wrapUnpackFile>
+                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+            </actionList>
+        </actionGroup>
+        <logMessage text="finish exec preInstallAction" />
+        <logMessage text="start exec installCheck" />
+        <actionGroup>
+            <actionList>
+                <checkFreeDiskSpaceWrap>
+                    <units>GB</units>
+                    <size>15</size>
+                </checkFreeDiskSpaceWrap>
+                <checkUmask>
+                    <mode>0022</mode>
+                    <outstr>outstr</outstr>
+                </checkUmask>
+                <setInstallerVariable name="checkitem" value="${checkitem}${outstr}" />
+            </actionList>
+        </actionGroup>
+        <logMessage text="finish exec installCheck" />
+        <actionGroup>
+            <actionList>
+                <formatString strPrefix="addusr ${user}:" strSuffix="skip" outLine="currentLine" />
+                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+                <setInstallerVariable name="enable_user" value="false" />
+            </actionList>
+            <ruleList>
+                <isTrue value="${enable_user}" />
+                <userTest logic="not_exists" username="${user}" />
+                <isFalse value="${installer_is_root_install}" />
+            </ruleList>
+        </actionGroup>
+        <actionGroup>
+            <actionList>
+                <formatString strPrefix="add service ${service_name}:" strSuffix="skip" outLine="currentLine" />
+                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+                <setInstallerVariable name="enable_service" value="false" />
+            </actionList>
+            <ruleList>
+                <isTrue value="${enable_service}" />
+                <isFalse value="${installer_is_root_install}" />
+            </ruleList>
+        </actionGroup>
+        <if>
+            <conditionRuleList>
+                <isTrue value="${supportmultversion}" />
+                <isTrue value="${enable_service}" />
+            </conditionRuleList>
+            <actionList>
+                <getServiceName>
+                    <name>svcname</name>
+                    <originSysConfFile>${origin_sys_conf_file}</originSysConfFile>
+                    <originSvcName>${origin_service_name}</originSvcName>
+                    <supportMulVersion>${supportmultversion}</supportMulVersion>
+                    <sysConfFile>${sys_conf_file}</sysConfFile>
+                </getServiceName>
+                <setInstallerVariable name="service_name" value="${svcname}" persist="1" />
+            </actionList>
+        </if>
+        <throwError>
+            <text>${msg(Installer.Errmsg.user.check)}</text>
+            <ruleList>
+                <compareValues>
+                    <logic>equals</logic>
+                    <value1>${user}</value1>
+                    <value2>root</value2>
+                </compareValues>
+                <isTrue value="${enable_user}" />
+            </ruleList>
+        </throwError>
+        <actionGroup>
+            <actionList>
+                <if>
+                    <conditionRuleList>
+                        <userTest logic="exists" username="${user}" />
+                    </conditionRuleList>
+                    <actionList>
+                        <setInstallerVariable name="exist_group" value="false" />
+                        <runProgram>
+                            <program>grep</program>
+                            <programArguments>"^$groupname:" /etc/group</programArguments>
+                            <abortOnError>0</abortOnError>
+                            <showMessageOnError>0</showMessageOnError>
+                        </runProgram>
+                        <setInstallerVariable name="exist_group" value="true">
+                            <ruleList>
+                                <compareText logic="equals" text="${program_exit_code}" value="0" />
+                            </ruleList>
+                        </setInstallerVariable>
+                        <setInstallerVariableFromScriptOutput>
+                            <name>actual_group</name>
+                            <exec>id</exec>
+                            <execArgs>-ng ${user}</execArgs>
+                            <customErrorMessage>${msg(upgrade.errmsg.getgroup)}</customErrorMessage>
+                        </setInstallerVariableFromScriptOutput>
+                        <setInstallerVariable name="groupname" value="${actual_group}" />
+                    </actionList>
+                    <elseActionList>
+                        <addGroup>
+                            <!--if group exists, <addGroup> will not throw error-->
+                            <customErrorMessage>${msg(Installer.Errmsg.creategroup)}</customErrorMessage>
+                            <groupname>${groupname}</groupname>
+                            <abortOnError>1</abortOnError>
+                        </addGroup>
+                        <setInstallerVariable name="add_group_done" value="true">
+                            <ruleList>
+                                <compareText logic="equals" text="${program_exit_code}" value="0" />
+                            </ruleList>
+                        </setInstallerVariable>
+                        <runProgram>
+                            <!--some shell don't support specifying password when adding user,set the password to use "echo username:userpassword | chpasswd" later-->
+                            <customErrorMessage>${msg(Installer.Errmsg.createuser)}</customErrorMessage>
+                            <program>useradd</program>
+                            <programArguments>${user} -m -g ${groupname} -s /bin/bash</programArguments>
+                        </runProgram>
+                        <if>
+                            <conditionRuleList>
+                                <compareValues>
+                                    <logic>equals</logic>
+                                    <value1>${program_exit_code}</value1>
+                                    <value2>0</value2>
+                                </compareValues>
+                            </conditionRuleList>
+                            <actionList>
+                                <formatString strPrefix="useradd ${user}:" strSuffix="succ" outLine="currentLine" />
+                                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+                            </actionList>
+                            <elseActionList>
+                                <formatString strPrefix="useradd ${user}:" strSuffix="fail" outLine="currentLine" />
+                                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+                            </elseActionList>
+                        </if>
+                        <setInstallerVariable name="change_password" value="true" />
+                        <setInstallerVariable name="add_user_done" value="true" />
+                    </elseActionList>
+                </if>
+                <!--some shell don't support specifying password when adding user,set the password to use "echo username:userpassword | chpasswd" later-->
+                <actionGroup>
+                    <actionList>
+                        <runProgram>
+                            <program>echo</program>
+                            <programArguments>${user}:${password} | chpasswd</programArguments>
+                        </runProgram>
+                        <if>
+                            <conditionRuleEvaluationLogic>and</conditionRuleEvaluationLogic>
+                            <conditionRuleList>
+                                <isTrue value="${change_password}" />
+                                <compareValues>
+                                    <logic>equals</logic>
+                                    <value1>${program_exit_code}</value1>
+                                    <value2>0</value2>
+                                </compareValues>
+                            </conditionRuleList>
+                            <actionList>
+                                <formatString strPrefix="change ${user} password:" strSuffix="succ" outLine="currentLine" />
+                                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+                            </actionList>
+                            <elseActionList>
+                                <formatString strPrefix="change ${user} password:" strSuffix="fail" outLine="currentLine" />
+                                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+                            </elseActionList>
+                        </if>
+                    </actionList>
+                    <ruleList>
+                        <isTrue value="${change_password}" />
+                    </ruleList>
+                </actionGroup>
+            </actionList>
+            <ruleList>
+                <isTrue value="${enable_user}" />
+            </ruleList>
+        </actionGroup>
+        <actionGroup>
+            <actionList />
+        </actionGroup>
+        <logMessage text="leave normal readyToInstallActionList" />
+    </readyToInstallActionList>
+    <folderList>
+        <folder>
+            <name>install</name>
+            <destination>${installdir}</destination>
+            <distributionFileList>
+                <distributionDirectory>
+                    <allowWildcards>1</allowWildcards>
+                    <origin>${origin_full_path}/*</origin>
+                </distributionDirectory>
+            </distributionFileList>
+        </folder>
+    </folderList>
+    <postInstallationActionList>
+        <logMessage text="enter normal postInstallationActionList" />
+        <generateSysConf enableUser="${enable_user}" sysConfFile="${sys_conf_file}" />
+        <setInstallerVariable name="add_sysconf_done" value="true" />
+        <actionGroup>
+            <actionList>
+                <logMessage text="chown ${user}.${groupname} ${installdir}" />
+                <changeOwnerAndGroup>
+                    <files>${installdir}</files>
+                    <group>${groupname}</group>
+                    <owner>${user}</owner>
+                    <ruleList>
+                        <isTrue value="${enable_user}" />
+                    </ruleList>
+                </changeOwnerAndGroup>
+                <!--addDirectoriesToUninstaller files="${installdir}/rollback"/-->
+            </actionList>
+        </actionGroup>
+        <logMessage text="start exec postInstallAction" />
+        <actionGroup>
+            <actionList>
+                <runScriptWithExit>
+                    <scriptFile>${installdir}/script/set_env.sh</scriptFile>
+                    <parameters>add ${user} ${installdir}</parameters>
+                    <outstr>currentLine</outstr>
+                </runScriptWithExit>
+                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+                <runScriptWithExit>
+                    <scriptFile>${installdir}/script/service_control.sh</scriptFile>
+                    <parameters>--startService true --path ${installdir}/bin</parameters>
+                    <outstr>currentLine</outstr>
+                </runScriptWithExit>
+                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+            </actionList>
+        </actionGroup>
+        <logMessage text="finish exec postInstallAction" />
+        <!--add and start service-->
+        <actionGroup>
+            <actionList>
+                <addMyService>
+                    <name>${service_name}</name>
+                    <systemdFile>${installdir}/script/sequoiadb-dds-guard.service</systemdFile>
+                    <initFile>${installdir}/script/sequoiadb-dds-guard.service</initFile>
+                </addMyService>
+                <setInstallerVariable name="add_service_done" value="true" persist="1" />
+                <startService name="${service_name}" outstr="currentLine" />
+                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+            </actionList>
+            <ruleList>
+                <isTrue value="${enable_service}" />
+            </ruleList>
+        </actionGroup>
+        <logMessage text="leave normal postInstallationActionList" />
+    </postInstallationActionList>
+</component>
