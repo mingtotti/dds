@@ -192,6 +192,11 @@ intrusive_ptr<DocumentSource> DocumentSourceBackupCursor::createFromBson(
                           << "' parameters are only allowed when '" << kIncrementalBackup
                           << "' is true",
             options.incrementalBackup || !(options.thisBackupName || options.srcBackupName));
+    if (options.incrementalBackup) {
+        uassert(ErrorCodes::InvalidOptions,
+                str::stream() << "'" << kThisBackupName << "' needs to exist when " << kThisBackupName << "=true",
+                options.thisBackupName);
+    }
 
     return new DocumentSourceBackupCursor(std::move(options), pExpCtx);
 }
