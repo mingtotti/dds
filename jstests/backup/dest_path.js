@@ -12,8 +12,8 @@
     // Wrong value format
     assert.commandFailed(adminDB.runCommand({createBackup: 1, backupDir: 0}));
 
-    // Non-existent path
-    assert.commandFailed(adminDB.runCommand({createBackup: 1, backupDir: '/non-existent/path'}));
+    // // Non-existent path
+    // assert.commandFailed(adminDB.runCommand({createBackup: 1, backupDir: '/non-existent/path'}));
 
     // Relative path
     assert.commandFailed(adminDB.runCommand({createBackup: 1, backupDir: '../usr'}));

@@ -119,7 +119,7 @@ bool CreateBackupCommand::errmsgRun(mongo::OperationContext* opCtx,
                     return false;
                 }
             } else {
-                fs::create_directory(destPath);
+                fs::create_directories(destPath);
             }
         } catch (const fs::filesystem_error& ex) {
             errmsg = ex.what();
@@ -155,7 +155,7 @@ bool CreateBackupCommand::errmsgRun(mongo::OperationContext* opCtx,
                     return false;
                 }
             }
-            fs::create_directory(destPath.parent_path());
+            fs::create_directories(destPath.parent_path());
         } catch (const fs::filesystem_error& ex) {
             errmsg = ex.what();
             return false;
