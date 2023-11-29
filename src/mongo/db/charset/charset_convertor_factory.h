@@ -50,12 +50,14 @@ public:
     ~CharsetConvertorFactory() = default;
 
     static void init();
-
+    static bool isValid(CharsetEnum inCharset, CharsetEnum outCharset);
     static CharsetConvertorInterface* get(CharsetEnum inCharset, CharsetEnum outCharset);
 
 protected:
-    static std::unique_ptr<CharsetConvertorInterface> _create(CharsetEnum inCharset,
-                                                              CharsetEnum outCharset);
+    static CharsetConvertorInterface* _clone(CharsetEnum inCharset,
+                                              CharsetEnum outCharset);
+    static CharsetConvertorInterface* _create(CharsetEnum inCharset,
+                                              CharsetEnum outCharset);
 };
 
 }  // namespace mongo

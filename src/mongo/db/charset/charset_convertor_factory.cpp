@@ -47,7 +47,8 @@ void CharsetConvertorFactory::init() {
             if (in != out) {
                 CharsetEnum inCharset = static_cast<CharsetEnum>(in);
                 CharsetEnum outCharset = static_cast<CharsetEnum>(out);
-                convertors[in][out] = _create(inCharset, outCharset);
+                convertors[in][out] =
+                        std::unique_ptr<CharsetConvertorInterface>(_create(inCharset, outCharset));
                 if (!convertors[in][out]) {
                     LOGV2_WARNING(ErrorCodes::CharsetNotAvailable,
                                   "Failed to build convertor",
@@ -62,16 +63,29 @@ void CharsetConvertorFactory::init() {
     isConvertorInitialized = true;
 }
 
-CharsetConvertorInterface* CharsetConvertorFactory::get(CharsetEnum inCharset,
-                                                        CharsetEnum outCharset) {
+bool CharsetConvertorFactory::isValid(CharsetEnum inCharset, CharsetEnum outCharset) {
     uint32_t in = static_cast<uint32_t>(inCharset);
     uint32_t out = static_cast<uint32_t>(outCharset);
     invariant(in < kNumCharsetEnum);
     invariant(out < kNumCharsetEnum);
-    return convertors[in][out].get();
+    return convertors[in][out].get() != nullptr;
 }
 
-std::unique_ptr<CharsetConvertorInterface> CharsetConvertorFactory::_create(
+CharsetConvertorInterface* CharsetConvertorFactory::get(CharsetEnum inCharset,
+                                                        CharsetEnum outCharset) {
+    return _clone(inCharset, outCharset);
+}
+
+CharsetConvertorInterface* CharsetConvertorFactory::_clone(
+    CharsetEnum inCharset, CharsetEnum outCharset) {
+    uint32_t in = static_cast<uint32_t>(inCharset);
+    uint32_t out = static_cast<uint32_t>(outCharset);
+    invariant(in < kNumCharsetEnum);
+    invariant(out < kNumCharsetEnum);
+    return CharsetICUConvertor::clone(convertors[in][out].get());
+}
+
+CharsetConvertorInterface* CharsetConvertorFactory::_create(
     CharsetEnum inCharset, CharsetEnum outCharset) {
     return CharsetICUConvertor::make(inCharset, outCharset);
 }

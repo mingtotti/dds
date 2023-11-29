@@ -38,6 +38,7 @@
 #include "mongo/util/str.h"
 
 namespace mongo {
+
 class CharsetConvertorInterface;
 
 /**
@@ -388,6 +389,7 @@ class Message {
 public:
     Message() = default;
     explicit Message(SharedBuffer data) : _buf(std::move(data)) {}
+    ~Message();
 
     MsgData::View header() const {
         verify(!empty());

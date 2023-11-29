@@ -578,9 +578,9 @@ protected:
             std::string charsetName = cmd.getClientCharset()->toString();
             boost::to_upper(charsetName);
             CharsetEnum clientCharset = Charset_parse({kClientCharset}, charsetName);
-            auto convertor = CharsetConvertorFactory::get(clientCharset, systemCharset);
+            auto isValid = CharsetConvertorFactory::isValid(clientCharset, systemCharset);
             // Report error if convertor is not set
-            if (systemCharset != clientCharset && !convertor) {
+            if (systemCharset != clientCharset && !isValid) {
                 uasserted(ErrorCodes::CharsetNotAvailable,
                           str::stream() << "Convertor from " << charsetName << " to "
                                         << Charset_serializer(systemCharset)
@@ -593,9 +593,9 @@ protected:
             std::string charsetName = cmd.getResultsCharset()->toString();
             boost::to_upper(charsetName);
             CharsetEnum resultsCharset = Charset_parse({kResultsCharset}, charsetName);
-            auto convertor = CharsetConvertorFactory::get(systemCharset, resultsCharset);
+            auto isValid = CharsetConvertorFactory::isValid(systemCharset, resultsCharset);
             // Report error if convertor is not set
-            if (systemCharset != resultsCharset && !convertor) {
+            if (systemCharset != resultsCharset && !isValid) {
                 uasserted(ErrorCodes::CharsetNotAvailable,
                           str::stream() << "Convertor from " << Charset_serializer(systemCharset)
                                         << " to " << charsetName

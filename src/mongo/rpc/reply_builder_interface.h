@@ -52,7 +52,12 @@ class ReplyBuilderInterface {
     ReplyBuilderInterface& operator=(const ReplyBuilderInterface&) = delete;
 
 public:
-    virtual ~ReplyBuilderInterface() = default;
+    virtual ~ReplyBuilderInterface() {
+        if (_convertor) {
+            delete _convertor;
+            _convertor = nullptr;
+        }
+    }
 
     /**
      * Sets the raw command reply. This should probably not be used in favor of the

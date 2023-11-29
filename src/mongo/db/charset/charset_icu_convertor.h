@@ -52,8 +52,9 @@ class CharsetICUConvertor final : public CharsetConvertorInterface {
                         UConverter* outConv);
 
 public:
-    static std::unique_ptr<CharsetConvertorInterface> make(CharsetEnum inCharset,
-                                                           CharsetEnum outCharset);
+    static CharsetConvertorInterface* make(CharsetEnum inCharset,
+                                           CharsetEnum outCharset);
+    static CharsetConvertorInterface* clone(const CharsetConvertorInterface* other);
 
     virtual ~CharsetICUConvertor();
 

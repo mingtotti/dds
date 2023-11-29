@@ -30,6 +30,7 @@
 #include "mongo/platform/basic.h"
 
 #include "mongo/rpc/message.h"
+#include "mongo/db/charset/charset_convertor_interface.h"
 
 #include <fmt/format.h>
 
@@ -82,11 +83,21 @@ std::string Message::opMsgDebugString() const {
         docSequences.str());
 }
 
+Message::~Message() {
+    if (_convertor) {
+        delete _convertor;
+        _convertor = nullptr;
+    }
+}
+
 CharsetConvertorInterface* Message::getConvertor() const {
     return _convertor;
 }
 
 void Message::setConvertor(CharsetConvertorInterface* convertor) {
+    if (_convertor) {
+        delete _convertor;
+    }
     _convertor = convertor;
 }
 

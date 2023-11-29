@@ -61,8 +61,8 @@ CharsetICUConvertor::CharsetICUConvertor(CharsetEnum inCharset,
     invariant(_estimateMaxSize > 0);
 }
 
-std::unique_ptr<CharsetConvertorInterface> CharsetICUConvertor::make(CharsetEnum inCharset,
-                                                                     CharsetEnum outCharset) {
+CharsetConvertorInterface* CharsetICUConvertor::make(CharsetEnum inCharset,
+                                                     CharsetEnum outCharset) {
     UErrorCode err = U_ZERO_ERROR;
     StringData inCharsetName = Charset_serializer(inCharset);
     StringData outCharsetName = Charset_serializer(outCharset);
@@ -90,8 +90,44 @@ std::unique_ptr<CharsetConvertorInterface> CharsetICUConvertor::make(CharsetEnum
         return nullptr;
     }
 
-    return std::unique_ptr<CharsetConvertorInterface>(
-        new CharsetICUConvertor(inCharset, outCharset, inConv, outConv));
+    return new CharsetICUConvertor(inCharset, outCharset, inConv, outConv);
+}
+
+CharsetConvertorInterface* CharsetICUConvertor::clone(const CharsetConvertorInterface* other) {
+    if (!other) {
+        return nullptr;
+    }
+    const CharsetICUConvertor* otherConvertor =
+        dynamic_cast<const CharsetICUConvertor*>(other);
+    invariant(otherConvertor);
+    UConverter *inConv = nullptr, *outConv = nullptr;
+    UErrorCode err = U_ZERO_ERROR;
+    if (otherConvertor->_inConverter) {
+        inConv = ucnv_safeClone(otherConvertor->_inConverter, nullptr, nullptr, &err);
+        if (U_FAILURE(err)) {
+            LOGV2_WARNING(ErrorCodes::CharsetNotAvailable,
+                          "Failed to clone input converter",
+                          "errorInfo"_attr = u_errorName(err));
+            return nullptr;
+        }
+    }
+    if (otherConvertor->_outConverter) {
+        outConv = ucnv_safeClone(otherConvertor->_outConverter, nullptr, nullptr, &err);
+        if (U_FAILURE(err)) {
+            LOGV2_WARNING(ErrorCodes::CharsetNotAvailable,
+                          "Failed to clone output converter",
+                          "errorInfo"_attr = u_errorName(err));
+            if (inConv) {
+                ucnv_close(inConv);
+                inConv = nullptr;
+            }
+            return nullptr;
+        }
+    }
+    return new CharsetICUConvertor(otherConvertor->getInCharset(),
+                                   otherConvertor->getOutCharset(),
+                                   inConv,
+                                   outConv);
 }
 
 CharsetICUConvertor::~CharsetICUConvertor() {

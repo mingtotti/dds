@@ -126,6 +126,9 @@ CharsetConvertorInterface* ReplyBuilderInterface::getConvert() {
 }
 
 void ReplyBuilderInterface::setConvert(CharsetConvertorInterface* convertor) {
+    if (_convertor) {
+        delete _convertor;
+    }
     _convertor = convertor;
 }
 
