@@ -1447,6 +1447,30 @@
                 <stringParameter name="outstr" value="" default="" />
             </parameterList>
         </actionDefinition>
+        <actionDefinition name="addDictEnv">
+            <actionList>
+                <logMessage text="start adding the dict environment variable" />
+                <pathManipulation>
+                    <action>absolutize</action>
+                    <path>${installdir}/dict</path>
+                    <variable>abs_dict_path</variable>
+                </pathManipulation>
+                <addEnv>
+                    <varName>ICU_DATA</varName>
+                    <varValue>${abs_dict_path}</varValue>
+                </addEnv>
+                <logMessage text="finish adding the dict environment variable" />
+            </actionList>
+        </actionDefinition>
+        <actionDefinition name="deleteDictEnv">
+            <actionList>
+                <logMessage text="start deleting the dict environment variable" />
+                <deleteEnv>
+                    <varName>ICU_DATA</varName>
+                </deleteEnv>
+                <logMessage text="finish deleting the dict environment variable" />
+            </actionList>
+        </actionDefinition>
     </functionDefinitionList>
     <preInitializationActionList>
         <logMessage text="enter main preInitializationActionList" />
@@ -2302,12 +2326,6 @@
                     <outstr>currentLine</outstr>
                 </runScriptWithExit>
                 <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
-                <runScriptWithExit>
-                    <scriptFile>${installdir}/script/set_env.sh</scriptFile>
-                    <parameters>remove ${user} ${installdir}</parameters>
-                    <outstr>currentLine</outstr>
-                </runScriptWithExit>
-                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
             </actionList>
         </actionGroup>
         <logMessage text="finish exec preUninstallAction" />
@@ -2335,6 +2353,7 @@
             <binPath>${installdir}/bin:</binPath>
             <libPath>${installdir}/lib:</libPath>
         </removeDirFromPath>
+        <deleteDictEnv />
         <logMessage text="leave main postUninstallationActionList" />
     </postUninstallationActionList>
     <installerFilename>sequoiadb-dds-${product_version}-${platform}${enterprise}${hybrid}-installer.${platform_exec_suffix}</installerFilename>
