@@ -35,23 +35,27 @@
 
 namespace linenoise_charset {
 
-typedef unsigned char UChar8;  // UTF-8 octet
-typedef char32_t UChar32;      // Unicode code point
+typedef unsigned char uchar8;  // UTF-8 octet
+typedef char32_t uchar32;      // Unicode code point
 
-typedef std::function<void(UChar32*, const UChar32*, size_t)>
+typedef std::function<void(uchar32*, const uchar32*, size_t)>
     copyString32Func;
-typedef std::function<void(UChar8*, const UChar32*, size_t)>
+typedef std::function<void(uchar8*, const uchar32*, size_t)>
     copyString32to8Func;
-typedef std::function<void(UChar32*, const UChar8*, size_t, size_t&, int&)>
+typedef std::function<void(uchar32*, const uchar8*, size_t, size_t&, int&)>
     copyString8to32Func;
-typedef std::function<size_t(UChar8*, const UChar32*, size_t, size_t)>
+typedef std::function<size_t(uchar8*, const uchar32*, size_t, size_t)>
     copyString32to8countedFunc;
+typedef std::function<int(uchar32*, int)> getNWidthFunc;
+typedef std::function<int(uchar32)> getWidthFunc;
 
 struct StringInterface {
     copyString32Func copyString32 = nullptr;
     copyString32to8Func copyString32to8 = nullptr;
     copyString8to32Func copyString8to32 = nullptr;
     copyString32to8countedFunc copyString32to8counted = nullptr;
+    getNWidthFunc getNWidth = nullptr;
+    getWidthFunc getWidth = nullptr;
 
     StringInterface();
 };
@@ -61,36 +65,36 @@ void initStringInterfaceUTF8();
 void initStringInterfaceGB18030();
 
 /**
- * Count characters (i.e. Unicode code points, array elements) in a null terminated UChar32 string
+ * Count characters (i.e. Unicode code points, array elements) in a null terminated uchar32 string
  *
- * @param str32     Source UChar32 string
+ * @param str32     Source uchar32 string
  * @return          std::string length in characters
  */
-size_t strlen32(const UChar32* str32);
+size_t strlen32(const uchar32* str32);
 
 /**
- * Compare two UChar32 null-terminated strings with length parameter
+ * Compare two uchar32 null-terminated strings with length parameter
  *
  * @param first32   First std::string to compare
  * @param second32  Second std::string to compare
  * @param length    Maximum number of characters to compare
  * @return          Negative if first < second, positive if first > second, zero if equal
  */
-int strncmp32(UChar32* first32, UChar32* second32, size_t length);
+int strncmp32(uchar32* first32, uchar32* second32, size_t length);
 
 /**
- * Internally convert an array of UChar32 characters of specified length to UTF-8 and write it to
+ * Internally convert an array of uchar32 characters of specified length to UTF-8 and write it to
  * fileHandle
  *
  * @param fileHandle                File handle to write to
- * @param string32                  Source UChar32 character array, may not be null terminated
+ * @param string32                  Source uchar32 character array, may not be null terminated
  * @param sourceLengthInCharacters  Number of source characters to convert and write
  * @return                          Number of bytes written, -1 on error
  */
-int write32(int fileHandle, const UChar32* string32, unsigned int sourceLengthInCharacters);
+int write32(int fileHandle, const uchar32* string32, unsigned int sourceLengthInCharacters);
 
 /**
- * Template and classes for UChar8 and UChar32 strings
+ * Template and classes for uchar8 and uchar32 strings
  */
 template <typename char_type>
 struct UtfStringMixin {
@@ -145,9 +149,9 @@ protected:
 struct Utf32String;
 struct Utf8String;
 
-struct Utf8String : public UtfStringMixin<UChar8> {
+struct Utf8String : public UtfStringMixin<uchar8> {
     Utf8String() {}
-    explicit Utf8String(const UChar32* s, int chars = -1) {
+    explicit Utf8String(const uchar32* s, int chars = -1) {
         if (chars == -1) {
             initFrom32(s, strlen32(s));
         } else {
@@ -157,30 +161,30 @@ struct Utf8String : public UtfStringMixin<UChar8> {
     explicit Utf8String(const Utf32String& c);  // defined after utf32String
 
 private:
-    void initFrom32(const UChar32* s, int chars) {
+    void initFrom32(const uchar32* s, int chars) {
         _chars = chars;
-        _cap = _chars * sizeof(UChar32) + 1;
+        _cap = _chars * sizeof(uchar32) + 1;
         _str.reset(new char_t[_cap]);
         _len = getStringInterface().copyString32to8counted(_str.get(), s, _cap, chars);
     }
 };
 
-struct Utf32String : public UtfStringMixin<UChar32> {
+struct Utf32String : public UtfStringMixin<uchar32> {
     Utf32String() {}
-    explicit Utf32String(const UChar32* s) {
+    explicit Utf32String(const uchar32* s) {
         _chars = _len = strlen32(s);
         _cap = _len + 1;
-        _str.reset(new UChar32[_cap]);
-        memcpy(_str.get(), s, _cap * sizeof(UChar32));
+        _str.reset(new uchar32[_cap]);
+        memcpy(_str.get(), s, _cap * sizeof(uchar32));
     }
-    explicit Utf32String(const UChar32* s, int textLen) {
+    explicit Utf32String(const uchar32* s, int textLen) {
         _chars = _len = textLen;
         _cap = _len + 1;
-        _str.reset(new UChar32[_cap]);
-        memcpy(_str.get(), s, _len * sizeof(UChar32));
+        _str.reset(new uchar32[_cap]);
+        memcpy(_str.get(), s, _len * sizeof(uchar32));
         _str[_len] = 0;
     }
-    explicit Utf32String(const UChar8* s, int chars = -1) {
+    explicit Utf32String(const uchar8* s, int chars = -1) {
         initFrom8(s, chars);
     }
     explicit Utf32String(const Utf8String& c) {
@@ -190,7 +194,7 @@ struct Utf32String : public UtfStringMixin<UChar32> {
         _len = 0;
         _cap = reserve;
         _chars = 0;
-        _str.reset(new UChar32[_cap]);
+        _str.reset(new uchar32[_cap]);
         _str[0] = 0;
     }
     void initFromBuffer(void) {
@@ -198,7 +202,7 @@ struct Utf32String : public UtfStringMixin<UChar32> {
     }
 
 private:
-    void initFrom8(const UChar8* s, int chars) {
+    void initFrom8(const uchar8* s, int chars) {
         Utf32String temp;
         if (chars == -1) {
             temp._cap = strlen(reinterpret_cast<const char*>(s)) + 1;  // worst case ASCII

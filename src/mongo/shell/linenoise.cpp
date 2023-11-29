@@ -128,8 +128,8 @@ using std::vector;
 
 using std::unique_ptr;
 
-using linenoise_charset::UChar32;
-using linenoise_charset::UChar8;
+using linenoise_charset::uchar32;
+using linenoise_charset::uchar8;
 using linenoise_charset::Utf32String;
 using linenoise_charset::Utf8String;
 using linenoise_charset::getStringInterface;
@@ -148,14 +148,14 @@ struct linenoiseCompletions {
 #define ctrlChar(upperCaseASCII) (upperCaseASCII - 0x40)
 
 /**
- * Recompute widths of all characters in a UChar32 buffer
+ * Recompute widths of all characters in a uchar32 buffer
  * @param text          input buffer of Unicode characters
  * @param widths        output buffer of character widths
  * @param charCount     number of characters in buffer
  */
-static void recomputeCharacterWidths(const UChar32* text, char* widths, int charCount) {
+static void recomputeCharacterWidths(const uchar32* text, char* widths, int charCount) {
     for (int i = 0; i < charCount; ++i) {
-        widths[i] = mk_wcwidth(text[i]);
+        widths[i] = getStringInterface().getWidth(text[i]);
     }
 }
 
@@ -193,15 +193,15 @@ static void calculateScreenPosition(
  * @param buf32  text to calculate
  * @param len    length of text to calculate
  */
-static int calculateColumnPosition(UChar32* buf32, int len) {
-    int width = mk_wcswidth(reinterpret_cast<const int*>(buf32), len);
+static int calculateColumnPosition(uchar32* buf32, int len) {
+    int width = getStringInterface().getNWidth(buf32, len);
     if (width == -1)
         return len;
     else
         return width;
 }
 
-static bool isControlChar(UChar32 testChar) {
+static bool isControlChar(uchar32 testChar) {
     return (testChar < ' ') ||                   // C0 controls
         (testChar >= 0x7F && testChar <= 0x9F);  // DEL and C1 controls
 }
@@ -223,7 +223,7 @@ struct PromptBase {              // a convenience struct for grouping prompt inf
 };
 
 struct PromptInfo : public PromptBase {
-    PromptInfo(const UChar8* textPtr, int columns) {
+    PromptInfo(const uchar8* textPtr, int columns) {
         promptExtraLines = 0;
         promptLastLinePosition = 0;
         promptPreviousLen = 0;
@@ -231,10 +231,10 @@ struct PromptInfo : public PromptBase {
         Utf32String tempUnicode(textPtr);
 
         // strip control characters from the prompt -- we do allow newline
-        UChar32* pIn = tempUnicode.get();
-        UChar32* pOut = pIn;
+        uchar32* pIn = tempUnicode.get();
+        uchar32* pOut = pIn;
         while (*pIn) {
-            UChar32 c = *pIn;
+            uchar32 c = *pIn;
             if ('\n' == c || !isControlChar(c)) {
                 *pOut = c;
                 ++pOut;
@@ -247,7 +247,7 @@ struct PromptInfo : public PromptBase {
 
         int x = 0;
         for (int i = 0; i < promptChars; ++i) {
-            UChar32 c = promptText[i];
+            uchar32 c = promptText[i];
             if ('\n' == c) {
                 x = 0;
                 ++promptExtraLines;
@@ -268,10 +268,10 @@ struct PromptInfo : public PromptBase {
 
 // Used with DynamicPrompt (history search)
 //
-static const Utf32String forwardSearchBasePrompt(reinterpret_cast<const UChar8*>("(i-search)`"));
+static const Utf32String forwardSearchBasePrompt(reinterpret_cast<const uchar8*>("(i-search)`"));
 static const Utf32String reverseSearchBasePrompt(
-    reinterpret_cast<const UChar8*>("(reverse-i-search)`"));
-static const Utf32String endSearchBasePrompt(reinterpret_cast<const UChar8*>("': "));
+    reinterpret_cast<const uchar8*>("(reverse-i-search)`"));
+static const Utf32String endSearchBasePrompt(reinterpret_cast<const uchar8*>("': "));
 static Utf32String previousSearchText;  // remembered across invocations of linenoise()
 
 // changing prompt for "(reverse-i-search)`text':" etc.
@@ -296,10 +296,10 @@ struct DynamicPrompt : public PromptBase {
             promptChars;  // TODO fix this, we are asssuming that the history prompt won't wrap (!)
         promptPreviousLen = promptChars;
         Utf32String tempUnicode(promptChars + 1);
-        memcpy(tempUnicode.get(), basePrompt->get(), sizeof(UChar32) * promptStartLength);
+        memcpy(tempUnicode.get(), basePrompt->get(), sizeof(uchar32) * promptStartLength);
         memcpy(&tempUnicode[promptStartLength],
                endSearchBasePrompt.get(),
-               sizeof(UChar32) * (endSearchBasePrompt.length() + 1));
+               sizeof(uchar32) * (endSearchBasePrompt.length() + 1));
         tempUnicode.initFromBuffer();
         promptText = tempUnicode;
         calculateScreenPosition(
@@ -312,17 +312,17 @@ struct DynamicPrompt : public PromptBase {
         size_t promptStartLength = basePrompt->length();
         promptChars = promptStartLength + searchTextLen + endSearchBasePrompt.length();
         Utf32String tempUnicode(promptChars + 1);
-        memcpy(tempUnicode.get(), basePrompt->get(), sizeof(UChar32) * promptStartLength);
-        memcpy(&tempUnicode[promptStartLength], searchText.get(), sizeof(UChar32) * searchTextLen);
+        memcpy(tempUnicode.get(), basePrompt->get(), sizeof(uchar32) * promptStartLength);
+        memcpy(&tempUnicode[promptStartLength], searchText.get(), sizeof(uchar32) * searchTextLen);
         size_t endIndex = promptStartLength + searchTextLen;
         memcpy(&tempUnicode[endIndex],
                endSearchBasePrompt.get(),
-               sizeof(UChar32) * (endSearchBasePrompt.length() + 1));
+               sizeof(uchar32) * (endSearchBasePrompt.length() + 1));
         tempUnicode.initFromBuffer();
         promptText = tempUnicode;
     }
 
-    void updateSearchText(const UChar32* textPtr) {
+    void updateSearchText(const uchar32* textPtr) {
         Utf32String tempUnicode(textPtr);
         searchTextLen = tempUnicode.chars();
         searchText = tempUnicode;
@@ -346,7 +346,7 @@ public:
         theRing.reserve(capacity);
     }
 
-    void kill(const UChar32* text, int textLen, bool forward) {
+    void kill(const uchar32* text, int textLen, bool forward) {
         if (textLen == 0) {
             return;
         }
@@ -357,11 +357,11 @@ public:
             int resultLen = currentLen + textLen;
             Utf32String temp(resultLen + 1);
             if (forward) {
-                memcpy(temp.get(), theRing[slot].get(), currentLen * sizeof(UChar32));
-                memcpy(&temp[currentLen], killedText.get(), textLen * sizeof(UChar32));
+                memcpy(temp.get(), theRing[slot].get(), currentLen * sizeof(uchar32));
+                memcpy(&temp[currentLen], killedText.get(), textLen * sizeof(uchar32));
             } else {
-                memcpy(temp.get(), killedText.get(), textLen * sizeof(UChar32));
-                memcpy(&temp[textLen], theRing[slot].get(), currentLen * sizeof(UChar32));
+                memcpy(temp.get(), killedText.get(), textLen * sizeof(uchar32));
+                memcpy(&temp[textLen], theRing[slot].get(), currentLen * sizeof(uchar32));
             }
             temp[resultLen] = 0;
             temp.initFromBuffer();
@@ -401,7 +401,7 @@ public:
 };
 
 class InputBuffer {
-    UChar32* buf32;    // input buffer
+    uchar32* buf32;    // input buffer
     char* charWidths;  // character widths from mk_wcwidth()
     int buflen;        // buffer size in characters
     int len;           // length of text in input buffer
@@ -413,11 +413,11 @@ class InputBuffer {
     void refreshLine(PromptBase& pi);
 
 public:
-    InputBuffer(UChar32* buffer, char* widthArray, int bufferLen)
+    InputBuffer(uchar32* buffer, char* widthArray, int bufferLen)
         : buf32(buffer), charWidths(widthArray), buflen(bufferLen - 1), len(0), pos(0) {
         buf32[0] = 0;
     }
-    void preloadBuffer(const UChar8* preloadText) {
+    void preloadBuffer(const uchar8* preloadText) {
         size_t ucharCount;
         int errorCode;
         getStringInterface().copyString8to32(buf32, preloadText, buflen + 1, ucharCount, errorCode);
@@ -485,7 +485,7 @@ static int atexit_registered = 0; /* register atexit just 1 time */
 static int historyMaxLen = LINENOISE_DEFAULT_HISTORY_MAX_LEN;
 static int historyLen = 0;
 static int historyIndex = 0;
-static UChar8** history = nullptr;
+static uchar8** history = nullptr;
 
 // used to emulate Windows command prompt on down-arrow after a recall
 // we use -2 as our "not set" value because we add 1 to the previous index on down-arrow,
@@ -661,7 +661,7 @@ static void setDisplayAttribute(bool enhancedDisplay) {
  * @param len  count of characters in the buffer
  * @param pos  current cursor position within the buffer (0 <= pos <= len)
  */
-static void dynamicRefresh(PromptBase& pi, UChar32* buf32, int len, int pos) {
+static void dynamicRefresh(PromptBase& pi, uchar32* buf32, int len, int pos) {
     // calculate the position of the end of the prompt
     int xEndOfPrompt, yEndOfPrompt;
     calculateScreenPosition(
@@ -891,17 +891,17 @@ void InputBuffer::refreshLine(PromptBase& pi) {
 #ifndef _WIN32
 
 /**
- * Read a UTF-8 sequence from the non-Windows keyboard and return the Unicode (UChar32) character it
+ * Read a UTF-8 sequence from the non-Windows keyboard and return the Unicode (uchar32) character it
  * encodes
  *
- * @return  UChar32 Unicode character
+ * @return  uchar32 Unicode character
  */
-static UChar32 readUnicodeCharacter(void) {
-    static UChar8 utf8String[5];
+static uchar32 readUnicodeCharacter(void) {
+    static uchar8 utf8String[5];
     static size_t utf8Count = 0;
     bool needMore = false;
     while (true) {
-        UChar8 c;
+        uchar8 c;
         if (read(0, &c, 1) <= 0) {
             needMore = false;
             return 0;
@@ -913,7 +913,7 @@ static UChar32 readUnicodeCharacter(void) {
         } else if (utf8Count < sizeof(utf8String) - 1) {
             utf8String[utf8Count++] = c;
             utf8String[utf8Count] = 0;
-            UChar32 unicodeChar[2];
+            uchar32 unicodeChar[2];
             size_t ucharCount;
             int errorCode;
             getStringInterface().copyString8to32(unicodeChar, utf8String, 2, ucharCount, errorCode);
@@ -954,7 +954,7 @@ namespace EscapeSequenceProcessing {  // move these out of global namespace
 // as input, does any required processing including reading more characters and calling other
 // dispatch routines, then eventually returns the final (possibly extended or special) character.
 //
-typedef UChar32 (*CharacterDispatchRoutine)(UChar32);
+typedef uchar32 (*CharacterDispatchRoutine)(uchar32);
 
 // This structure is used by doDispatch() to hold a list of characters to test for and
 // a list of routines to call if the character matches.  The dispatch routine list is one
@@ -971,7 +971,7 @@ struct CharacterDispatch {
 // read more input characters to decide what should eventually be returned.  Eventually,
 // a called routine returns either a character or -1 to indicate parsing failure.
 //
-static UChar32 doDispatch(UChar32 c, CharacterDispatch& dispatchTable) {
+static uchar32 doDispatch(uchar32 c, CharacterDispatch& dispatchTable) {
     for (unsigned int i = 0; i < dispatchTable.len; ++i) {
         if (static_cast<unsigned char>(dispatchTable.chars[i]) == c) {
             return dispatchTable.dispatch[i](c);
@@ -980,56 +980,56 @@ static UChar32 doDispatch(UChar32 c, CharacterDispatch& dispatchTable) {
     return dispatchTable.dispatch[dispatchTable.len](c);
 }
 
-static UChar32 thisKeyMetaCtrl = 0;  // holds pre-set Meta and/or Ctrl modifiers
+static uchar32 thisKeyMetaCtrl = 0;  // holds pre-set Meta and/or Ctrl modifiers
 
 // Final dispatch routines -- return something
 //
-static UChar32 normalKeyRoutine(UChar32 c) {
+static uchar32 normalKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | c;
 }
-static UChar32 upArrowKeyRoutine(UChar32 c) {
+static uchar32 upArrowKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | UP_ARROW_KEY;
 }
-static UChar32 downArrowKeyRoutine(UChar32 c) {
+static uchar32 downArrowKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | DOWN_ARROW_KEY;
 }
-static UChar32 rightArrowKeyRoutine(UChar32 c) {
+static uchar32 rightArrowKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | RIGHT_ARROW_KEY;
 }
-static UChar32 leftArrowKeyRoutine(UChar32 c) {
+static uchar32 leftArrowKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | LEFT_ARROW_KEY;
 }
-static UChar32 homeKeyRoutine(UChar32 c) {
+static uchar32 homeKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | HOME_KEY;
 }
-static UChar32 endKeyRoutine(UChar32 c) {
+static uchar32 endKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | END_KEY;
 }
-static UChar32 pageUpKeyRoutine(UChar32 c) {
+static uchar32 pageUpKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | PAGE_UP_KEY;
 }
-static UChar32 pageDownKeyRoutine(UChar32 c) {
+static uchar32 pageDownKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | PAGE_DOWN_KEY;
 }
-static UChar32 deleteCharRoutine(UChar32 c) {
+static uchar32 deleteCharRoutine(uchar32 c) {
     return thisKeyMetaCtrl | ctrlChar('H');
 }  // key labeled Backspace
-static UChar32 deleteKeyRoutine(UChar32 c) {
+static uchar32 deleteKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | DELETE_KEY;
 }  // key labeled Delete
-static UChar32 ctrlUpArrowKeyRoutine(UChar32 c) {
+static uchar32 ctrlUpArrowKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | CTRL | UP_ARROW_KEY;
 }
-static UChar32 ctrlDownArrowKeyRoutine(UChar32 c) {
+static uchar32 ctrlDownArrowKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | CTRL | DOWN_ARROW_KEY;
 }
-static UChar32 ctrlRightArrowKeyRoutine(UChar32 c) {
+static uchar32 ctrlRightArrowKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | CTRL | RIGHT_ARROW_KEY;
 }
-static UChar32 ctrlLeftArrowKeyRoutine(UChar32 c) {
+static uchar32 ctrlLeftArrowKeyRoutine(uchar32 c) {
     return thisKeyMetaCtrl | CTRL | LEFT_ARROW_KEY;
 }
-static UChar32 escFailureRoutine(UChar32 c) {
+static uchar32 escFailureRoutine(uchar32 c) {
     beep();
     return -1;
 }
@@ -1046,14 +1046,14 @@ static CharacterDispatch escLeftBracket1Semicolon3or5Dispatch = {
 
 // Handle ESC [ 1 ; <more stuff> escape sequences
 //
-static UChar32 escLeftBracket1Semicolon3Routine(UChar32 c) {
+static uchar32 escLeftBracket1Semicolon3Routine(uchar32 c) {
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
     thisKeyMetaCtrl |= META;
     return doDispatch(c, escLeftBracket1Semicolon3or5Dispatch);
 }
-static UChar32 escLeftBracket1Semicolon5Routine(UChar32 c) {
+static uchar32 escLeftBracket1Semicolon5Routine(uchar32 c) {
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
@@ -1067,7 +1067,7 @@ static CharacterDispatch escLeftBracket1SemicolonDispatch = {
 
 // Handle ESC [ 1 <more stuff> escape sequences
 //
-static UChar32 escLeftBracket1SemicolonRoutine(UChar32 c) {
+static uchar32 escLeftBracket1SemicolonRoutine(uchar32 c) {
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
@@ -1109,55 +1109,55 @@ static CharacterDispatch escLeftBracket8Dispatch = {1, "~", escLeftBracket8Routi
 
 // Handle ESC [ <digit> escape sequences
 //
-static UChar32 escLeftBracket0Routine(UChar32 c) {
+static uchar32 escLeftBracket0Routine(uchar32 c) {
     return escFailureRoutine(c);
 }
-static UChar32 escLeftBracket1Routine(UChar32 c) {
+static uchar32 escLeftBracket1Routine(uchar32 c) {
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
     return doDispatch(c, escLeftBracket1Dispatch);
 }
-static UChar32 escLeftBracket2Routine(UChar32 c) {
+static uchar32 escLeftBracket2Routine(uchar32 c) {
     return escFailureRoutine(c);  // Insert key, unused
 }
-static UChar32 escLeftBracket3Routine(UChar32 c) {
+static uchar32 escLeftBracket3Routine(uchar32 c) {
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
     return doDispatch(c, escLeftBracket3Dispatch);
 }
-static UChar32 escLeftBracket4Routine(UChar32 c) {
+static uchar32 escLeftBracket4Routine(uchar32 c) {
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
     return doDispatch(c, escLeftBracket4Dispatch);
 }
-static UChar32 escLeftBracket5Routine(UChar32 c) {
+static uchar32 escLeftBracket5Routine(uchar32 c) {
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
     return doDispatch(c, escLeftBracket5Dispatch);
 }
-static UChar32 escLeftBracket6Routine(UChar32 c) {
+static uchar32 escLeftBracket6Routine(uchar32 c) {
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
     return doDispatch(c, escLeftBracket6Dispatch);
 }
-static UChar32 escLeftBracket7Routine(UChar32 c) {
+static uchar32 escLeftBracket7Routine(uchar32 c) {
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
     return doDispatch(c, escLeftBracket7Dispatch);
 }
-static UChar32 escLeftBracket8Routine(UChar32 c) {
+static uchar32 escLeftBracket8Routine(uchar32 c) {
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
     return doDispatch(c, escLeftBracket8Dispatch);
 }
-static UChar32 escLeftBracket9Routine(UChar32 c) {
+static uchar32 escLeftBracket9Routine(uchar32 c) {
     return escFailureRoutine(c);
 }
 
@@ -1199,26 +1199,26 @@ static CharacterDispatch escODispatch = {10, "ABCDHFabcd", escORoutines};
 
 // Initial ESC dispatch -- could be a Meta prefix or the start of an escape sequence
 //
-static UChar32 escLeftBracketRoutine(UChar32 c) {
+static uchar32 escLeftBracketRoutine(uchar32 c) {
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
     return doDispatch(c, escLeftBracketDispatch);
 }
-static UChar32 escORoutine(UChar32 c) {
+static uchar32 escORoutine(uchar32 c) {
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
     return doDispatch(c, escODispatch);
 }
-static UChar32 setMetaRoutine(UChar32 c);  // need forward reference
+static uchar32 setMetaRoutine(uchar32 c);  // need forward reference
 static CharacterDispatchRoutine escRoutines[] = {
     escLeftBracketRoutine, escORoutine, setMetaRoutine};
 static CharacterDispatch escDispatch = {2, "[O", escRoutines};
 
 // Initial dispatch -- we are not in the middle of anything yet
 //
-static UChar32 escRoutine(UChar32 c) {
+static uchar32 escRoutine(uchar32 c) {
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
@@ -1230,7 +1230,7 @@ static CharacterDispatch initialDispatch = {2, "\x1B\x7F", initialRoutines};
 
 // Special handling for the ESC key because it does double duty
 //
-static UChar32 setMetaRoutine(UChar32 c) {
+static uchar32 setMetaRoutine(uchar32 c) {
     thisKeyMetaCtrl = META;
     if (c == 0x1B) {  // another ESC, stay in ESC processing mode
         c = readUnicodeCharacter();
@@ -1251,7 +1251,7 @@ static UChar32 setMetaRoutine(UChar32 c) {
 //
 // A return value of zero means "no input available", and a return value of -1 means "invalid key".
 //
-static UChar32 linenoiseReadChar(void) {
+static uchar32 linenoiseReadChar(void) {
 #ifdef _WIN32
 
     INPUT_RECORD rec;
@@ -1349,7 +1349,7 @@ static UChar32 linenoiseReadChar(void) {
     }
 
 #else
-    UChar32 c;
+    uchar32 c;
     c = readUnicodeCharacter();
     if (c == 0)
         return 0;
@@ -1370,11 +1370,11 @@ static UChar32 linenoiseReadChar(void) {
                 printf("\nret: %d\n", ret);
             }
             for (int i = 0; i < ret; ++i) {
-                UChar32 key = static_cast<UChar32>(keys[i]);
+                uchar32 key = static_cast<uchar32>(keys[i]);
                 char* friendlyTextPtr;
                 char friendlyTextBuf[10];
                 const char* prefixText = (key < 0x80) ? "" : "0x80+";
-                UChar32 keyCopy = (key < 0x80) ? key : key - 0x80;
+                uchar32 keyCopy = (key < 0x80) ? key : key - 0x80;
                 if (keyCopy >= '!' && keyCopy <= '~') {  // printable
                     friendlyTextBuf[0] = '\'';
                     friendlyTextBuf[1] = keyCopy;
@@ -1519,14 +1519,14 @@ int InputBuffer::completeLine(PromptBase& pi) {
             beep();                                         // and make a noise
         }
         Utf32String displayText(displayLength + 1);
-        memcpy(displayText.get(), buf32, sizeof(UChar32) * startIndex);
+        memcpy(displayText.get(), buf32, sizeof(uchar32) * startIndex);
         memcpy(&displayText[startIndex],
                &lc.completionStrings[0][0],
-               sizeof(UChar32) * longestCommonPrefix);
+               sizeof(uchar32) * longestCommonPrefix);
         int tailIndex = startIndex + longestCommonPrefix;
         memcpy(&displayText[tailIndex],
                &buf32[pos],
-               sizeof(UChar32) * (displayLength - tailIndex + 1));
+               sizeof(uchar32) * (displayLength - tailIndex + 1));
         getStringInterface().copyString32(buf32, displayText.get(), buflen + 1);
         pos = startIndex + longestCommonPrefix;
         len = displayLength;
@@ -1737,15 +1737,15 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
     // special case it
     if (historyIndex == historyLen - 1) {
         free(history[historyLen - 1]);
-        bufferSize = sizeof(UChar32) * len + 1;
-        unique_ptr<UChar8[]> tempBuffer(new UChar8[bufferSize]);
+        bufferSize = sizeof(uchar32) * len + 1;
+        unique_ptr<uchar8[]> tempBuffer(new uchar8[bufferSize]);
         getStringInterface().copyString32to8(tempBuffer.get(), buf32, bufferSize);
         history[historyLen - 1] =
-            reinterpret_cast<UChar8*>(strdup(reinterpret_cast<const char*>(tempBuffer.get())));
+            reinterpret_cast<uchar8*>(strdup(reinterpret_cast<const char*>(tempBuffer.get())));
     }
     int historyLineLength = len;
     int historyLinePosition = pos;
-    UChar32 emptyBuffer[1];
+    uchar32 emptyBuffer[1];
     char emptyWidths[1];
     InputBuffer empty(emptyBuffer, emptyWidths, 1);
     empty.refreshLine(pi);  // erase the old input first
@@ -1761,7 +1761,7 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
     bool keepLooping = true;
     bool useSearchedLine = true;
     bool searchAgain = false;
-    std::unique_ptr<UChar32[]> activeHistoryLine;
+    std::unique_ptr<uchar32[]> activeHistoryLine;
     while (keepLooping) {
         c = linenoiseReadChar();
         c = cleanupCtrl(c);  // convert CTRL + <char> into normal ctrl
@@ -1845,7 +1845,7 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
                 enableRawMode();   // Back from Linux shell, re-enter raw mode
                 {
                     bufferSize = historyLineLength + 1;
-                    unique_ptr<UChar32[]> tempUnicode(new UChar32[bufferSize]);
+                    unique_ptr<uchar32[]> tempUnicode(new uchar32[bufferSize]);
                     getStringInterface().copyString8to32(
                                     tempUnicode.get(),
                                     history[historyIndex],
@@ -1861,7 +1861,7 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
             // these characters update the search string, and hence the selected input line
             case ctrlChar('H'):  // backspace/ctrl-H, delete char to left of cursor
                 if (dp.searchTextLen > 0) {
-                    unique_ptr<UChar32[]> tempUnicode(new UChar32[dp.searchTextLen]);
+                    unique_ptr<uchar32[]> tempUnicode(new uchar32[dp.searchTextLen]);
                     --dp.searchTextLen;
                     dp.searchText[dp.searchTextLen] = 0;
                     getStringInterface().copyString32(
@@ -1879,7 +1879,7 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
 
             default:
                 if (!isControlChar(c) && c <= 0x0010FFFF) {  // not an action character
-                    unique_ptr<UChar32[]> tempUnicode(new UChar32[dp.searchTextLen + 2]);
+                    unique_ptr<uchar32[]> tempUnicode(new uchar32[dp.searchTextLen + 2]);
                     getStringInterface().copyString32(
                                     tempUnicode.get(),
                                     dp.searchText.get(),
@@ -1895,7 +1895,7 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
         // if we are staying in search mode, search now
         if (keepLooping) {
             bufferSize = historyLineLength + 1;
-            activeHistoryLine = std::make_unique<UChar32[]>(bufferSize);
+            activeHistoryLine = std::make_unique<uchar32[]>(bufferSize);
             getStringInterface().copyString8to32(
                 activeHistoryLine.get(), history[historyIndex], bufferSize, ucharCount, errorCode);
             if (dp.searchTextLen > 0) {
@@ -1928,7 +1928,7 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
                         historySearchIndex += dp.direction;
                         bufferSize =
                             strlen(reinterpret_cast<char*>(history[historySearchIndex])) + 1;
-                        activeHistoryLine = std::make_unique<UChar32[]>(bufferSize);
+                        activeHistoryLine = std::make_unique<uchar32[]>(bufferSize);
                         getStringInterface().copyString8to32(
                                         activeHistoryLine.get(),
                                         history[historySearchIndex],
@@ -1944,7 +1944,7 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
                 };  // while
             }
             bufferSize = historyLineLength + 1;
-            activeHistoryLine = std::make_unique<UChar32[]>(bufferSize);
+            activeHistoryLine = std::make_unique<uchar32[]>(bufferSize);
             getStringInterface().copyString8to32(
                 activeHistoryLine.get(), history[historyIndex], bufferSize, ucharCount, errorCode);
             dynamicRefresh(dp,
@@ -1982,17 +1982,17 @@ int InputBuffer::incrementalHistorySearch(PromptBase& pi, int startChar) {
     return c;                            // pass a character or -1 back to main loop
 }
 
-static bool isCharacterAlphanumeric(UChar32 testChar) {
+static bool isCharacterAlphanumeric(uchar32 testChar) {
     return std::iswalnum(testChar);
 }
 
 int InputBuffer::getInputLine(PromptBase& pi) {
     // The latest history entry is always our current buffer
     if (len > 0) {
-        size_t bufferSize = sizeof(UChar32) * len + 1;
+        size_t bufferSize = sizeof(uchar32) * len + 1;
         unique_ptr<char[]> tempBuffer(new char[bufferSize]);
         getStringInterface().copyString32to8(
-            reinterpret_cast<UChar8*>(tempBuffer.get()), buf32, bufferSize);
+            reinterpret_cast<uchar8*>(tempBuffer.get()), buf32, bufferSize);
         linenoiseHistoryAdd(tempBuffer.get());
     } else {
         linenoiseHistoryAdd("");
@@ -2151,7 +2151,7 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                 killRing.lastAction = KillRing::actionOther;
                 if (len > 0 && pos < len) {
                     historyRecallMostRecent = false;
-                    memmove(buf32 + pos, buf32 + pos + 1, sizeof(UChar32) * (len - pos));
+                    memmove(buf32 + pos, buf32 + pos + 1, sizeof(uchar32) * (len - pos));
                     --len;
                     refreshLine(pi);
                 } else if (len == 0) {
@@ -2174,7 +2174,7 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                     }
                     killRing.kill(&buf32[pos], endingPos - pos, true);
                     memmove(
-                        buf32 + pos, buf32 + endingPos, sizeof(UChar32) * (len - endingPos + 1));
+                        buf32 + pos, buf32 + endingPos, sizeof(uchar32) * (len - endingPos + 1));
                     len -= endingPos - pos;
                     refreshLine(pi);
                 }
@@ -2217,7 +2217,7 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                 killRing.lastAction = KillRing::actionOther;
                 if (pos > 0) {
                     historyRecallMostRecent = false;
-                    memmove(buf32 + pos - 1, buf32 + pos, sizeof(UChar32) * (1 + len - pos));
+                    memmove(buf32 + pos - 1, buf32 + pos, sizeof(uchar32) * (1 + len - pos));
                     --pos;
                     --len;
                     refreshLine(pi);
@@ -2238,7 +2238,7 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                     killRing.kill(&buf32[pos], startingPos - pos, false);
                     memmove(buf32 + pos,
                             buf32 + startingPos,
-                            sizeof(UChar32) * (len - startingPos + 1));
+                            sizeof(uchar32) * (len - startingPos + 1));
                     len -= startingPos - pos;
                     refreshLine(pi);
                 }
@@ -2297,11 +2297,11 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                 // have to special case it
                 if (historyIndex == historyLen - 1) {
                     free(history[historyLen - 1]);
-                    size_t tempBufferSize = sizeof(UChar32) * len + 1;
-                    unique_ptr<UChar8[]> tempBuffer(new UChar8[tempBufferSize]);
+                    size_t tempBufferSize = sizeof(uchar32) * len + 1;
+                    unique_ptr<uchar8[]> tempBuffer(new uchar8[tempBufferSize]);
                     getStringInterface().copyString32to8(
                         tempBuffer.get(), buf32, tempBufferSize);
-                    history[historyLen - 1] = reinterpret_cast<UChar8*>(
+                    history[historyLen - 1] = reinterpret_cast<uchar8*>(
                         strdup(reinterpret_cast<const char*>(tempBuffer.get())));
                 }
                 if (historyLen > 1) {
@@ -2355,7 +2355,7 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                     historyRecallMostRecent = false;
                     killRing.kill(&buf32[0], pos, false);
                     len -= pos;
-                    memmove(buf32, buf32 + pos, sizeof(UChar32) * (len + 1));
+                    memmove(buf32, buf32 + pos, sizeof(uchar32) * (len + 1));
                     pos = 0;
                     refreshLine(pi);
                 }
@@ -2394,7 +2394,7 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                     killRing.kill(&buf32[pos], startingPos - pos, false);
                     memmove(buf32 + pos,
                             buf32 + startingPos,
-                            sizeof(UChar32) * (len - startingPos + 1));
+                            sizeof(uchar32) * (len - startingPos + 1));
                     len -= startingPos - pos;
                     refreshLine(pi);
                 }
@@ -2414,8 +2414,8 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                         }
                         memmove(buf32 + pos + ucharCount,
                                 buf32 + pos,
-                                sizeof(UChar32) * (len - pos + 1));
-                        memmove(buf32 + pos, restoredText->get(), sizeof(UChar32) * ucharCount);
+                                sizeof(uchar32) * (len - pos + 1));
+                        memmove(buf32 + pos, restoredText->get(), sizeof(uchar32) * ucharCount);
                         pos += ucharCount;
                         len += ucharCount;
                         refreshLine(pi);
@@ -2446,17 +2446,17 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                         if (ucharCount > killRing.lastYankSize) {
                             memmove(buf32 + pos + ucharCount - killRing.lastYankSize,
                                     buf32 + pos,
-                                    sizeof(UChar32) * (len - pos + 1));
+                                    sizeof(uchar32) * (len - pos + 1));
                             memmove(buf32 + pos - killRing.lastYankSize,
                                     restoredText->get(),
-                                    sizeof(UChar32) * ucharCount);
+                                    sizeof(uchar32) * ucharCount);
                         } else {
                             memmove(buf32 + pos - killRing.lastYankSize,
                                     restoredText->get(),
-                                    sizeof(UChar32) * ucharCount);
+                                    sizeof(uchar32) * ucharCount);
                             memmove(buf32 + pos + ucharCount - killRing.lastYankSize,
                                     buf32 + pos,
-                                    sizeof(UChar32) * (len - pos + 1));
+                                    sizeof(uchar32) * (len - pos + 1));
                         }
                         pos += ucharCount - killRing.lastYankSize;
                         len += ucharCount - killRing.lastYankSize;
@@ -2488,7 +2488,7 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                 killRing.lastAction = KillRing::actionOther;
                 if (len > 0 && pos < len) {
                     historyRecallMostRecent = false;
-                    memmove(buf32 + pos, buf32 + pos + 1, sizeof(UChar32) * (len - pos));
+                    memmove(buf32 + pos, buf32 + pos + 1, sizeof(uchar32) * (len - pos));
                     --len;
                     refreshLine(pi);
                 }
@@ -2503,11 +2503,11 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                 // have to special case it
                 if (historyIndex == historyLen - 1) {
                     free(history[historyLen - 1]);
-                    size_t tempBufferSize = sizeof(UChar32) * len + 1;
-                    unique_ptr<UChar8[]> tempBuffer(new UChar8[tempBufferSize]);
+                    size_t tempBufferSize = sizeof(uchar32) * len + 1;
+                    unique_ptr<uchar8[]> tempBuffer(new uchar8[tempBufferSize]);
                     getStringInterface().copyString32to8(
                         tempBuffer.get(), buf32, tempBufferSize);
-                    history[historyLen - 1] = reinterpret_cast<UChar8*>(
+                    history[historyLen - 1] = reinterpret_cast<uchar8*>(
                         strdup(reinterpret_cast<const char*>(tempBuffer.get())));
                 }
                 if (historyLen > 1) {
@@ -2547,13 +2547,13 @@ int InputBuffer::getInputLine(PromptBase& pi) {
                                 pi.promptPreviousInputLen = inputLen;
                             /* Avoid a full update of the line in the
                              * trivial case. */
-                            if (write32(1, reinterpret_cast<UChar32*>(&c), 1) == -1)
+                            if (write32(1, reinterpret_cast<uchar32*>(&c), 1) == -1)
                                 return -1;
                         } else {
                             refreshLine(pi);
                         }
                     } else {  // not at end of buffer, have to move characters to our right
-                        memmove(buf32 + pos + 1, buf32 + pos, sizeof(UChar32) * (len - pos));
+                        memmove(buf32 + pos + 1, buf32 + pos, sizeof(uchar32) * (len - pos));
                         buf32[pos] = c;
                         ++len;
                         ++pos;
@@ -2648,14 +2648,14 @@ static void printLongLineWarning(const char* context) {
  */
 char* linenoise(const char* prompt) {
     if (isatty(STDIN_FILENO)) {  // input is from a terminal
-        UChar32 buf32[LINENOISE_MAX_LINE];
+        uchar32 buf32[LINENOISE_MAX_LINE];
         char charWidths[LINENOISE_MAX_LINE];
         if (!preloadErrorMessage.empty()) {
             printf("%s", preloadErrorMessage.c_str());
             fflush(stdout);
             preloadErrorMessage.clear();
         }
-        PromptInfo pi(reinterpret_cast<const UChar8*>(prompt), getScreenColumns());
+        PromptInfo pi(reinterpret_cast<const uchar8*>(prompt), getScreenColumns());
         if (isUnsupportedTerm()) {
             if (write32(1, pi.promptText.get(), pi.promptChars) == -1)
                 return nullptr;
@@ -2685,7 +2685,7 @@ char* linenoise(const char* prompt) {
             }
             InputBuffer ib(buf32, charWidths, LINENOISE_MAX_LINE);
             if (!preloadedBufferContents.empty()) {
-                ib.preloadBuffer(reinterpret_cast<const UChar8*>(preloadedBufferContents.c_str()));
+                ib.preloadBuffer(reinterpret_cast<const uchar8*>(preloadedBufferContents.c_str()));
                 preloadedBufferContents.clear();
             }
             int count = ib.getInputLine(pi);
@@ -2697,8 +2697,8 @@ char* linenoise(const char* prompt) {
             if (count == LINENOISE_MAX_LINE - 1) {
                 printLongLineWarning("input line");
             }
-            size_t bufferSize = sizeof(UChar32) * ib.length() + 1;
-            unique_ptr<UChar8[]> buf8(new UChar8[bufferSize]);
+            size_t bufferSize = sizeof(uchar32) * ib.length() + 1;
+            unique_ptr<uchar8[]> buf8(new uchar8[bufferSize]);
             getStringInterface().copyString32to8(buf8.get(), buf32, bufferSize);
             return strdup(reinterpret_cast<char*>(buf8.get()));  // caller must free buffer
         }
@@ -2727,7 +2727,7 @@ void linenoiseSetCompletionCallback(linenoiseCompletionCallback* fn) {
 }
 
 void linenoiseAddCompletion(linenoiseCompletions* lc, const char* str) {
-    lc->completionStrings.push_back(Utf32String(reinterpret_cast<const UChar8*>(str)));
+    lc->completionStrings.push_back(Utf32String(reinterpret_cast<const uchar8*>(str)));
 }
 
 int linenoiseHistoryAdd(const char* line) {
@@ -2735,13 +2735,13 @@ int linenoiseHistoryAdd(const char* line) {
         return 0;
     }
     if (history == nullptr) {
-        history = reinterpret_cast<UChar8**>(malloc(sizeof(UChar8*) * historyMaxLen));
+        history = reinterpret_cast<uchar8**>(malloc(sizeof(uchar8*) * historyMaxLen));
         if (history == nullptr) {
             return 0;
         }
         memset(history, 0, (sizeof(char*) * historyMaxLen));
     }
-    UChar8* linecopy = reinterpret_cast<UChar8*>(strdup(line));
+    uchar8* linecopy = reinterpret_cast<uchar8*>(strdup(line));
     if (!linecopy) {
         return 0;
     }
@@ -2755,7 +2755,7 @@ int linenoiseHistoryAdd(const char* line) {
     }
 
     // convert newlines in multi-line code to spaces before storing
-    UChar8* p = linecopy;
+    uchar8* p = linecopy;
     while (*p) {
         if (*p == '\n') {
             *p = ' ';
@@ -2773,14 +2773,14 @@ int linenoiseHistorySetMaxLen(int len) {
     }
     if (history) {
         int tocopy = historyLen;
-        UChar8** newHistory = reinterpret_cast<UChar8**>(malloc(sizeof(UChar8*) * len));
+        uchar8** newHistory = reinterpret_cast<uchar8**>(malloc(sizeof(uchar8*) * len));
         if (newHistory == nullptr) {
             return 0;
         }
         if (len < tocopy) {
             tocopy = len;
         }
-        memcpy(newHistory, history + historyMaxLen - tocopy, sizeof(UChar8*) * tocopy);
+        memcpy(newHistory, history + historyMaxLen - tocopy, sizeof(uchar8*) * tocopy);
         free(history);
         history = newHistory;
     }
@@ -2831,7 +2831,7 @@ mongo::Status linenoiseHistorySave(const char* filename) {
             unsigned char *tmp =
                 mongo::ScriptEngine::convertToUTF8((const unsigned char*)history[j]);
             int res = fprintf(fp, "%s\n", tmp);
-            if ((UChar8*)tmp != history[j]) {
+            if ((uchar8*)tmp != history[j]) {
                 free(tmp);
             }
             if (res < 0) {

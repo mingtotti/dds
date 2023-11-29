@@ -63,3 +63,5 @@
 
 extern int mk_wcwidth(int ucs);
 extern int mk_wcswidth(const int* pwcs, size_t n);
+extern int mk_wcwidth_cjk(int ucs);
+extern int mk_wcswidth_cjk(const int* pwcs, size_t n);

@@ -31,75 +31,78 @@
 
 #include "linenoise_charset.h"
 
-using linenoise_charset::UChar32;
-using linenoise_charset::UChar8;
+using linenoise_charset::uchar32;
+using linenoise_charset::uchar8;
 
 namespace linenoise_gb18030 {
 
-// Error bits (or-ed together) returned from utf8toUChar32string
+// Error bits (or-ed together) returned from utf8toluchar32string
 //
 enum BadGB18030 { BadGB18030_no_error = 0x00, BadGB18030_invalid_byte = 0x01, BadGB18030_surrogate = 0x02 };
 
 /**
- * Convert a null terminated UTF-8 std::string from UTF-8 and store it in a UChar32 destination
+ * Convert a null terminated UTF-8 std::string from UTF-8 and store it in a uchar32 destination
  * buffer Always null terminates the destination std::string if at least one character position is
  * available Errors in the UTF-8 encoding will be handled in two ways: the erroneous characters will
  * be converted to the Unicode error character U+FFFD and flag bits will be set in the
  * conversionErrorCode int.
  *
- * @param uchar32output                 Destination UChar32 buffer
+ * @param uchar32output                 Destination uchar32 buffer
  * @param utf8input                     Source UTF-8 string
  * @param outputBufferSizeInCharacters  Destination buffer size in characters
- * @param outputUnicodeCharacterCount   Number of UChar32 characters placed in output buffer
+ * @param outputUnicodeCharacterCount   Number of uchar32 characters placed in output buffer
  * @param conversionErrorCode           Flag bits from enum BadUTF8, or zero if no error
  */
-void copyString8to32(UChar32* uchar32output,
-                     const UChar8* utf8input,
+void copyString8to32(uchar32* uchar32output,
+                     const uchar8* utf8input,
                      size_t outputBufferSizeInCharacters,
                      size_t& outputUnicodeCharacterCount,
                      int& conversionErrorCode);
 
 /**
- * Copy a null terminated UChar32 std::string to a UChar32 destination buffer
+ * Copy a null terminated uchar32 std::string to a uchar32 destination buffer
  * Always null terminates the destination std::string if at least one character position is
  * available
  *
- * @param dest32                    Destination UChar32 buffer
- * @param source32                  Source UChar32 string
+ * @param dest32                    Destination uchar32 buffer
+ * @param source32                  Source uchar32 string
  * @param destLengthInCharacters    Destination buffer length in characters
  */
-void copyString32(UChar32* dest32, const UChar32* source32, size_t destLengthInCharacters);
+void copyString32(uchar32* dest32, const uchar32* source32, size_t destLengthInCharacters);
 
 /**
- * Convert a specified number of UChar32 characters from a possibly null terminated UChar32
- * std::string to UTF-8 and store it in a UChar8 destination buffer
+ * Convert a specified number of uchar32 characters from a possibly null terminated uchar32
+ * std::string to UTF-8 and store it in a uchar8 destination buffer
  * Always null terminates the destination std::string if at least one character position is
  * available
  *
- * @param dest8                     Destination UChar8 buffer
- * @param source32                  Source UChar32 string
+ * @param dest8                     Destination uchar8 buffer
+ * @param source32                  Source uchar32 string
  * @param outputBufferSizeInBytes   Destination buffer size in bytes
- * @param charCount                 Maximum number of UChar32 characters to process
+ * @param charCount                 Maximum number of uchar32 characters to process
  * @return                          Count of bytes written to output buffer, not including null
  *                                  terminator
  */
-size_t copyString32to8counted(UChar8* dest8,
-                              const UChar32* source32,
+size_t copyString32to8counted(uchar8* dest8,
+                              const uchar32* source32,
                               size_t outputBufferSizeInBytes,
                               size_t charCount);
 
 /**
- * Convert a null terminated UChar32 std::string to UTF-8 and store it in a UChar8 destination
+ * Convert a null terminated uchar32 std::string to UTF-8 and store it in a uchar8 destination
  * buffer
  * Always null terminates the destination std::string if at least one character position is
  * available
  *
- * @param dest8                     Destination UChar8 buffer
- * @param source32                  Source UChar32 string
+ * @param dest8                     Destination uchar8 buffer
+ * @param source32                  Source uchar32 string
  * @param outputBufferSizeInBytes   Destination buffer size in bytes
  * @return                          Count of bytes written to output buffer, not including null
  *                                  terminator
  */
-size_t copyString32to8(UChar8* dest8, const UChar32* source32, size_t outputBufferSizeInBytes);
+size_t copyString32to8(uchar8* dest8, const uchar32* source32, size_t outputBufferSizeInBytes);
+
+int getNWidth(uchar32* buf32, int length);
+int getWidth(uchar32 char32);
 
 }  // namespace linenoise_gb18030

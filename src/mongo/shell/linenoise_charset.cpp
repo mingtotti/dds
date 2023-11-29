@@ -45,7 +45,9 @@ StringInterface::StringInterface()
 : copyString32(linenoise_utf8::copyString32),
   copyString32to8(linenoise_utf8::copyString32to8),
   copyString8to32(linenoise_utf8::copyString8to32),
-  copyString32to8counted(linenoise_utf8::copyString32to8counted) {}
+  copyString32to8counted(linenoise_utf8::copyString32to8counted),
+  getNWidth(linenoise_utf8::getNWidth),
+  getWidth(linenoise_utf8::getWidth) {}
 
 StringInterface& getStringInterface() {
     static StringInterface stringInterface;
@@ -55,36 +57,44 @@ StringInterface& getStringInterface() {
 static void _initStringInterface(copyString32Func copyString32,
                                  copyString32to8Func copyString32to8,
                                  copyString8to32Func copyString8to32,
-                                 copyString32to8countedFunc copyString32to8counted)
+                                 copyString32to8countedFunc copyString32to8counted,
+                                 getNWidthFunc getNWidth,
+                                 getWidthFunc getWidth)
 {
     StringInterface& interface = getStringInterface();
     interface.copyString32 = copyString32;
     interface.copyString32to8 = copyString32to8;
     interface.copyString8to32 = copyString8to32;
     interface.copyString32to8counted = copyString32to8counted;
+    interface.getNWidth = getNWidth;
+    interface.getWidth = getWidth;
 }
 
 void initStringInterfaceUTF8() {
     _initStringInterface(linenoise_utf8::copyString32,
                          linenoise_utf8::copyString32to8,
                          linenoise_utf8::copyString8to32,
-                         linenoise_utf8::copyString32to8counted);
+                         linenoise_utf8::copyString32to8counted,
+                         linenoise_utf8::getNWidth,
+                         linenoise_utf8::getWidth);
 }
 
 void initStringInterfaceGB18030() {
     _initStringInterface(linenoise_gb18030::copyString32,
                          linenoise_gb18030::copyString32to8,
                          linenoise_gb18030::copyString8to32,
-                         linenoise_gb18030::copyString32to8counted);
+                         linenoise_gb18030::copyString32to8counted,
+                         linenoise_gb18030::getNWidth,
+                         linenoise_gb18030::getWidth);
 }
 
 /**
- * Count characters (i.e. Unicode code points, array elements) in a null terminated UChar32 string
+ * Count characters (i.e. Unicode code points, array elements) in a null terminated uchar32 string
  *
- * @param str32     Source UChar32 string
+ * @param str32     Source uchar32 string
  * @return          String length in characters
  */
-size_t strlen32(const UChar32* str32) {
+size_t strlen32(const uchar32* str32) {
     size_t length = 0;
     while (*str32++) {
         ++length;
@@ -93,14 +103,14 @@ size_t strlen32(const UChar32* str32) {
 }
 
 /**
- * Compare two UChar32 null-terminated strings with length parameter
+ * Compare two uchar32 null-terminated strings with length parameter
  *
  * @param first32   First string to compare
  * @param second32  Second string to compare
  * @param length    Maximum number of characters to compare
  * @return          Negative if first < second, positive if first > second, zero if equal
  */
-int strncmp32(UChar32* first32, UChar32* second32, size_t length) {
+int strncmp32(uchar32* first32, uchar32* second32, size_t length) {
     while (length--) {
         if (*first32 == 0 || *first32 != *second32) {
             return *first32 - *second32;
@@ -112,19 +122,19 @@ int strncmp32(UChar32* first32, UChar32* second32, size_t length) {
 }
 
 /**
- * Internally convert an array of UChar32 characters of specified length to UTF-8 and write it to
+ * Internally convert an array of uchar32 characters of specified length to UTF-8 and write it to
  * fileHandle
  *
  * @param fileHandle                File handle to write to
- * @param string32                  Source UChar32 characters, may not be null terminated
+ * @param string32                  Source uchar32 characters, may not be null terminated
  * @param sourceLengthInCharacters  Number of source characters to convert and write
  * @return                          Number of bytes written, -1 on error
  */
-int write32(int fileHandle, const UChar32* string32, unsigned int sourceLengthInCharacters) {
+int write32(int fileHandle, const uchar32* string32, unsigned int sourceLengthInCharacters) {
     size_t tempBufferBytes = 4 * sourceLengthInCharacters + 1;
     std::unique_ptr<char[]> tempCharString(new char[tempBufferBytes]);
     size_t count = getStringInterface().copyString32to8counted(
-                                        reinterpret_cast<UChar8*>(tempCharString.get()),
+                                        reinterpret_cast<uchar8*>(tempCharString.get()),
                                         string32,
                                         tempBufferBytes,
                                         sourceLengthInCharacters);
