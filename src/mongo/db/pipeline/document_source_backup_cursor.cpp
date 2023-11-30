@@ -194,7 +194,7 @@ intrusive_ptr<DocumentSource> DocumentSourceBackupCursor::createFromBson(
             options.incrementalBackup || !(options.thisBackupName || options.srcBackupName));
     if (options.incrementalBackup) {
         uassert(ErrorCodes::InvalidOptions,
-                str::stream() << "'" << kThisBackupName << "' needs to exist when " << kThisBackupName << "=true",
+                str::stream() << "'" << kThisBackupName << "' needs to exist when " << kIncrementalBackup << "=true",
                 options.thisBackupName);
     }
 
