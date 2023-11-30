@@ -9,4 +9,5 @@ load("jstests/charset_gb18030/testcases/gb18030_longline.js");
 load("jstests/charset_gb18030/testcases/gb18030_replaceRoot.js");
 load("jstests/charset_gb18030/testcases/gb18030_types.js");
 load("jstests/charset_gb18030/testcases/gb18030_characters.js");
+load("jstests/charset_gb18030/testcases/gb18030_parallel.js");
 }());
