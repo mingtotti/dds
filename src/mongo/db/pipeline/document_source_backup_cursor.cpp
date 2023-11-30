@@ -197,6 +197,16 @@ intrusive_ptr<DocumentSource> DocumentSourceBackupCursor::createFromBson(
                 str::stream() << "'" << kThisBackupName << "' needs to exist when " << kIncrementalBackup << "=true",
                 options.thisBackupName);
     }
+    if (options.thisBackupName) {
+        uassert(ErrorCodes::InvalidOptions,
+                str::stream() << "'" << kThisBackupName << "' needs to be a non-empty string",
+                !options.thisBackupName->empty());
+    }
+    if (options.srcBackupName) {
+        uassert(ErrorCodes::InvalidOptions,
+                str::stream() << "'" << kSrcBackupName << "' needs to be a non-empty string",
+                !options.srcBackupName->empty());
+    }
 
     return new DocumentSourceBackupCursor(std::move(options), pExpCtx);
 }
