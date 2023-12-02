@@ -85,7 +85,9 @@ bool BackupBlock::isRequired() const {
     // All files for the encrypted storage engine are required.
     boost::filesystem::path basePath(storageGlobalParams.dbpath);
     boost::filesystem::path keystoreBasePath(basePath / "key.store");
-    if (StringData(path.string()).startsWith(keystoreBasePath.string())) {
+    boost::filesystem::path keydbBasePath(basePath / "key.db");
+    if (StringData(path.string()).startsWith(keystoreBasePath.string()) ||
+        StringData(path.string()).startsWith(keydbBasePath.string())) {
         return true;
     }
 

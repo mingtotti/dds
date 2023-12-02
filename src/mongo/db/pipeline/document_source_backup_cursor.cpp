@@ -111,10 +111,16 @@ DocumentSource::GetNextResult DocumentSourceBackupCursor::doGetNext() {
         doc = Document{{"filename"_sd, _docIt->filePath()},
                        {"offset"_sd, static_cast<long long>(_docIt->offset())},
                        {"length"_sd, static_cast<long long>(_docIt->length())},
-                       {"fileSize"_sd, static_cast<long long>(_docIt->fileSize())}};
+                       {"fileSize"_sd, static_cast<long long>(_docIt->fileSize())},
+                       {"required"_sd, _docIt->isRequired()},
+                       {"ns"_sd, _docIt->ns()},
+                       {"uuid"_sd, _docIt->uuid() ? _docIt->uuid()->toString() : ""}};
     } else {
         doc = Document{{"filename"_sd, _docIt->filePath()},
-                       {"fileSize"_sd, static_cast<long long>(_docIt->fileSize())}};
+                       {"fileSize"_sd, static_cast<long long>(_docIt->fileSize())},
+                       {"required"_sd, _docIt->isRequired()},
+                       {"ns"_sd, _docIt->ns()},
+                       {"uuid"_sd, _docIt->uuid() ? _docIt->uuid()->toString() : ""}};
     }
     ++_docIt;
 

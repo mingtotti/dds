@@ -72,7 +72,8 @@ Value DocumentSourceBackupCursorExtend::serialize(
 
 DocumentSource::GetNextResult DocumentSourceBackupCursorExtend::doGetNext() {
     if (_fileIt != _filenames.end()) {
-        Document doc = {{"filename"_sd, *_fileIt}};
+        Document doc = {{"filename"_sd, *_fileIt},
+                        {"required"_sd, true}};
         ++_fileIt;
 
         return doc;
