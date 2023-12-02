@@ -980,6 +980,10 @@ function check_remove_logpath_from_yaml(){
     logpath=`get_value_of_second_key_from_yaml "${yaml}" "${log}" "path"`
     test $? -ne 0 && echo "[ERROR] Unable to find correct ${log} path in file \"${yaml}\"" >&2 && return 6
 
+    if [ "${logtype}" != "file" ] && [ "${logtype}" != "syslog" ]; then
+        echo "[ERROR] Invalid ${log} type \"${logtype}\" in file \"${yaml}\"" >&2 && return 3
+    fi
+
     if [ "${logpath}" != "" ]; then
         if [ "${logtype}" != "file" ]; then
             echo "[ERROR] The ${log} path requires the destination is file, please check \"${yaml}\"" >&2 && return 6
@@ -1016,6 +1020,11 @@ function check_init_logpath_from_yaml(){
     local logpath
     logpath=`get_value_of_second_key_from_yaml "${yaml}" "${log}" "path"`
     test $rc -ne 0 && echo "[ERROR] Unable to find correct ${log} path in file \"${yaml}\"" >&2 && return 10
+
+    if [ "${logtype}" != "file" ] && [ "${logtype}" != "syslog" ]; then
+        echo "[ERROR] Invalid ${log} type \"${logtype}\" in file \"${yaml}\"" >&2 && return 3
+    fi
+
     if [ "${logpath}" != "" ]; then
         if [ "${logtype}" != "file" ]; then
             echo "[ERROR] The ${log} path requires the destination is file" >&2 && return 10
@@ -1032,7 +1041,7 @@ function check_init_logpath_from_yaml(){
             fi
         fi
     elif [ "${logtype}" != "syslog" ]; then
-        echo "[ERROR] Unable to find ${log} type in file \"${yaml}\"" >&2 && return 5
+        echo "[ERROR] Unable to find ${log} path in file \"${yaml}\"" >&2 && return 5
     fi
     return 0
 }
