@@ -847,7 +847,7 @@ function check_remove_one(){
     check_port_is_equal "${yaml}"
     test $? -ne 0 && return 6
 
-    local port=`grep -E '^ *port *: *[0-9]+ *$' "${yaml}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
+    local port=$(get_port_from_yaml ${yaml})
 
     # check pidfile
     ls "${CONF_GUARD_PATH}/${port}" > /dev/null 2>&1
@@ -1060,7 +1060,7 @@ function check_init(){
     test $? -ne 0 && echo "[ERROR] Failed to get \"${PASSED_CONFIG_FILE}\" full name" >&2 && exit 10
 
     # check port in --configfile file
-    local port=`grep -E '^ *port *: *[0-9]+ *$' "${CONFIG_FILE}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
+    local port=$(get_port_from_yaml ${CONFIG_FILE})
     test "${port}" == "" && echo "[ERROR] Unable to find port in file \"${CONFIG_FILE}\"" >&2 && exit 9
     test `echo "${port}" | wc -l` -gt 1 && echo "[ERROR] Unable to find correct port in file \"${CONFIG_FILE}\"" >&2 && exit 9
 
@@ -1105,7 +1105,7 @@ function check_init(){
 
 function init(){
     local rc=0
-    local port=`grep -E '^ *port *: *[0-9]+ *$'  "${CONFIG_FILE}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
+    local port=$(get_port_from_yaml ${CONFIG_FILE})
     local yaml="${CONF_LOCAL_PATH}/${port}.yaml"
     local dbpath=`get_dbpath_from_yaml "${CONFIG_FILE}"`
     local dbpath_is_create="false"
@@ -1420,6 +1420,25 @@ function get_node_conf_files(){
     echo $(ls -p "${CONF_LOCAL_PATH}" | grep -E '^[0-9]+\.yaml$')
 }
 
+function get_port_from_yaml(){
+    local rc=0
+    local yaml="${1}"
+    local port=
+
+    port=$(get_value_of_second_key_from_yaml ${yaml} "net" "port")
+    rc=$?
+    if [ $port == "" ] || [ $rc != 0 ]; then
+        return $rc
+    fi
+
+    if [[ ! $port =~ ^[0-9]+$ ]]; then
+        return 16
+    fi
+
+    echo $port
+    return $rc
+}
+
 # parse yaml, $1 is yaml, $2 is first key like systemLog, $3 is second key like path, echo the value of the second key
 # if yaml have more than one second key, will return an error
 # if cannot not find second key,  will return 0
@@ -1446,7 +1465,7 @@ function get_value_of_second_key_from_yaml(){
                 if [ "${second_value}" != "" ]; then
                     return 16
                 fi
-                second_value="`echo "${line}" | sed "s/^ *${second_key} *: *\(.*\) *$/\1/" | sed 's/"\(.*\)"/\1/'`"
+                second_value="`echo "${line}" | sed "s/^ *${second_key} *: *\([^ ]*\) *$/\1/" | sed 's/"\(.*\)"/\1/'`"
             fi
         else
             continue
