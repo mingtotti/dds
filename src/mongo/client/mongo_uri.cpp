@@ -320,7 +320,7 @@ std::string MongoURI::redact(StringData url) {
     return out.str();
 }
 
-MongoURI MongoURI::parseImpl(StringData url) {
+MongoURI MongoURI::parseImpl(StringData url, bool checkDBName) {
     // 1. Validate and remove the scheme prefix `mongodb://` or `mongodb+srv://`
     const bool isSeedlist = url.startsWith(kURISRVPrefix);
     if (!(url.startsWith(kURIPrefix) || isSeedlist)) {
@@ -444,6 +444,7 @@ MongoURI MongoURI::parseImpl(StringData url) {
     // slash ("/"), backslash ("\"), space (" "), double-quote ("""), or dollar sign ("$")
     // period (".") is also prohibited, but drivers MAY allow periods
     if (!database.empty() &&
+        checkDBName &&
         !NamespaceString::validDBName(database,
                                       NamespaceString::DollarInDbNameBehavior::Disallow)) {
         uasserted(ErrorCodes::FailedToParse,
@@ -527,8 +528,8 @@ MongoURI MongoURI::parseImpl(StringData url) {
                     std::move(options));
 }
 
-StatusWith<MongoURI> MongoURI::parse(StringData url) try {
-    return parseImpl(url);
+StatusWith<MongoURI> MongoURI::parse(StringData url, bool checkDBName) try {
+    return parseImpl(url, checkDBName);
 } catch (const std::exception&) {
     return exceptionToStatus();
 }

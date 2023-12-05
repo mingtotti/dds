@@ -134,8 +134,12 @@ void DBInfo::construct(JSContext* cx, JS::CallArgs args) {
     o.setValue(InternedString::_name, args.get(1));
 
     std::string dbName = ValueWriter(cx, args.get(1)).toString();
-
-    if (!NamespaceString::validDBName(dbName, NamespaceString::DollarInDbNameBehavior::Allow))
+    char *utf8DBName = (char *)(scope->getEngine()->convertToUTF8((const unsigned char*)(dbName.c_str())));
+    bool isValid = NamespaceString::validDBName(utf8DBName, NamespaceString::DollarInDbNameBehavior::Allow);
+    if (utf8DBName != dbName.c_str()) {
+        free(utf8DBName);
+    }
+    if (!isValid)
         uasserted(ErrorCodes::BadValue,
                   str::stream() << "[" << dbName << "] is not a valid database name");
 

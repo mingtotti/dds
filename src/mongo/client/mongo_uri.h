@@ -136,7 +136,7 @@ public:
     // whichever map type is used provides that guarantee.
     using OptionsMap = std::map<CaseInsensitiveString, std::string>;
 
-    static StatusWith<MongoURI> parse(StringData url);
+    static StatusWith<MongoURI> parse(StringData url, bool checkDBName = true);
 
     /*
      * Returns true if str starts with one of the uri schemes (e.g. mongodb:// or mongodb+srv://)
@@ -303,7 +303,7 @@ private:
           _helloOk(helloOk),
           _options(std::move(options)) {}
 
-    static MongoURI parseImpl(StringData url);
+    static MongoURI parseImpl(StringData url, bool checkDBName = true);
 
     ConnectionString _connectString;
     std::string _user;

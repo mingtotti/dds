@@ -770,10 +770,26 @@ int mongo_main(int argc, char* argv[]) {
 
         // Parse the output of getURIFromArgs which will determine if --host passed in a URI
         MongoURI parsedURI;
+        std::string uri = getURIFromArgs(cmdlineURI,
+                                         str::escape(shellGlobalParams.dbhost),
+                                         str::escape(shellGlobalParams.port));
         parsedURI =
-            uassertStatusOK(MongoURI::parse(getURIFromArgs(cmdlineURI,
-                                                           str::escape(shellGlobalParams.dbhost),
-                                                           str::escape(shellGlobalParams.port))));
+            uassertStatusOK(MongoURI::parse(uri, false));
+        if (!parsedURI.getDatabase().empty())
+        {
+            char* dbName =
+                    (char*)(mongo::ScriptEngine::convertToUTF8(
+                            (const unsigned char*)(parsedURI.getDatabase().c_str())));
+            bool isValid = NamespaceString::validDBName(
+                        dbName, NamespaceString::DollarInDbNameBehavior::Disallow);
+
+            if (!isValid) {
+                uasserted(ErrorCodes::FailedToParse,
+                          str::stream() << "Database name cannot have reserved "
+                                           "characters for mongodb:// URL: "
+                                        << uri );
+            }
+        }
 
         // TODO: add in all of the relevant shellGlobalParams to parsedURI
         parsedURI.setOptionIfNecessary("compressors"s, shellGlobalParams.networkMessageCompressors);

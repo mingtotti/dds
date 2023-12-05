@@ -538,7 +538,7 @@ void MongoExternalInfo::construct(JSContext* cx, JS::CallArgs args) {
         host = ValueWriter(cx, args.get(0)).toString();
     }
 
-    auto cs = uassertStatusOK(MongoURI::parse(host));
+    auto cs = uassertStatusOK(MongoURI::parse(host, false));
 
     ClientAPIVersionParameters apiParameters;
     if (args.length() > 2 && !args.get(2).isUndefined()) {

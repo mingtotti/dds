@@ -246,7 +246,7 @@ Status storeMongoShellOptions(const moe::Environment& params,
 
     if ((shellGlobalParams.url.find("mongodb://") == 0) ||
         (shellGlobalParams.url.find("mongodb+srv://") == 0)) {
-        auto cs_status = MongoURI::parse(shellGlobalParams.url);
+        auto cs_status = MongoURI::parse(shellGlobalParams.url, false);
         if (!cs_status.isOK()) {
             return cs_status.getStatus();
         }

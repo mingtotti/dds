@@ -369,6 +369,10 @@ public:
 
     void setStatus(Status status);
 
+    MozJSScriptEngine* getEngine() {
+        return _engine;
+    }
+
 private:
     template <typename ImplScopeFunction>
     auto _runSafely(ImplScopeFunction&& functionToRun) -> decltype(functionToRun());
