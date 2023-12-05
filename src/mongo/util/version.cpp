@@ -179,6 +179,7 @@ void appendMacOSInfo(BSONObjBuilder* builder) {
 void VersionInfoInterface::appendBuildInfo(BSONObjBuilder* result) const {
     BSONObjBuilder& o = *result;
     o.append("version", version());
+    o.append("ddsVersion", ddsVersion());
     o.append("gitVersion", gitVersion());
 #if defined(_WIN32)
     o.append("targetMinOS", targetMinOS());
