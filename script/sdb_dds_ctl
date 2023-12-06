@@ -1409,10 +1409,16 @@ function check_path(){
 
 function get_dbpath_from_yaml(){
     local yaml="${1}"
-    local dbpath=`grep -E '^ *dbPath *:' "${yaml}" | sed 's/^ *dbPath *: *\(.*\) *$/\1/' | sed 's/"\(.*\)"/\1/'`
+    local dbpath=
     local rc=$?
-    test `grep -E '^ *dbPath *:' "${yaml}" | wc -l` -gt 1 && return 3
-    echo "${dbpath}"
+
+    dbpath=$(get_value_of_second_key_from_yaml ${yaml} "storage" "dbPath")
+    rc=$?
+    if [ "$dbpath" == "" ] || [ "$rc" != 0 ]; then
+        return $rc
+    fi
+
+    echo $dbpath
     return $rc
 }
 
@@ -1427,11 +1433,11 @@ function get_port_from_yaml(){
 
     port=$(get_value_of_second_key_from_yaml ${yaml} "net" "port")
     rc=$?
-    if [ $port == "" ] || [ $rc != 0 ]; then
+    if [ "$port" == "" ] || [ "$rc" != 0 ]; then
         return $rc
     fi
 
-    if [[ ! $port =~ ^[0-9]+$ ]]; then
+    if [[ ! "$port" =~ ^[0-9]+$ ]]; then
         return 16
     fi
 
