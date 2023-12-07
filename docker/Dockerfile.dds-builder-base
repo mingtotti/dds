@@ -1,0 +1,26 @@
+FROM ubuntu:jammy
+
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y \
+        curl \
+        pigz \
+        git \
+        openssl \
+        python3 \
+        python3-pip \
+        libcurl4-openssl-dev \
+        liblzma-dev \
+        python-dev-is-python3 \
+        libssl-dev \
+        build-essential; \
+    apt-get clean; \
+    rm -rf /var/cache/apt
+
+COPY . /usr/src/dds
+
+RUN set -eux; \
+    cd /usr/src/dds; \
+    python3 -m pip install -r etc/pip/compile-requirements.txt; \
+    python3 -m pip install requirements_parser; \
+    rm -rf /usr/src/dds
