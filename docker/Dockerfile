@@ -18,8 +18,8 @@ FROM sequoiadb/ubuntu:jammy-dds-base
 
 RUN useradd -u 1001 -r -g 0 -m -s /sbin/nologin \
             -c "Default Application User" sdbadmin; \
-    mkdir -p /data/db /var/log/sequoiadb-dds; \
-    chown -R 1001:0 /data/db /var/log/sequoiadb-dds; \
+    mkdir -p /data/db /data/configdb /var/log/sequoiadb-dds; \
+    chown -R 1001:0 /data/db /data/configdb /var/log/sequoiadb-dds; \
     chmod g+rwx /var/log/sequoiadb-dds
 
 ENV PATH "/opt/sequoiadb-dds/bin:$PATH"
@@ -32,7 +32,7 @@ RUN set -eux; \
     rm -rf /opt/sequoiadb-dds.tar.gz; \
     chown -R 1001:0 /opt/sequoiadb-dds
 
-VOLUME ["/data/db"]
+VOLUME ["/data/db", "/data/configdb"]
 
 EXPOSE 27017
 
