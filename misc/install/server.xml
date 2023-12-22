@@ -2298,8 +2298,8 @@
     <postInstallationActionList>
         <logMessage text="enter main postInstallationActionList" />
         <addDirToPath>
-            <binPath>${installdir}/bin:</binPath>
-            <libPath>${installdir}/lib:</libPath>
+            <binPath>${installdir}/bin</binPath>
+            <libPath>${installdir}/lib</libPath>
         </addDirToPath>
         <procBackup />
         <setInstallerVariable name="finish" value="true" />
@@ -2350,8 +2350,8 @@
         </actionGroup>
         <logMessage text="finish exec postUninstallAction" />
         <removeDirFromPath>
-            <binPath>${installdir}/bin:</binPath>
-            <libPath>${installdir}/lib:</libPath>
+            <binPath>${installdir}/bin</binPath>
+            <libPath>${installdir}/lib</libPath>
         </removeDirFromPath>
         <deleteDictEnv />
         <logMessage text="leave main postUninstallationActionList" />
