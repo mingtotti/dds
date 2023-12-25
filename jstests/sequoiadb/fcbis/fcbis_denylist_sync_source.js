@@ -43,8 +43,14 @@
             "fCBISHangAfterFileCloning"
         );
         fCBISHangAfterFileCloning.wait();
-        assertFunc(rst, initialSyncNode);
-        fCBISHangAfterFileCloning.off();
+        try {
+            assertFunc(rst, initialSyncNode);
+        } catch (error) {
+            throw error;
+        }
+        finally {
+            fCBISHangAfterFileCloning.off();
+        }
         rst.awaitSecondaryNodes();
         rst.stopSet();
     }

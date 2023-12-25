@@ -51,11 +51,17 @@
         "initialSyncHangBeforeFinish"
     );
     initialSyncHangBeforeFinish.wait();
-    let res = assert.commandWorked(
-        initialSyncNode.adminCommand({ replSetGetStatus: 1 })
-    );
-    assert.eq("logical", res.initialSyncStatus.method, res);
-    initialSyncHangBeforeFinish.off();
+    try {
+        let res = assert.commandWorked(
+            initialSyncNode.adminCommand({ replSetGetStatus: 1 })
+        );
+        assert.eq("logical", res.initialSyncStatus.method, res);
+    } catch (error) {
+        throw error;
+    }
+    finally {
+        initialSyncHangBeforeFinish.off();
+    }
     rst.awaitSecondaryNodes();
     rst.stopSet();
 })();

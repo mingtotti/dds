@@ -40,11 +40,16 @@
     rst.reInitiate();
     rst.waitForState(initialSyncNode, ReplSetTest.State.STARTUP_2);
 
-    jsTestLog("Setting the initial sync source from secondary to primary.");
-    assert.commandWorked(initialSyncNode.adminCommand({ replSetSyncFrom: secondary.name }));
-
-    assert.commandWorked(initialSyncNode.adminCommand(
-        { configureFailPoint: 'fCBISHangAfterFileCloning', mode: 'off' }));
+    try {
+        jsTestLog("Setting the initial sync source from secondary to primary.");
+        assert.commandWorked(initialSyncNode.adminCommand({ replSetSyncFrom: secondary.name }));
+    } catch (error) {
+        throw error;
+    }
+    finally {
+        assert.commandWorked(initialSyncNode.adminCommand(
+            { configureFailPoint: 'fCBISHangAfterFileCloning', mode: 'off' }));
+    }
     rst.awaitSecondaryNodes();
     let res = assert.commandWorked(initialSyncNode.adminCommand({ "replSetGetStatus": 1 }));
     let attempts = res.initialSyncStatus.initialSyncAttempts;
