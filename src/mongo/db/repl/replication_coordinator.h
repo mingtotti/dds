@@ -1153,6 +1153,11 @@ public:
     virtual void recordIfCWWCIsSetOnConfigServerOnStartup(OperationContext* opCtx) = 0;
 
     /**
+     * Shutdown initial syncer early to avoid deadlock.
+     */
+    virtual void shutdownInitialSyncer() = 0;
+
+    /**
      * Interface used to synchronize changes to custom write concern tags in the config and
      * custom default write concern settings.
      *

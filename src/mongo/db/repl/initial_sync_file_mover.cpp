@@ -185,19 +185,20 @@ void InitialSyncFileMover::moveFiles(const std::vector<std::string>& files) cons
 }
 
 void InitialSyncFileMover::writeDeleteMarker() const {
-    auto temp = fs::temp_directory_path() / kDeleteMarkerFilename.toString();
+    auto temp = fs::temp_directory_path() /
+        (kDeleteMarkerFilename.toString() + '.' + ProcessId::getCurrent().toString());
     std::ofstream marker(temp, std::ios_base::binary | std::ios_base::trunc);
     for (auto& p : _filesToDelete) {
         marker << p << '\0';
     }
     marker.flush();
     marker.close();
-    std::error_code ec;
     fs::copy_file(temp, _originDBPath / kDeleteMarkerFilename.toString());
 }
 
 std::vector<std::string> InitialSyncFileMover::writeMoveMarker() const {
-    auto temp = fs::temp_directory_path() / kMoveMarkerFilename.toString();
+    auto temp = fs::temp_directory_path() /
+        (kMoveMarkerFilename.toString() + '.' + ProcessId::getCurrent().toString());
     std::vector<std::string> movingFiles;
     for (auto& entry : fs::recursive_directory_iterator(_syncDBPath)) {
         if (entry.is_regular_file()) {

@@ -35,6 +35,7 @@
 #include "mongo/db/catalog/catalog_control.h"
 #include "mongo/db/cursor_server_params.h"
 #include "mongo/db/dbdirectclient.h"
+#include "mongo/db/index_builds_coordinator.h"
 #include "mongo/db/pipeline/aggregation_request_helper.h"
 #include "mongo/db/repl/file_copy_based_sync_source_resolver.h"
 #include "mongo/db/repl/initial_syncer_common_stats.h"
@@ -207,11 +208,6 @@ void FileCopyBasedInitialSyncer::_cancelRemainingWork_inlock() {
 void FileCopyBasedInitialSyncer::_setUp_inlock(OperationContext* opCtx,
                                                std::uint32_t initialSyncMaxAttempts) {
     _replicationProcess->getConsistencyMarkers()->clearInitialSyncId(opCtx);
-
-    auto serviceCtx = opCtx->getServiceContext();
-    _storage->setInitialDataTimestamp(serviceCtx, Timestamp::kAllowUnstableCheckpointsSentinel);
-    _storage->setStableTimestamp(serviceCtx, Timestamp::min());
-
     _stats.initialSyncStart = _exec->now();
     _stats.maxFailedInitialSyncAttempts = initialSyncMaxAttempts;
     _stats.failedInitialSyncAttempts = 0;
@@ -239,8 +235,6 @@ void FileCopyBasedInitialSyncer::_tearDown_inlock(
 
     tenant_migration_access_blocker::recoverTenantMigrationAccessBlockers(opCtx);
     reconstructPreparedTransactions(opCtx, repl::OplogApplication::Mode::kInitialSync);
-
-    _replicationProcess->getConsistencyMarkers()->setInitialSyncIdIfNotSet(opCtx);
 
     _storage->setInitialDataTimestamp(opCtx->getServiceContext(), initialDataTimestamp);
 
@@ -385,29 +379,42 @@ StatusWith<OpTime> FileCopyBasedInitialSyncer::_getSyncSourceLastAppliedOpTime(
 void switchStorage_inGlobalXLock(OperationContext* opCtx,
                                  std::string newPath,
                                  StorageInterface* storage,
-                                 bool needCreateOplog) {
-    if (MONGO_unlikely(fCBISHangBeforeSwitchingStorage.shouldFail())) {
-        LOGV2(7000005,
-              "initial sync - fCBISHangBeforeSwitchingStorage fail point "
-              "enabled. Blocking until fail point is disabled.",
-              "dbpath"_attr = newPath);
-        fCBISHangBeforeSwitchingStorage.pauseWhileSet();
+                                 bool needCreateOplog) noexcept {
+    try {
+        if (MONGO_unlikely(fCBISHangBeforeSwitchingStorage.shouldFail())) {
+            LOGV2(7000005,
+                  "initial sync - fCBISHangBeforeSwitchingStorage fail point "
+                  "enabled. Blocking until fail point is disabled.",
+                  "dbpath"_attr = newPath);
+            fCBISHangBeforeSwitchingStorage.pauseWhileSet();
+        }
+        LOGV2_DEBUG(7000006,
+                    2,
+                    "Starting to switch storage engine. Closing the catalog.",
+                    "dbpath"_attr = newPath);
+
+        [[maybe_unused]] auto stoppedIndexBuilds =
+            IndexBuildsCoordinator::get(opCtx)->stopIndexBuildsForRollback(opCtx);
+        catalog::closeCatalog(opCtx);
+        auto lastShutdownState =
+            reinitializeStorageEngine(opCtx, StorageEngineInitFlags(), [&newPath]() {
+                storageGlobalParams.dbpath = newPath;
+            });
+        runStartupRecoveryInMode(
+            opCtx, lastShutdownState, startup_recovery::StartupRecoveryMode::kReplicaSetMember);
+        if (needCreateOplog) {
+            invariant(storage);
+            storage->createOplog(opCtx, NamespaceString::kRsOplogNamespace).ignore();
+        }
+        catalog::openCatalogAfterStorageChange(opCtx);
+        getGlobalServiceContext()->getStorageEngine()->notifyStartupComplete();
+    } catch (...) {
+        Status err = mongo::exceptionToStatus();
+        LOGV2_FATAL(7000042,
+                    "Occur exception while switching storage",
+                    "error"_attr = err,
+                    "dbpath"_attr = newPath);
     }
-    LOGV2_DEBUG(7000006,
-                2,
-                "Starting to switch storage engine. Closing the catalog.",
-                "dbpath"_attr = newPath);
-    catalog::closeCatalog(opCtx);
-    auto lastShutdownState = reinitializeStorageEngine(
-        opCtx, StorageEngineInitFlags(), [&newPath]() { storageGlobalParams.dbpath = newPath; });
-    runStartupRecoveryInMode(
-        opCtx, lastShutdownState, startup_recovery::StartupRecoveryMode::kReplicaSetMember);
-    if (needCreateOplog) {
-        invariant(storage);
-        storage->createOplog(opCtx, NamespaceString::kRsOplogNamespace).ignore();
-    }
-    catalog::openCatalogAfterStorageChange(opCtx);
-    getGlobalServiceContext()->getStorageEngine()->notifyStartupComplete();
 }
 
 Status FileCopyBasedInitialSyncer::_startSyncingFiles(
@@ -507,10 +514,12 @@ Status FileCopyBasedInitialSyncer::_prepareStorageDirectoriesForMovingPhase(
         }
         BSONObj replSetConfig = result.getValue();
 
+        lock.unlock();
         switchStorage_inGlobalXLock(opCtx.get(),
                                     _mover.getOriginDBPath() / kSyncTargetTempDBPath.toString(),
                                     _storage,
                                     false);
+        lock.lock();
 
         status = _cleanUpLocalCollectionsAfterSync(opCtx.get(), replSetConfig);
     }
@@ -520,7 +529,8 @@ Status FileCopyBasedInitialSyncer::_prepareStorageDirectoriesForMovingPhase(
 }
 
 void FileCopyBasedInitialSyncer::_replicationStartupRecovery() {
-    _replicationProcess->getReplicationRecovery()->recoverFromOplog(makeOpCtx().get(), boost::none);
+    _replicationProcess->getReplicationRecovery()->recoverFromOplogAsStandalone(makeOpCtx().get(),
+                                                                                true);
     _storage->setStableTimestamp(getGlobalServiceContext(),
                                  _initialSyncState->currentOplogEnd.getTimestamp());
 }
@@ -747,9 +757,13 @@ StatusWith<OpTime> FileCopyBasedInitialSyncer::_cloneFromSyncSourceCursorExtend(
 
 Status FileCopyBasedInitialSyncer::_cleanUpLocalCollectionsAfterSync(OperationContext* opCtx,
                                                                      const BSONObj& replSetConfig) {
+    auto serviceCtx = opCtx->getServiceContext();
+    _storage->setInitialDataTimestamp(serviceCtx, Timestamp::kAllowUnstableCheckpointsSentinel);
+    _storage->setStableTimestamp(serviceCtx, Timestamp::min());
     _replicationProcess->getConsistencyMarkers()->setOplogTruncateAfterPoint(
         opCtx, _initialSyncState->currentOplogEnd.getTimestamp());
     _replicationProcess->getConsistencyMarkers()->clearInitialSyncId(opCtx);
+    _replicationProcess->getConsistencyMarkers()->setInitialSyncIdIfNotSet(opCtx);
     opCtx->setShouldParticipateInFlowControl(false);
     auto status = _dataReplicatorExternalState->storeLocalLastVoteDocument(
         opCtx, LastVote{OpTime::kInitialTerm, -1});
@@ -908,7 +922,7 @@ void FileCopyBasedInitialSyncer::_startInitialSyncAttemptCallback(
         if (!status.isOK()) {
             onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, status);
             return;
-        }   
+        }
     }
     // Get sync source.
     std::uint32_t chooseSyncSourceAttempt = 0;
@@ -1056,16 +1070,39 @@ void FileCopyBasedInitialSyncer::_movingPhaseCallback(
 
         auto dummyDBPath =
             _mover.getOriginDBPath() / kSyncTargetTempDBPath.toString() / kDummyPath.toString();
-        fs::remove_all(dummyDBPath);
-        fs::create_directory(dummyDBPath);
+        try {
+            fs::remove_all(dummyDBPath);
+            fs::create_directory(dummyDBPath);
+        } catch (...) {
+            Status err = mongo::exceptionToStatus();
+            LOGV2_FATAL(
+                7000040, "Occur exception while creating dummy db path", "error"_attr = err);
+        }
+
+        lock.unlock();
         switchStorage_inGlobalXLock(opCtx.get(), dummyDBPath, _storage, true);
+        lock.lock();
 
-        _startMovingFiles(lock);
+        try {
+            _startMovingFiles(lock);
+        } catch (...) {
+            Status err = mongo::exceptionToStatus();
+            LOGV2_FATAL(7000041, "Occur exception while moving files", "error"_attr = err);
+        }
 
+        lock.unlock();
         switchStorage_inGlobalXLock(
             opCtx.get(), _mover.getOriginDBPath().string(), _storage, false);
+        lock.lock();
 
-        _mover.removeTheMoveMarkerAndSyncDir();
+        try {
+            _mover.removeTheMoveMarkerAndSyncDir();
+        } catch (...) {
+            Status err = mongo::exceptionToStatus();
+            LOGV2_FATAL(7000042,
+                        "Occur exception while removing the move marker and initial sync directory",
+                        "error"_attr = err);
+        }
     }
 
     auto lastApplied = _updateLastAppliedOpTime();
@@ -1191,9 +1228,8 @@ void FileCopyBasedInitialSyncer::_finishInitialSyncAttempt(
 
     LOGV2(7000033, "File copy based initial sync attempt finishing up");
 
-    stdx::lock_guard<Latch> lock(_mutex);
-
-    if (fs::path(storageGlobalParams.dbpath) != _mover.getOriginDBPath()) {
+    if (fs::path(storageGlobalParams.dbpath) != _mover.getOriginDBPath() &&
+        !_isShuttingDown_inlock()) {
         auto opCtx = makeOpCtx();
         Lock::GlobalLock lk(opCtx.get(), LockMode::MODE_X);
         LOGV2_DEBUG(7000007,
@@ -1207,6 +1243,8 @@ void FileCopyBasedInitialSyncer::_finishInitialSyncAttempt(
                     "originDBPath"_attr = _mover.getOriginDBPath().string());
         switchStorage_inGlobalXLock(opCtx.get(), _mover.getOriginDBPath(), _storage, false);
     }
+
+    stdx::lock_guard<Latch> lock(_mutex);
 
     auto runTime = _initialSyncState ? _initialSyncState->timer.millis() : 0;
     int rollBackId = -1;

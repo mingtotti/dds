@@ -424,6 +424,8 @@ public:
 
     virtual void recordIfCWWCIsSetOnConfigServerOnStartup(OperationContext* opCtx) final;
 
+    virtual void shutdownInitialSyncer() override;
+
     // ================== Test support API ===================
 
     /**

@@ -6206,6 +6206,26 @@ void ReplicationCoordinatorImpl::recordIfCWWCIsSetOnConfigServerOnStartup(Operat
     }
 }
 
+void ReplicationCoordinatorImpl::shutdownInitialSyncer() {
+    std::shared_ptr<InitialSyncerInterface> initialSyncerCopy;
+    {
+        stdx::lock_guard lk(_mutex);
+        initialSyncerCopy = _initialSyncer;
+    }
+    // Shutting down the initial syncer early works around an issue where an initial syncer may not
+    // be able to shut down with an opCtx active.
+    if (initialSyncerCopy) {
+        const auto status = initialSyncerCopy->shutdown();
+        if (!status.isOK()) {
+            LOGV2_WARNING(7000200,
+                          "InitialSyncer shutdown failed: {error}",
+                          "InitialSyncer shutdown failed",
+                          "error"_attr = status);
+        }
+        initialSyncerCopy->join();
+    }
+}
+
 void ReplicationCoordinatorImpl::_validateDefaultWriteConcernOnShardStartup(WithLock lk) const {
     if (serverGlobalParams.clusterRole == ClusterRole::ShardServer) {
         // Checking whether the shard is part of a sharded cluster or not by checking if CWWC
