@@ -705,7 +705,11 @@ let viewsCommandTests = {
     voteAbortTransaction: {skip: isUnrelated},
     waitForFailPoint: {skip: isUnrelated},
     whatsmyuri: {skip: isUnrelated},
-    whatsmysni: {skip: isUnrelated}
+    whatsmysni: {skip: isUnrelated},
+
+    // DDS commands
+    auditGetOptions: {skip: isUnrelated},
+    createBackup: {skip: isUnrelated},
 };
 
 commandsRemovedFromMongodSinceLastLTS.forEach(function(cmd) {
