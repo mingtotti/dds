@@ -245,6 +245,10 @@ void FileCopyBasedInitialSyncer::_tearDown_inlock(
         invariant(currentLastAppliedOpTime == lastAppliedOpTime);
     }
 
+    // We need to set journal listener on new storage engine instance.
+    getGlobalServiceContext()->getStorageEngine()->setJournalListener(
+        _dataReplicatorExternalState->getReplicationJournalListener());
+
     LOGV2(7000000,
           "File copy based initial sync done; took "
           "{duration}.",
