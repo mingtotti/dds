@@ -132,18 +132,15 @@ private:
     // must called without _mutex
     StatusWith<HostAndPort> _selectAndValidateSyncSource();
 
-    Status _startSyncingFiles(std::unique_lock<Latch>& lock,
-                              std::shared_ptr<OnCompletionGuard> onCompletionGuard);
+    Status _startSyncingFiles(std::shared_ptr<OnCompletionGuard> onCompletionGuard);
 
-    StatusWith<OpTime> _getSyncSourceLastAppliedOpTime(std::unique_lock<Latch>& lock);
+    StatusWith<OpTime> _getSyncSourceLastAppliedOpTime();
 
     StatusWith<OpTime> _cloneFromSyncSourceCursor(
-        std::unique_lock<Latch>& lock, std::shared_ptr<OnCompletionGuard> onCompletionGuard);
+        std::shared_ptr<OnCompletionGuard> onCompletionGuard);
 
     StatusWith<OpTime> _cloneFromSyncSourceCursorExtend(
-        std::unique_lock<Latch>& lock,
-        OpTime targetOpTime,
-        std::shared_ptr<OnCompletionGuard> onCompletionGuard);
+        OpTime targetOpTime, std::shared_ptr<OnCompletionGuard> onCompletionGuard);
 
     Status _getListOfOldFilesToBeDeleted(WithLock);
 
