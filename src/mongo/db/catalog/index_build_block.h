@@ -30,6 +30,7 @@
 #pragma once
 
 #include "mongo/db/index/index_build_interceptor.h"
+#include "mongo/db/namespace_string.h"
 
 namespace mongo {
 
@@ -109,6 +110,13 @@ public:
      */
     const BSONObj& getSpec() const {
         return _spec;
+    }
+
+    /**
+     * Returns the nss of collection for current index.
+     */
+    const NamespaceString& getNss() const {
+        return _nss;
     }
 
 private:

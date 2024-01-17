@@ -97,6 +97,7 @@ static std::map<StringData, std::set<IndexType>> allowedFieldNames = {
     {ListIndexesReplyItem::kVFieldName, {}},
     {ListIndexesReplyItem::kWeightsFieldName, {IndexType::INDEX_TEXT}},
     {ListIndexesReplyItem::kWildcardProjectionFieldName, {IndexType::INDEX_WILDCARD}},
+    {ListIndexesReplyItem::kVectorSearchDefinitionFieldName, {IndexType::INDEX_VECTOR}},
 };
 
 /**
