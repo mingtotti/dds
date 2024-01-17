@@ -30,6 +30,7 @@
 #include "mongo/db/global_index_usage_tracker.h"
 
 #include "mongo/db/commands/server_status.h"
+#include "mongo/db/index_names.h"
 #include "mongo/db/service_context.h"
 
 namespace mongo {
@@ -50,6 +51,7 @@ static const std::string kText = "text";
 static const std::string kTTL = "ttl";
 static const std::string kUnique = "unique";
 static const std::string kWildcard = "wildcard";
+static const std::string kVector = "vector";
 
 std::map<std::string, IndexFeatureStats> makeFeatureMap() {
     std::map<std::string, IndexFeatureStats> map;
@@ -68,6 +70,7 @@ std::map<std::string, IndexFeatureStats> makeFeatureMap() {
     map[kTTL];
     map[kUnique];
     map[kWildcard];
+    map[kVector];
     return map;
 };
 
@@ -158,6 +161,9 @@ void GlobalIndexUsageTracker::_updateStatsForEachFeature(const IndexFeatures& fe
             break;
         case INDEX_WILDCARD:
             update(&_indexFeatureToStats.at(kWildcard));
+            break;
+        case INDEX_VECTOR:
+            update(&_indexFeatureToStats.at(kVector));
             break;
         default:
             MONGO_UNREACHABLE;

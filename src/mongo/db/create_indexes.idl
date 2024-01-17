@@ -34,6 +34,15 @@ imports:
     - "mongo/db/catalog/commit_quorum.idl"
     - "mongo/idl/basic_types.idl"
 
+enums:
+    VectorSimilarity:
+        description: "The similarity for vector index"
+        type: string
+        values:
+            EUCLIDEAN: "euclidean"
+            COSINE: "cosine"
+            DOT_PRODUCT: "dotProduct"
+
 structs:
     CreateIndexesReply:
         description: "Reply to 'createIndexes' command"
@@ -66,6 +75,18 @@ structs:
                 type: string
                 optional: true
                 unstable: false
+
+    VectorSearchDefinition:
+        description: "The complete definition of a vector index"
+        fields:
+            numDimensions:
+                description: "The dimension of the search index"
+                type: int
+                default: 896
+            similarity:
+                description: "The similarity of vectorSearch."
+                type: VectorSimilarity
+                default: EUCLIDEAN
 
     # A built index appears with these fields, which must be the same as ListIndexesReplyItem's
     # fields in list_indexes.idl.
@@ -124,6 +145,10 @@ structs:
                     variant: [string, object_owned]
                 optional: true
                 unstable: false
+            vectorSearchDefinition:
+                type: object_owned
+                optional: true
+                unstable: true
             default_language:
                 type: string
                 optional: true

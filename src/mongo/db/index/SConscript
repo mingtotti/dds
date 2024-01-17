@@ -54,6 +54,7 @@ serveronlyEnv.Library(
         'sort_key_generator.cpp',
         'wildcard_access_method.cpp',
         'wildcard_key_generator.cpp',
+        'vector_access_method.cpp',
     ],
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/base',

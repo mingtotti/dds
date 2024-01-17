@@ -82,6 +82,7 @@ static std::map<StringData, std::set<IndexType>> allowedFieldNames = {
     {IndexDescriptor::kWeightsFieldName, {IndexType::INDEX_TEXT}},
     {IndexDescriptor::kOriginalSpecFieldName, {}},
     {IndexDescriptor::kPrepareUniqueFieldName, {}},
+    {IndexDescriptor::kVectorSearchDefinitionFieldName, {}},
     // Index creation under legacy writeMode can result in an index spec with an _id field.
     {"_id", {}},
     // TODO SERVER-76108: Field names are not validated to match index type. This was used for the

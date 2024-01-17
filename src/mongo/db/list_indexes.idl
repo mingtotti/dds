@@ -96,6 +96,10 @@ structs:
                     variant: [string, object_owned]
                 optional: true
                 unstable: false
+            vectorSearchDefinition:
+                type: object_owned
+                optional: true
+                unstable: false
             default_language:
                 type: string
                 optional: true

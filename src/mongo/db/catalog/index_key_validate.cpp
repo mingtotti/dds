@@ -312,6 +312,7 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
     bool hasVersionField = false;
     bool hasCollationField = false;
     bool hasWeightsField = false;
+    bool hasVectorSearchDefinitionField = false;
     bool hasOriginalSpecField = false;
     bool unique = false;
     bool prepareUnique = false;
@@ -519,6 +520,14 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                             << "' must be an object, but got " << typeName(indexSpecElem.type())};
             }
             hasWeightsField = true;
+        } else if (IndexDescriptor::kVectorSearchDefinitionFieldName == indexSpecElemFieldName) {
+            if (!indexSpecElem.isABSONObj() && indexSpecElem.type() != String) {
+                return {ErrorCodes::TypeMismatch,
+                        str::stream()
+                            << "The field '" << indexSpecElemFieldName
+                            << "' must be an object, but got " << typeName(indexSpecElem.type())};
+            }
+            hasVectorSearchDefinitionField = true;
         } else if ((IndexDescriptor::kBackgroundFieldName == indexSpecElemFieldName ||
                     IndexDescriptor::kUniqueFieldName == indexSpecElemFieldName ||
                     IndexDescriptor::kSparseFieldName == indexSpecElemFieldName ||
@@ -610,6 +619,13 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                 str::stream() << "Invalid index specification " << indexSpec << "; the field '"
                               << IndexDescriptor::kWeightsFieldName
                               << "' can only be specified with text indexes"};
+    }
+
+    if (indexType == IndexNames::VECTOR && !hasVectorSearchDefinitionField) {
+        return {ErrorCodes::CannotCreateIndex,
+                str::stream() << "Invalid index specification " << indexSpec << "; the field '"
+                              << IndexDescriptor::kVectorSearchDefinitionFieldName
+                              << "' can only be specified with vector indexes"};
     }
 
     if (unique && prepareUnique) {

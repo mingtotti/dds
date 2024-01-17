@@ -49,6 +49,7 @@ public:
         kIndexTypeGeo2D,
         kIndexTypeGeo2DSphere,
         kIndexTypeHashed,
+        kIndexTypeVector,
     };
 
     // The values to be encoded in BSON for each type of index.
@@ -58,6 +59,7 @@ public:
     static const char kIndexValGeo2D[];
     static const char kIndexValGeo2DSphere[];
     static const char kIndexValHashed[];
+    static const char kIndexValVector[];
 
     /** Create a new IndexSpec. */
     IndexSpec();
