@@ -10,6 +10,7 @@ env.SConscript(
         "collation",
         "datetime",
         'optimizer',
+        'vector_search',
     ],
     exports=[
         'env'

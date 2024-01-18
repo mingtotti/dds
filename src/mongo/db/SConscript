@@ -1622,6 +1622,7 @@ env.Library(
         'query/query_plan_cache',
         'query/query_planner',
         'query/sbe_stage_builder_helpers',
+        'query/vector_search/document_source_vector_search',
         'repl/repl_coordinator_interface',
         's/sharding_api_d',
         'shard_filterer',
