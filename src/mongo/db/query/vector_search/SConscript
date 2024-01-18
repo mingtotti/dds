@@ -1,0 +1,21 @@
+# -*- mode: python -*-
+
+Import("env")
+
+env = env.Clone()
+env.InjectThirdParty(libraries=[
+    's2',
+])
+
+env.Library(
+    target='document_source_vector_search',
+    source=[
+        'document_source_vector_search.cpp',
+        'document_source_vector_search.idl',
+        'document_source_internal_search_id_lookup.cpp',
+        'filter_validator.cpp',
+    ],
+    LIBDEPS_PRIVATE=[
+        '$BUILD_DIR/mongo/executor/task_executor_cursor',
+    ],
+)
