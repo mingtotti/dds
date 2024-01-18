@@ -689,6 +689,22 @@ class TCMallocImplementation : public MallocExtension {
     return tc->Size();
   }
 
+  virtual const uint64_t &GetThreadAllocatedSizeReference() {
+    ThreadCache* tc = ThreadCache::GetCacheIfPresent();
+    if (tc) {
+      return tc->GetAllocatedSizeReference();
+    }
+    return MallocExtension::GetThreadAllocatedSizeReference();
+  }
+
+  virtual const uint64_t &GetThreadReleasedSizeReference() {
+    ThreadCache* tc = ThreadCache::GetCacheIfPresent();
+    if (tc) {
+      return tc->GetReleasedSizeReference();
+    }
+    return MallocExtension::GetThreadReleasedSizeReference();
+  }
+
   virtual void MarkThreadTemporarilyIdle() {
     ThreadCache::BecomeTemporarilyIdle();
   }
@@ -1444,10 +1460,12 @@ ATTRIBUTE_ALWAYS_INLINE inline void* do_malloc(size_t size) {
   ASSERT(cache != NULL);
 
   if (PREDICT_FALSE(!Static::sizemap()->GetSizeClass(size, &cl))) {
+    cache->IncAllocatedSize(size);
     return do_malloc_pages(cache, size);
   }
 
   size_t allocated_size = Static::sizemap()->class_to_size(cl);
+  cache->IncAllocatedSize(allocated_size);
   if (PREDICT_FALSE(cache->SampleAllocation(allocated_size))) {
     return DoSampledAllocation(size);
   }
@@ -1553,6 +1571,9 @@ void do_free_with_callback(void* ptr,
       if (PREDICT_FALSE(cl == 0)) {
         ASSERT(reinterpret_cast<uintptr_t>(ptr) % kPageSize == 0);
         ASSERT(span != NULL && span->start == p);
+        if (PREDICT_TRUE(heap != NULL)) {
+          heap->IncReleasedSize(span->length << kPageShift);
+        }
         do_free_pages(span, ptr);
         return;
       }
@@ -1564,6 +1585,8 @@ void do_free_with_callback(void* ptr,
 
   if (PREDICT_TRUE(heap != NULL)) {
     ASSERT(Static::IsInited());
+    size_t size = Static::sizemap()->ByteSizeForClass(cl);
+    heap->IncReleasedSize(size);
     // If we've hit initialized thread cache, so we're done.
     heap->Deallocate(ptr, cl);
     return;
@@ -1944,10 +1967,12 @@ static void * malloc_fast_path(size_t size) {
 
   uint32 cl;
   if (PREDICT_FALSE(!Static::sizemap()->GetSizeClass(size, &cl))) {
+    cache->IncAllocatedSize(size);
     return tcmalloc::dispatch_allocate_full<OOMHandler>(size);
   }
 
   size_t allocated_size = Static::sizemap()->ByteSizeForClass(cl);
+  cache->IncAllocatedSize(allocated_size);
 
   if (PREDICT_FALSE(!cache->TryRecordAllocationFast(allocated_size))) {
     return tcmalloc::dispatch_allocate_full<OOMHandler>(size);

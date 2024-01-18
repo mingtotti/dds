@@ -16,6 +16,7 @@ env = env.Clone()
 # db/geo unfortunately.
 env.InjectThirdParty(libraries=[
     's2',
+    'gperftools'
 ])
 
 env.SConscript(

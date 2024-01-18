@@ -197,6 +197,16 @@ size_t MallocExtension::GetThreadCacheSize() {
   return 0;
 }
 
+const uint64_t &MallocExtension::GetThreadAllocatedSizeReference() {
+  static uint64_t dummy = 0;
+  return dummy;
+}
+
+const uint64_t &MallocExtension::GetThreadReleasedSizeReference() {
+  static uint64_t dummy = 0;
+  return dummy;
+}
+
 void MallocExtension::MarkThreadTemporarilyIdle() {
   // Default implementation does nothing
 }

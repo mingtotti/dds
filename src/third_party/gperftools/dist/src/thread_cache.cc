@@ -77,6 +77,8 @@ pthread_key_t ThreadCache::heap_key_;
 
 void ThreadCache::Init(pthread_t tid) {
   size_ = 0;
+  allocatedSize_ = 0;
+  releasedSize_ = 0;
 
   max_size_ = 0;
   IncreaseCacheLimitLocked();

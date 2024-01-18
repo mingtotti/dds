@@ -413,6 +413,12 @@ class PERFTOOLS_DLL_DECL MallocExtension {
   // Returns the size in bytes of the calling threads cache.
   virtual size_t GetThreadCacheSize();
 
+  // Get the allocated size by thread
+  virtual const uint64_t &GetThreadAllocatedSizeReference();
+
+  // Get the released size by thread
+  virtual const uint64_t &GetThreadReleasedSizeReference();
+
   // Like MarkThreadIdle, but does not destroy the internal data
   // structures of the thread cache. When the thread resumes, it wil
   // have an empty cache but will not need to pay to reconstruct the

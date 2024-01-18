@@ -98,6 +98,22 @@ class ThreadCache {
 
   bool TryRecordAllocationFast(size_t k);
 
+  void IncAllocatedSize(size_t size) {
+    allocatedSize_ += size;
+  }
+
+  void IncReleasedSize(size_t size) {
+    releasedSize_ += size;
+  }
+
+  const uint64_t &GetAllocatedSizeReference() {
+    return allocatedSize_;
+  }
+
+  const uint64_t &GetReleasedSizeReference() {
+    return releasedSize_;
+  }
+
   static void         InitModule();
   static void         InitTSD();
   static ThreadCache* GetThreadHeap();
@@ -326,6 +342,9 @@ class ThreadCache {
 
   int32         size_;                     // Combined size of data
   int32         max_size_;                 // size_ > max_size_ --> Scavenge()
+
+  uint64_t      allocatedSize_;
+  uint64_t      releasedSize_;
 
   // We sample allocations, biased by the size of the allocation
   Sampler       sampler_;               // A sampler

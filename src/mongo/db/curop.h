@@ -316,6 +316,11 @@ public:
     // resolved views per query, a hash map would unlikely provide any benefits.
     std::map<NamespaceString, std::pair<std::vector<NamespaceString>, std::vector<BSONObj>>>
         resolvedViews;
+
+    // memory allocated during operation
+    uint64_t memoryAllocatedSize{0};
+    // memory released during operation
+    uint64_t memoryReleasedSize{0};
 };
 
 /**
@@ -815,6 +820,11 @@ public:
      */
     void incrementMatchExprCounter(StringData name);
 
+    /**
+     * Returns counters of memory allocations and releases.
+     */
+    void getMemoryCounters(uint64_t &allocatedSize, uint64_t &releasedSize);
+
 private:
     class CurOpStack;
 
@@ -898,6 +908,11 @@ private:
     UserAcquisitionStats _userAcquisitionStats;
 
     TickSource* _tickSource = nullptr;
+
+    const uint64_t &_memoryAllocatedSizeReference;
+    const uint64_t &_memoryReleasedSizeReference;
+    uint64_t _memoryAllocatedSizeBeforeOp = 0;
+    uint64_t _memoryReleasedSizeBeforeOp = 0;
 };
 
 }  // namespace mongo

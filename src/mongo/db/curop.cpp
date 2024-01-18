@@ -61,6 +61,8 @@
 #include "mongo/util/system_tick_source.h"
 #include <mongo/db/stats/timer_stats.h>
 
+#include <gperftools/malloc_extension.h>
+
 namespace mongo {
 
 using std::string;
@@ -270,10 +272,14 @@ void CurOp::setGenericCursor_inlock(GenericCursor gc) {
     _genericCursor = std::move(gc);
 }
 
+void CurOp::getMemoryCounters(uint64_t &allocatedSize, uint64_t &releasedSize) {
+    releasedSize = _memoryReleasedSizeReference - _memoryReleasedSizeBeforeOp;
+    allocatedSize = _memoryAllocatedSizeReference - _memoryAllocatedSizeBeforeOp;
+}
+
 void CurOp::_finishInit(OperationContext* opCtx, CurOpStack* stack) {
     _stack = stack;
     _tickSource = SystemTickSource::get();
-
     if (opCtx) {
         _stack->push(opCtx, this);
     } else {
@@ -281,7 +287,13 @@ void CurOp::_finishInit(OperationContext* opCtx, CurOpStack* stack) {
     }
 }
 
-CurOp::CurOp(OperationContext* opCtx) {
+CurOp::CurOp(OperationContext* opCtx)
+: _memoryAllocatedSizeReference(
+    MallocExtension::instance()->GetThreadAllocatedSizeReference()),
+  _memoryReleasedSizeReference(
+    MallocExtension::instance()->GetThreadReleasedSizeReference()) {
+    _memoryAllocatedSizeBeforeOp = _memoryAllocatedSizeReference;
+    _memoryReleasedSizeBeforeOp = _memoryReleasedSizeReference;
     // If this is a sub-operation, we store the snapshot of lock stats as the base lock stats of the
     // current operation.
     if (_parent != nullptr)
@@ -291,7 +303,13 @@ CurOp::CurOp(OperationContext* opCtx) {
     _finishInit(opCtx, &_curopStack(opCtx));
 }
 
-CurOp::CurOp(OperationContext* opCtx, CurOpStack* stack) {
+CurOp::CurOp(OperationContext* opCtx, CurOpStack* stack)
+: _memoryAllocatedSizeReference(
+    MallocExtension::instance()->GetThreadAllocatedSizeReference()),
+  _memoryReleasedSizeReference(
+    MallocExtension::instance()->GetThreadReleasedSizeReference()) {
+    _memoryAllocatedSizeBeforeOp = _memoryAllocatedSizeReference;
+    _memoryReleasedSizeBeforeOp = _memoryReleasedSizeReference;
     _finishInit(opCtx, stack);
 }
 
@@ -375,7 +393,6 @@ void CurOp::done() {
     // be called multiple times, but all calls must be in in the thread that "owns" this CurOp
     // object.
     invariant(!_stack->opCtx() || Client::getCurrent() == _stack->opCtx()->getClient());
-
     _end = _tickSource->getTicks();
 }
 
@@ -418,6 +435,7 @@ bool CurOp::completeAndLogOperation(OperationContext* opCtx,
     // Obtain the total execution time of this operation.
     done();
     _debug.executionTime = duration_cast<Microseconds>(elapsedTimeExcludingPauses());
+    getMemoryCounters(_debug.memoryAllocatedSize, _debug.memoryReleasedSize);
 
     const auto executionTimeMillis = durationCount<Milliseconds>(_debug.executionTime);
 
@@ -720,6 +738,11 @@ void CurOp::reportState(OperationContext* opCtx, BSONObjBuilder* builder, bool t
     if (_debug.dataThroughputAverage) {
         builder->append("dataThroughputAverage", *_debug.dataThroughputAverage);
     }
+
+    uint64_t allocatedSize = 0, releasedSize = 0;
+    getMemoryCounters(allocatedSize, releasedSize);
+    builder->append("memoryAllocatedSize", (int64_t)allocatedSize);
+    builder->append("memoryReleasedSize", (int64_t)releasedSize);
 }
 
 bool CurOp::_shouldDBProfileWithRateLimit(OperationContext* opCtx, long long slowMS) {
@@ -971,6 +994,9 @@ void OpDebug::report(OperationContext* opCtx,
         pAttrs->add("remoteOpWaitMillis", durationCount<Milliseconds>(*remoteOpWaitTime));
     }
 
+    pAttrs->add("memoryAllocatedSize", (int64_t)memoryAllocatedSize);
+    pAttrs->add("memoryReleasedSize", (int64_t)memoryReleasedSize);
+
     pAttrs->add("durationMillis", durationCount<Milliseconds>(executionTime));
 }
 
@@ -1050,6 +1076,9 @@ void OpDebug::append(OperationContext* opCtx,
 
     b.appendNumber("numYield", curop.numYields());
     OPDEBUG_APPEND_NUMBER(b, nreturned);
+
+    b.append("memoryAllocatedSize", (int64_t)memoryAllocatedSize);
+    b.append("memoryReleasedSize", (int64_t)memoryReleasedSize);
 
     if (queryHash) {
         b.append("queryHash", zeroPaddedHex(*queryHash));
