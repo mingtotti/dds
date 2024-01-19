@@ -33,6 +33,7 @@
 #include "mongo/db/pipeline/document_source_limit.h"
 #include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
 #include "mongo/executor/task_executor_cursor.h"
+#include "mongo/db/query/vector_search/hnswlib/hnswlib.h"
 
 namespace mongo {
 
@@ -111,6 +112,8 @@ private:
     std::shared_ptr<executor::TaskExecutor> _taskExecutor;
 
     boost::optional<executor::TaskExecutorCursor> _cursor;
+    boost::optional<std::priority_queue<std::pair<float, hnswlib::labeltype>>> _results;
+    std::unique_ptr<SeekableRecordCursor> _collCursor;
 
     // Store the cursorId. We need to store it on the document source because the id on the
     // TaskExecutorCursor will be set to zero after the final getMore after the cursor is

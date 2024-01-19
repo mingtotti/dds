@@ -27,6 +27,7 @@
  *    it in the license file.
  */
 
+#include "mongo/db/index_names.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kCommand
 
 #include "mongo/platform/basic.h"
@@ -55,6 +56,7 @@
 #include "mongo/db/storage/storage_parameters_gen.h"
 #include "mongo/logv2/log.h"
 #include "mongo/util/visit_helper.h"
+#include "mongo/db/query/vector_search/vector_search_common.h"
 
 namespace mongo {
 namespace {
@@ -338,6 +340,10 @@ void dropReadyIndexes(OperationContext* opCtx,
                                                                              collection->uuid(),
                                                                              desc->indexName(),
                                                                              desc->infoObj());
+                    // Drop HNSW vector indexes in memory and disk
+                    if (IndexType::INDEX_VECTOR == desc->getIndexType()) {
+                        dropHNSWIndexData(opCtx, collection->uuid(), desc->indexName());
+                    }
                 });
 
             reply->setMsg("non-_id indexes and non-shard key indexes dropped for collection"_sd);
@@ -349,6 +355,10 @@ void dropReadyIndexes(OperationContext* opCtx,
                                                                              collection->uuid(),
                                                                              desc->indexName(),
                                                                              desc->infoObj());
+                    // Drop HNSW vector indexes in memory and disk
+                    if (IndexType::INDEX_VECTOR == desc->getIndexType()) {
+                        dropHNSWIndexData(opCtx, collection->uuid(), desc->indexName());
+                    }
                 });
 
             reply->setMsg("non-_id indexes dropped for collection"_sd);
@@ -373,6 +383,11 @@ void dropReadyIndexes(OperationContext* opCtx,
         if (!desc) {
             uasserted(ErrorCodes::IndexNotFound,
                       str::stream() << "index not found with name [" << indexName << "]");
+        }
+
+        // Drop HNSW vector indexes in memory and disk
+        if (IndexType::INDEX_VECTOR == desc->getIndexType()) {
+            dropHNSWIndexData(opCtx, collection->uuid(), desc->indexName());
         }
         uassertStatusOK(dropIndexByDescriptor(opCtx, collection, indexCatalog, desc));
     }

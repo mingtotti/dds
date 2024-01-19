@@ -14,6 +14,7 @@ env.Library(
         'document_source_vector_search.idl',
         'document_source_internal_search_id_lookup.cpp',
         'filter_validator.cpp',
+        'vector_search_common.cpp',
     ],
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/executor/task_executor_cursor',
