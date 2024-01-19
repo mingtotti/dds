@@ -85,6 +85,7 @@
 #include "mongo/util/fail_point.h"
 #include "mongo/util/represent_as.h"
 #include "mongo/util/str.h"
+#include "mongo/db/query/vector_search/vector_search_common.h"
 
 namespace mongo {
 
@@ -1541,13 +1542,30 @@ Status IndexCatalogImpl::_indexRecords(OperationContext* opCtx,
     }
 
     const MatchExpression* filter = index->getFilterExpression();
-    if (!filter)
+    if (!filter) {
+        for (auto bsonRecord : bsonRecords) {
+            // Build vector index for current record
+            auto desc = index->descriptor();
+            if (desc && IndexType::INDEX_VECTOR == desc->getIndexType()) {
+                addHNSWIndexRecord(opCtx, *bsonRecord.docPtr,
+                    desc, coll->uuid(), bsonRecord.id);
+            }
+        }
         return _indexFilteredRecords(opCtx, coll, index, bsonRecords, keysInsertedOut);
+    }
 
     std::vector<BsonRecord> filteredBsonRecords;
     for (auto bsonRecord : bsonRecords) {
-        if (filter->matchesBSON(*(bsonRecord.docPtr)))
+        if (filter->matchesBSON(*(bsonRecord.docPtr))) {
             filteredBsonRecords.push_back(bsonRecord);
+
+            // Build vector index for current record
+            auto desc = index->descriptor();
+            if (desc && IndexType::INDEX_VECTOR == desc->getIndexType()) {
+                addHNSWIndexRecord(opCtx, *bsonRecord.docPtr,
+                    desc, coll->uuid(), bsonRecord.id);
+            }
+        }
     }
 
     return _indexFilteredRecords(opCtx, coll, index, filteredBsonRecords, keysInsertedOut);
@@ -1613,6 +1631,15 @@ void IndexCatalogImpl::_unindexRecord(OperationContext* opCtx,
                                   options,
                                   keysDeletedOut,
                                   checkRecordId);
+                                  
+    auto desc = entry->descriptor();
+    if (desc && IndexType::INDEX_VECTOR == desc->getIndexType()) {
+        auto keyPattern = desc->keyPattern();
+        auto path = keyPattern.firstElementFieldName();
+        if (obj.hasField(path)) { // Make sure current record include path
+            deleteHNSWIndexRecord(opCtx, collection->uuid(), desc, loc);
+        }
+    }
 }
 
 Status IndexCatalogImpl::indexRecords(OperationContext* opCtx,

@@ -110,6 +110,7 @@ constexpr StringData IndexDescriptor::kUniqueFieldName;
 constexpr StringData IndexDescriptor::kHiddenFieldName;
 constexpr StringData IndexDescriptor::kWeightsFieldName;
 constexpr StringData IndexDescriptor::kPrepareUniqueFieldName;
+constexpr StringData IndexDescriptor::kVectorSearchDefinitionFieldName;
 
 /**
  * Constructs an IndexDescriptor object. Arguments:

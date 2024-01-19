@@ -36,6 +36,8 @@
 #include "mongo/db/pipeline/skip_and_limit.h"
 #include "mongo/db/query/vector_search/filter_validator.h"
 #include "mongo/db/s/operation_sharding_state.h"
+#include "mongo/db/query/vector_search/vector_search_common.h"
+#include "mongo/db/catalog/collection_catalog.h"
 
 namespace mongo {
 
@@ -110,11 +112,24 @@ Value DocumentSourceVectorSearch::serialize(boost::optional<ExplainOptions::Verb
 
 boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
     try {
-        // TODO: set return object
         boost::optional<BSONObj> obj;
+        if (_results && !_results->empty() && _collCursor) {
+            hnswlib::labeltype label = _results.value().top().second;
+            RecordId rid(label);
+            // Get one record by RecordID
+            boost::optional<Record> rec = _collCursor->seekExact(rid);
+            obj = rec.value().data.toBson();
+
+            // Just get '_id' BSONElement
+            BSONElement elem = obj->getField("_id");
+            BSONObjBuilder builder;
+            builder.append(elem);
+            obj = builder.obj();
+            _results.value().pop();
+        }
         return obj;
     } catch (DBException& ex) {
-        ex.addContext("Failed to get records");
+        ex.addContext("Failed to get records from query results of vector index");
         throw;
     }
 }
@@ -147,6 +162,19 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
     if (!pExpCtx->uuid) {
         return DocumentSource::GetNextResult::makeEOF();
     }
+
+    // Initialize collection cursor
+    if(!_collCursor) {
+        auto catalog = CollectionCatalog::get(pExpCtx->opCtx);
+        auto coll = catalog->lookupCollectionByNamespace(pExpCtx->opCtx, pExpCtx->ns);
+        _collCursor = coll->getCursor(pExpCtx->opCtx);
+    }
+
+    // Get RecordIds from vector index
+    if (!_results) {
+        _results = mongo::searchKnn(pExpCtx->opCtx, pExpCtx->ns, _request);
+    }
+
     return getNextAfterSetup();
 }
 
