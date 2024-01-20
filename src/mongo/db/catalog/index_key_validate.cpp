@@ -27,6 +27,9 @@
  *    it in the license file.
  */
 
+#include "mongo/base/error_extra_info.h"
+#include "mongo/bson/bsonobjbuilder.h"
+#include "mongo/db/create_indexes_gen.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
 
 #include "mongo/platform/basic.h"
@@ -313,6 +316,7 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
     bool hasCollationField = false;
     bool hasWeightsField = false;
     bool hasVectorSearchDefinitionField = false;
+    VectorSearchDefinition vsd;
     bool hasOriginalSpecField = false;
     bool unique = false;
     bool prepareUnique = false;
@@ -527,7 +531,30 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                             << "The field '" << indexSpecElemFieldName
                             << "' must be an object, but got " << typeName(indexSpecElem.type())};
             }
+            // Index type must be a vector
+            if (indexType != IndexNames::VECTOR) {
+                return {ErrorCodes::CannotCreateIndex,
+                        str::stream() << "Invalid index specification "
+                              << indexSpec << "; the field '"
+                              << IndexDescriptor::kVectorSearchDefinitionFieldName
+                              << "' can only be specified with vector indexes"};
+            }
+            // Vector definition must be an object
+            if (indexSpecElem.type() != BSONType::Object) {
+                return {ErrorCodes::TypeMismatch,
+                        str::stream() << "The field '" << IndexDescriptor::kPathProjectionFieldName
+                                      << "' must be a non-empty object, but got "
+                                      << typeName(indexSpecElem.type())};
+            }
+            // Vector definition should not be empty
+            if (indexSpecElem.embeddedObject().isEmpty()) {
+                return {ErrorCodes::FailedToParse,
+                        str::stream() << "The '" << IndexDescriptor::kPathProjectionFieldName
+                                      << "' field can't be an empty object"};
+            }
             hasVectorSearchDefinitionField = true;
+            IDLParserErrorContext ctx("VectorSearchDefinition Parser");
+            vsd = VectorSearchDefinition::parse(ctx, indexSpecElem.embeddedObject());
         } else if ((IndexDescriptor::kBackgroundFieldName == indexSpecElemFieldName ||
                     IndexDescriptor::kUniqueFieldName == indexSpecElemFieldName ||
                     IndexDescriptor::kSparseFieldName == indexSpecElemFieldName ||
@@ -621,13 +648,6 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                               << "' can only be specified with text indexes"};
     }
 
-    if (indexType == IndexNames::VECTOR && !hasVectorSearchDefinitionField) {
-        return {ErrorCodes::CannotCreateIndex,
-                str::stream() << "Invalid index specification " << indexSpec << "; the field '"
-                              << IndexDescriptor::kVectorSearchDefinitionFieldName
-                              << "' can only be specified with vector indexes"};
-    }
-
     if (unique && prepareUnique) {
         return {ErrorCodes::CannotCreateIndex,
                 str::stream() << "Invalid index specification " << indexSpec
@@ -664,6 +684,14 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
         BSONObj versionObj = BSON(IndexDescriptor::kIndexVersionFieldName
                                   << static_cast<int>(*resolvedIndexVersion));
         modifiedSpec = modifiedSpec.addField(versionObj.firstElement());
+    }
+
+    if (hasVectorSearchDefinitionField) {
+        modifiedSpec = modifiedSpec.removeField(IndexDescriptor::kVectorSearchDefinitionFieldName);
+        BSONObjBuilder builder;
+        builder.append(IndexDescriptor::kVectorSearchDefinitionFieldName, vsd.toBSON());
+        BSONObj obj = builder.obj();
+        modifiedSpec = modifiedSpec.addField(obj.firstElement());
     }
 
     if (hasOriginalSpecField) {

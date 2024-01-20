@@ -27,6 +27,7 @@
  *    it in the license file.
  */
 
+#include "mongo/db/index/index_descriptor.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kStorage
 
 #include "mongo/db/storage/storage_engine_impl.h"
@@ -59,6 +60,7 @@
 #include "mongo/util/fail_point.h"
 #include "mongo/util/scopeguard.h"
 #include "mongo/util/str.h"
+#include "mongo/db/query/vector_search/vector_search_common.h"
 
 #define LOGV2_FOR_RECOVERY(ID, DLEVEL, MESSAGE, ...) \
     LOGV2_DEBUG_OPTIONS(ID, DLEVEL, {logv2::LogComponent::kStorageRecovery}, MESSAGE, ##__VA_ARGS__)
@@ -415,6 +417,12 @@ void StorageEngineImpl::_initCollection(OperationContext* opCtx,
     collection->setMinimumVisibleSnapshot(minVisibleTs);
 
     CollectionCatalog::write(opCtx, [&](CollectionCatalog& catalog) {
+        // Load vector index from disk
+        for (auto& index : md->indexes) {
+            if (index.spec.hasField(IndexDescriptor::kVectorSearchDefinitionFieldName)) {
+                loadVectorIndexFromDiskFile(collection->uuid(), index.spec);
+            }
+        }
         catalog.registerCollection(opCtx, md->options.uuid.get(), std::move(collection));
     });
 }

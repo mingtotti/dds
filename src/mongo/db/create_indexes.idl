@@ -87,6 +87,16 @@ structs:
                 description: "The similarity of vectorSearch."
                 type: VectorSimilarity
                 default: EUCLIDEAN
+            M:
+                description: "Tightly connected with internal dimensionality of the data strongly affects the memory consumption."
+                type: int
+                default: 16
+                unstable: true
+            ef_construction:
+                description: "Controls index search speed/build speed tradeoff."
+                type: int
+                default: 200
+                unstable: true
 
     # A built index appears with these fields, which must be the same as ListIndexesReplyItem's
     # fields in list_indexes.idl.

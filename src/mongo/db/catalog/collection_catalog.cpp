@@ -42,6 +42,7 @@
 #include "mongo/logv2/log.h"
 #include "mongo/util/assert_util.h"
 #include "mongo/util/uuid.h"
+#include "mongo/db/query/vector_search/vector_search_common.h"
 
 namespace mongo {
 namespace {

@@ -28,6 +28,10 @@
  */
 
 #include "mongo/bson/bsonobj.h"
+#include "mongo/bson/bsontypes.h"
+#include "mongo/db/create_indexes_gen.h"
+#include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
+#include <memory>
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kQuery
 #include "mongo/db/query/vector_search/document_source_internal_search_id_lookup.h"
 #include "mongo/db/query/vector_search/document_source_vector_search.h"
@@ -120,10 +124,29 @@ boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
             boost::optional<Record> rec = _collCursor->seekExact(rid);
             obj = rec.value().data.toBson();
 
-            // Just get '_id' BSONElement
-            BSONElement elem = obj->getField("_id");
+            // Set '_id' BSONElement
+            BSONElement idElem = obj->getField("_id");
             BSONObjBuilder builder;
-            builder.append(elem);
+            builder.append(idElem);
+
+            // Calculate and set vectorSearchScore field
+            BSONElement pathElem = obj->getField(_request.getPath());
+            uassert(ErrorCodes::BadValue,
+                str::stream() << "Vector index field in the record with '_id': "
+                              << idElem.value() << " is not of array type",
+                BSONType::Array == pathElem.type());
+
+            auto v1 = pathElem.Array();
+            auto v2 = _request.getQueryVector();
+            uassert(ErrorCodes::InternalError,
+                str::stream() << "'queryVector' dimension " << v2.size()
+                              << " is equal to dimension of "
+                              << pathElem.fieldName() << " with '_id': "
+                              << idElem.value(),
+                v1.size() == v2.size());
+
+            auto score = getVectorSearchScore(v1, v2, _vsd->getSimilarity());
+            builder.append("$vectorSearchScore", score);
             obj = builder.obj();
             _results.value().pop();
         }
@@ -161,6 +184,28 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
     // created yet.
     if (!pExpCtx->uuid) {
         return DocumentSource::GetNextResult::makeEOF();
+    }
+
+    // Initialize vector search definition
+    if (!_vsd) {
+        auto catalog = CollectionCatalog::get(pExpCtx->opCtx);
+        auto coll = catalog->lookupCollectionByNamespace(pExpCtx->opCtx, pExpCtx->ns);
+        auto index = _request.getIndex();
+        uassert(ErrorCodes::InternalError,
+            str::stream() << "'index' is not specified for '$vectorSearch' operator", index);
+
+        auto desc = coll->getIndexCatalog()->findIndexByName(pExpCtx->opCtx, *index);
+        uassert(ErrorCodes::InternalError,
+            str::stream() << "Index " << *index << " on " 
+                << pExpCtx->ns.toString() << " does not exist", desc);
+
+        auto vsdObj = desc->getVectorSearchDefinition();
+        IDLParserErrorContext ctx("VectorSearchDefinition Parser");
+        auto vsd = VectorSearchDefinition::parse(ctx, vsdObj);
+
+        _vsd = std::make_shared<VectorSearchDefinition>();
+        _vsd->setNumDimensions(vsd.getNumDimensions());
+        _vsd->setSimilarity(vsd.getSimilarity());
     }
 
     // Initialize collection cursor
