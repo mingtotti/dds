@@ -120,6 +120,11 @@ IndexCatalogEntryImpl::IndexCatalogEntryImpl(OperationContext* const opCtx,
                     "indexName"_attr = _descriptor->indexName(),
                     "filter"_attr = redact(filter));
     }
+    LOGV2_DEBUG(20350,
+                    1003,
+                    "have filter expression for {namespace} {indexName} {filter}",
+                    "namespace"_attr = nss,
+                    "indexName"_attr = _descriptor->indexName());
 }
 
 void IndexCatalogEntryImpl::setAccessMethod(std::unique_ptr<IndexAccessMethod> accessMethod) {

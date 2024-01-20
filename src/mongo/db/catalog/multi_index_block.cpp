@@ -492,7 +492,7 @@ Status MultiIndexBlock::insertAllDocumentsInCollection(
                     const IndexCatalogEntry* ice = index.block->getEntry(opCtx, collection);
                     const IndexDescriptor* desc = ice ? ice->descriptor() : nullptr;
                     if (desc && (IndexType::INDEX_VECTOR == desc->getIndexType())) {
-                        saveHNSWIndexData(opCtx, *index.block);
+                        saveHNSWIndexData(opCtx, desc->indexName(), collection->uuid());
                     }
                 }
             }

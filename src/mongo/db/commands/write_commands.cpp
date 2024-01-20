@@ -85,6 +85,7 @@
 #include "mongo/s/stale_exception.h"
 #include "mongo/util/fail_point.h"
 #include "mongo/util/string_map.h"
+#include "mongo/db/query/vector_search/vector_search_common.h"
 
 namespace mongo {
 namespace {
@@ -572,6 +573,14 @@ public:
                           request().getDocuments().size(),
                           std::move(reply),
                           &insertReply);
+
+            AutoGetCollection collection(opCtx, request().getNamespace(), MODE_S);
+            std::vector<const IndexDescriptor*> vectorIndexes;
+            auto indexCatalog = collection->getIndexCatalog();
+            indexCatalog->findIndexByType(opCtx, IndexNames::VECTOR, vectorIndexes);
+            for (auto& index : vectorIndexes) {
+                saveHNSWIndexData(opCtx, index->indexName(), collection->uuid());
+            }
 
             return insertReply;
         } catch (const DBException& ex) {
@@ -1675,6 +1684,14 @@ public:
                           request().getDeletes().size(),
                           std::move(reply),
                           &deleteReply);
+
+            AutoGetCollection collection(opCtx, request().getNamespace(), MODE_S);
+            std::vector<const IndexDescriptor*> vectorIndexes;
+            auto indexCatalog = collection->getIndexCatalog();
+            indexCatalog->findIndexByType(opCtx, IndexNames::VECTOR, vectorIndexes);
+            for (auto& index : vectorIndexes) {
+                saveHNSWIndexData(opCtx, index->indexName(), collection->uuid());
+            }
 
             return deleteReply;
         } catch (const DBException& ex) {

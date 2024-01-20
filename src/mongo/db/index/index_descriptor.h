@@ -232,6 +232,11 @@ public:
         return _infoObj;
     }
 
+    // Return the info object.
+    const BSONObj& getVectorSearchDefinition() const {
+        return _vectorSearchDefinition;
+    }
+
     /**
      * Compares the current IndexDescriptor against the given existing index entry 'existingIndex'.
      * Returns kIdentical if all index options are logically identical, kEquivalent if all options
@@ -293,6 +298,7 @@ private:
     bool _unique;
     bool _hidden;
     bool _partial;
+    BSONObj _vectorSearchDefinition;
     IndexVersion _version;
     BSONObj _collation;
     BSONObj _partialFilterExpression;

@@ -29,11 +29,13 @@
 
 #pragma once
 
+#include "mongo/db/create_indexes_gen.h"
 #include "mongo/db/pipeline/document_source.h"
 #include "mongo/db/pipeline/document_source_limit.h"
 #include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
 #include "mongo/executor/task_executor_cursor.h"
 #include "mongo/db/query/vector_search/hnswlib/hnswlib.h"
+#include <memory>
 
 namespace mongo {
 
@@ -110,6 +112,7 @@ private:
     const std::unique_ptr<MatchExpression> _filterExpr;
 
     std::shared_ptr<executor::TaskExecutor> _taskExecutor;
+    std::shared_ptr<VectorSearchDefinition> _vsd;
 
     boost::optional<executor::TaskExecutorCursor> _cursor;
     boost::optional<std::priority_queue<std::pair<float, hnswlib::labeltype>>> _results;

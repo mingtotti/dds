@@ -44,9 +44,15 @@ namespace mongo {
 std::priority_queue<std::pair<float, hnswlib::labeltype>> searchKnn(OperationContext* opCtx,
     const NamespaceString& nss, const VectorSearchSpec &request);
 
+float getVectorSearchScore(const std::vector<BSONElement> &array,
+                           const std::vector<double> &v2,
+                           mongo::VectorSimilarityEnum similarity);
+
+void loadVectorIndexFromDiskFile(const UUID& uuid, const BSONObj& indexSpec);
+
 void createHNSWIndex(OperationContext* opCtx, const IndexBuildBlock &indexDef);
 
-void saveHNSWIndexData(OperationContext* opCtx, const IndexBuildBlock &indexDef);
+void saveHNSWIndexData(OperationContext* opCtx, const StringData& indexName, const UUID& uuid);
 
 void addHNSWIndexRecord(OperationContext* opCtx, const BSONObj& record,
                         const IndexDescriptor *indexDesc,

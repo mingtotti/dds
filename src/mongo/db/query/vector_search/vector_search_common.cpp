@@ -29,6 +29,8 @@
 
 #include "mongo/db/query/vector_search/vector_search_common.h"
 #include "boost/filesystem/operations.hpp"
+#include "boost/thread/lock_types.hpp"
+#include "boost/thread/pthread/shared_mutex.hpp"
 #include "mongo/base/error_extra_info.h"
 #include "mongo/bson/bsonelement.h"
 #include "mongo/bson/bsonobj.h"
@@ -42,6 +44,7 @@
 #include "mongo/db/record_id.h"
 #include "mongo/rpc/get_status_from_command_result.h"
 #include "mongo/db/catalog/collection_catalog.h"
+#include "mongo/s/client/shard.h"
 #include "mongo/util/uuid.h"
 #include <cstddef>
 #include <memory>
@@ -51,22 +54,18 @@
 
 
 namespace mongo {
+static boost::shared_mutex hnswIndexesAccess;
 // HNSW index map
 static std::map<std::string, std::shared_ptr<HNSWIndex>> hnswIndexes;
 
 // Build vector from array in BSONElement
-static std::shared_ptr<float[]> getVector(const BSONElement &array, int dim) {
+static std::shared_ptr<float[]> getVector(const std::vector<BSONElement>& array, int dim) {
+    std::shared_ptr<float[]> vec(new float[array.size()]);
     uassert(ErrorCodes::InternalError,
-        str::stream() << "Type of specified path for vector index is not an array",
-        array.type() == BSONType::Array);
-    auto elems = array.Array();
-    if ((size_t)dim != elems.size()) {
-        // Ignore data that dimension is different from
-        return nullptr;
-    }
-    std::shared_ptr<float[]> vec(new float[elems.size()]);
+            str::stream() << "Out of memory while getting vector from BSON array", vec);
+
     auto i = 0;
-    for (auto elem : elems) {
+    for (auto elem : array) {
         if (BSONType::NumberInt == elem.type()) {
             vec[i++] = elem.numberInt();
         } else if (BSONType::NumberDouble == elem.type()) {
@@ -95,7 +94,7 @@ static std::shared_ptr<hnswlib::SpaceInterface<float>> getSpace(
     return space;
 }
 
-static void loadVectorIndexFromDiskFile(OperationContext* opCtx, const BSONObj& indexSpec, const UUID& uuid) {
+void loadVectorIndexFromDiskFile(const UUID& uuid, const BSONObj& indexSpec) {
     auto indexName = indexSpec.getStringField(IndexDescriptor::kIndexNameFieldName);
     auto hnswIndexFileName = uuid.toString() + "-" + indexName;
     std::string hnswPath = storageGlobalParams.dbpath + "/" + hnswIndexFileName + ".bin";
@@ -117,19 +116,27 @@ static void loadVectorIndexFromDiskFile(OperationContext* opCtx, const BSONObj& 
     size_t dim = vsd.getNumDimensions();
 
     auto space = getSpace(vsd.getSimilarity(), dim);
-    if (hnswIndexes.empty() || !(hnswIndexes.at(hnswIndexFileName))) {
-        std::shared_ptr<HNSWIndex> algHNSW(new HNSWIndex(&(*space), hnswPath));
-        uassert(ErrorCodes::InternalError,
-            str::stream() << "Out of memory while building hnsw index", algHNSW);
-        hnswIndexes.insert_or_assign(hnswIndexFileName, algHNSW);
-        uassert(ErrorCodes::InternalError,
-            str::stream() << "No vector indexes on current mongodb cluster",
-            !hnswIndexes.empty());
-    }
-    // Check if HNSW index has been loaded
+    std::shared_ptr<HNSWIndex> hnswIndex(new HNSWIndex(&(*space), hnswPath));
+    boost::upgrade_lock<boost::shared_mutex> wlock(hnswIndexesAccess);
+    hnswIndexes.insert_or_assign(hnswIndexFileName, hnswIndex);
+}
+
+float getVectorSearchScore(const std::vector<BSONElement> &array,
+    const std::vector<double> &v2, mongo::VectorSimilarityEnum similarity) {
+    auto space = getSpace(similarity, 1);
+    auto distFunc = space->get_dist_func();
+    size_t size = v2.size();
+    auto pV1 = getVector(array, v2.size());
     uassert(ErrorCodes::InternalError,
-        str::stream() << "Failed to load " << indexName << " vector index from disk",
-        (!hnswIndexes.empty() && hnswIndexes.count(hnswIndexFileName)));
+        str::stream() << "Invalid bson array for vector index record", pV1);
+
+    std::unique_ptr<float []> pV2(new float[v2.size()]);
+    uassert(ErrorCodes::InternalError,
+        str::stream() << "Out of memory while getting vector search score", pV2);
+    for (size_t i = 0; i < v2.size(); i++) {
+        pV2[i] = v2[i];
+    }
+    return distFunc(pV1.get(), pV2.get(), &size);
 }
 
 std::priority_queue<std::pair<float, hnswlib::labeltype>> searchKnn(OperationContext* opCtx,
@@ -148,11 +155,6 @@ std::priority_queue<std::pair<float, hnswlib::labeltype>> searchKnn(OperationCon
         str::stream() << "No such vector index",
         (IndexType::INDEX_VECTOR == idxDesc->getIndexType()));
     auto indexSpec = idxDesc->infoObj();
-    uassert(ErrorCodes::InternalError,
-        str::stream() << "Invalid vector index definition, no '"
-                      << IndexDescriptor::kVectorSearchDefinitionFieldName
-                      << "' field",
-        indexSpec.hasField(IndexDescriptor::kVectorSearchDefinitionFieldName));
     auto vsdElem = indexSpec.getField(IndexDescriptor::kVectorSearchDefinitionFieldName);
     IDLParserErrorContext ctx("VectorSearchDefinition Parser");
     // Fetch dimension from 'vectorSearchDefinition'
@@ -160,19 +162,14 @@ std::priority_queue<std::pair<float, hnswlib::labeltype>> searchKnn(OperationCon
     size_t dim = vsd.getNumDimensions();
 
     auto space = getSpace(vsd.getSimilarity(), dim);
-    if (hnswIndexes.empty() || !(hnswIndexes.at(hnswIndexFileName))) {
-        std::shared_ptr<HNSWIndex> alg_hnsw(new HNSWIndex(&(*space), hnswPath));
-        uassert(ErrorCodes::InternalError,
-            str::stream() << "Out of memory while building hnsw index", alg_hnsw);
-        hnswIndexes.insert_or_assign(hnswIndexFileName, alg_hnsw);
-        uassert(ErrorCodes::InternalError,
-            str::stream() << "No vector indexes on current mongodb cluster",
-            !hnswIndexes.empty());
-    }
-
-    std::shared_ptr<HNSWIndex> hnsw_index = hnswIndexes.at(hnswIndexFileName);
+    boost::shared_lock<boost::shared_mutex> slock(hnswIndexesAccess);
     uassert(ErrorCodes::InternalError,
-        str::stream() << "No vector index on " << hnswIndexFileName, hnsw_index);
+        str::stream() << "No such vector index " << indexName << " in memory",
+        (!hnswIndexes.empty() && hnswIndexes.count(hnswIndexFileName)));
+
+    std::shared_ptr<HNSWIndex> hnswIndex = hnswIndexes.at(hnswIndexFileName);
+    uassert(ErrorCodes::InternalError,
+        str::stream() << "No vector index on " << hnswIndexFileName, hnswIndex);
 
     const std::vector<double> origVec = request.getQueryVector();
     // Check if dimension in query is the same with dimension in index definition
@@ -189,7 +186,7 @@ std::priority_queue<std::pair<float, hnswlib::labeltype>> searchKnn(OperationCon
         vec[i] = origVec[i];
     }
     size_t numCandicates = request.getNumCandidates()->coerceToLong();
-    return hnsw_index->searchKnn(vec.get(), numCandicates);
+    return hnswIndex->searchKnn(vec.get(), numCandicates);
 }
 
 void createHNSWIndex(OperationContext* opCtx, const IndexBuildBlock &indexDef) {
@@ -200,36 +197,40 @@ void createHNSWIndex(OperationContext* opCtx, const IndexBuildBlock &indexDef) {
     auto vsd = VectorSearchDefinition::parse(ctx, vsdElem.Obj());
 
     // Start to build hnsw index
-    int max_elements = 10000;   // Maximum number of elements, should be known beforehand
-    int M = 16;                 // Tightly connected with internal dimensionality of the data
-                                // strongly affects the memory consumption
-    int ef_construction = 200;  // Controls index search speed/build speed tradeoff
+    // Maximum number of elements, should be known beforehand
+    int max_elements = 1000000;
+    // Tightly connected with internal dimensionality of the data
+    // strongly affects the memory consumption
+    int M = vsd.getM();
+    // Controls index search speed/build speed tradeoff
+    int ef_construction = vsd.getEf_construction();
 
     // Initialize index
     auto space = getSpace(vsd.getSimilarity(), vsd.getNumDimensions());
-    std::shared_ptr<HNSWIndex> alg_hnsw(new HNSWIndex(space.get(), max_elements, M, ef_construction));
+    std::shared_ptr<HNSWIndex> hnswIndex(new HNSWIndex(space.get(), max_elements, M, ef_construction));
     uassert(ErrorCodes::InternalError,
-        str::stream() << "Out of memory while building hnsw index", alg_hnsw);
+        str::stream() << "Out of memory while building hnsw index", hnswIndex);
     const auto coll = 
         CollectionCatalog::get(opCtx)->lookupCollectionByNamespace(opCtx, indexDef.getNss());
 
     // Vector index file name format: Collection UUID + "-" + indexName
     auto hnswIndexFileName = coll->uuid().toString() + "-" + indexDef.getIndexName();
-    hnswIndexes.insert_or_assign(hnswIndexFileName, alg_hnsw);
+    boost::upgrade_lock<boost::shared_mutex> wlock(hnswIndexesAccess);
+    hnswIndexes.insert_or_assign(hnswIndexFileName, hnswIndex);
 }
 
-void saveHNSWIndexData(OperationContext* opCtx, const IndexBuildBlock &indexDef) {
-    auto indexName = indexDef.getIndexName();
-    auto coll =
-        CollectionCatalog::get(opCtx)->lookupCollectionByNamespace(opCtx, indexDef.getNss());
-    auto hnswIndexFileName = coll->uuid().toString() + "-" + indexName;
+void saveHNSWIndexData(OperationContext* opCtx, const StringData& indexName, const UUID& uuid) {
+    auto hnswIndexFileName = uuid.toString() + "-" + indexName;
     // Check if HNSW index has been created
-    uassert(ErrorCodes::InternalError,
-        str::stream() << "HNSW index " << indexName << " does not exist in cache",
-        (!hnswIndexes.empty() && hnswIndexes.count(hnswIndexFileName)));
-
+    std::shared_ptr<HNSWIndex> hnswIndex;
     std::string hnswPath = storageGlobalParams.dbpath + "/" + hnswIndexFileName + ".bin";
-    std::shared_ptr<HNSWIndex> hnswIndex = hnswIndexes.at(hnswIndexFileName);
+    {
+        boost::shared_lock<boost::shared_mutex> slock(hnswIndexesAccess);
+        uassert(ErrorCodes::InternalError,
+            str::stream() << "HNSW index " << indexName << " does not exist in cache",
+            (!hnswIndexes.empty() && hnswIndexes.count(hnswIndexFileName)));
+        hnswIndex = hnswIndexes.at(hnswIndexFileName);
+    }
     hnswIndex->saveIndex(hnswPath);
     uassert(ErrorCodes::InternalError,
         str::stream() << "Failed to save vector index data",
@@ -241,11 +242,14 @@ void addHNSWIndexRecord(OperationContext* opCtx, const BSONObj& record,
     auto indexSpec = indexDesc->infoObj();
     auto indexName = indexDesc->indexName();
     auto hnswIndexFileName = uuid.toString() + "-" + indexName;
+    std::shared_ptr<HNSWIndex> hnswIndex;
+    boost::shared_lock<boost::shared_mutex> slock(hnswIndexesAccess);
     // Load vector index from disk
-    if (hnswIndexes.empty() || 0 == hnswIndexes.count(hnswIndexFileName)) {
-        loadVectorIndexFromDiskFile(opCtx, indexSpec, uuid);
-    }
-    std::shared_ptr<HNSWIndex> hnswIndex = hnswIndexes.at(hnswIndexFileName);
+    uassert(ErrorCodes::InternalError,
+        str::stream() << "No such vector index " << indexName << " in memory",
+        (!hnswIndexes.empty() && hnswIndexes.count(hnswIndexFileName)));
+
+    hnswIndex = hnswIndexes.at(hnswIndexFileName);
     const BSONElement vsdElem = indexSpec.getField(IndexDescriptor::kVectorSearchDefinitionFieldName);
 
     // Get path from keyPattern
@@ -268,7 +272,8 @@ void addHNSWIndexRecord(OperationContext* opCtx, const BSONObj& record,
 
     // Get vector from record
     size_t dim = vsd.getNumDimensions();
-    auto data = getVector(pathVector, dim);
+    auto vect = pathVector.Array();
+    auto data = getVector(vect, dim);
     // Add vector from Record into hnsw index
     if (data) {
         hnswIndex->addPoint(data.get(), loc.getLong());
@@ -288,10 +293,9 @@ void updateHNSWIndexRecord(OperationContext* opCtx, const BSONObj& oldDoc,
     auto indexName = indexDesc->indexName();
     auto hnswIndexFileName = uuid.toString() + "-" + indexName;
 
-    // Load vector index from disk
-    if (hnswIndexes.empty() || 0 == hnswIndexes.count(hnswIndexFileName)) {
-        loadVectorIndexFromDiskFile(opCtx, indexDesc->infoObj(), uuid);
-    }
+    uassert(ErrorCodes::InternalError,
+        str::stream() << "No such vector index " << indexName << " in memory",
+        (!hnswIndexes.empty() && hnswIndexes.count(hnswIndexFileName)));
 
     if (!oldDoc.hasField(path) && !newDoc.hasField(path)) {
         // Update does not involve vector index fields
@@ -304,12 +308,13 @@ void deleteHNSWIndexRecord(OperationContext* opCtx, const UUID& uuid,
                            const IndexDescriptor *indexDesc, const RecordId &loc) {
     auto indexName = indexDesc->indexName();
     auto hnswIndexFileName = uuid.toString() + "-" + indexName;
-    // Load vector index from disk
-    if (hnswIndexes.empty() || 0 == hnswIndexes.count(hnswIndexFileName)) {
-        loadVectorIndexFromDiskFile(opCtx, indexDesc->infoObj(), uuid);
-    }
+    std::shared_ptr<HNSWIndex> hnswIndex;
+    boost::shared_lock<boost::shared_mutex> slock(hnswIndexesAccess);
+    uassert(ErrorCodes::InternalError,
+        str::stream() << "No such vector index " << indexName << " in memory",
+        (!hnswIndexes.empty() && hnswIndexes.count(hnswIndexFileName)));
 
-    std::shared_ptr<HNSWIndex> hnswIndex = hnswIndexes.at(hnswIndexFileName);
+    hnswIndex = hnswIndexes.at(hnswIndexFileName);
     hnswlib::labeltype label = loc.getLong();
     hnswIndex->markDelete(label);
 }
@@ -325,6 +330,7 @@ void dropHNSWIndexData(OperationContext* opCtx, const UUID& uuid, const StringDa
                       << errCode.message(),
         !errCode);
 
+    boost::upgrade_lock<boost::shared_mutex> wlock(hnswIndexesAccess);
     hnswIndexes.erase(hnswIndexFileName);
     uassert(ErrorCodes::InternalError,
         str::stream() << "Failed to remove vector index data in memory",

@@ -139,6 +139,10 @@ IndexDescriptor::IndexDescriptor(const std::string& accessMethodName, BSONObj in
         _partialFilterExpression = filterElement.Obj().getOwned();
     }
 
+    if (BSONElement vsd = _infoObj[kVectorSearchDefinitionFieldName]) {
+        _vectorSearchDefinition = vsd.Obj().getOwned();
+    }
+
     if (BSONElement collationElement = _infoObj[kCollationFieldName]) {
         invariant(collationElement.isABSONObj());
         _collation = collationElement.Obj().getOwned();
