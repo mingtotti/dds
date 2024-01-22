@@ -642,6 +642,10 @@ StatusWith<BSONObj> IndexCatalogImpl::createIndexOnEmptyCollection(OperationCont
     // sanity check
     invariant(collection->isIndexReady(descriptor->indexName()));
 
+    if (IndexType::INDEX_VECTOR == descriptor->getIndexType()) {
+        createHNSWIndex(opCtx, indexBuildBlock);
+        saveHNSWIndexData(opCtx, descriptor->indexName(), collection->uuid());
+    }
 
     return spec;
 }
