@@ -36,6 +36,7 @@
 #include "mongo/bson/bsonobj.h"
 
 #include "mongo/base/string_data.h"
+#include "mongo/bson/bsontypes.h"
 #include "mongo/db/index/index_descriptor.h"
 #include "mongo/db/index_names.h"
 #include "mongo/db/namespace_string.h"
@@ -47,6 +48,7 @@
 #include "mongo/s/client/shard.h"
 #include "mongo/util/uuid.h"
 #include <cstddef>
+#include <exception>
 #include <memory>
 #include "mongo/db/create_indexes_gen.h"
 #include "mongo/idl/idl_parser.h"
@@ -59,7 +61,7 @@ static boost::shared_mutex hnswIndexesAccess;
 static std::map<std::string, std::shared_ptr<HNSWIndex>> hnswIndexes;
 
 // Build vector from array in BSONElement
-static std::shared_ptr<float[]> getVector(const std::vector<BSONElement>& array, int dim) {
+static std::shared_ptr<float[]> getVector(const std::vector<BSONElement>& array) {
     std::shared_ptr<float[]> vec(new float[array.size()]);
     uassert(ErrorCodes::InternalError,
             str::stream() << "Out of memory while getting vector from BSON array", vec);
@@ -126,7 +128,7 @@ float getVectorSearchScore(const std::vector<BSONElement> &array,
     auto space = getSpace(similarity, 1);
     auto distFunc = space->get_dist_func();
     size_t size = v2.size();
-    auto pV1 = getVector(array, v2.size());
+    auto pV1 = getVector(array);
     uassert(ErrorCodes::InternalError,
         str::stream() << "Invalid bson array for vector index record", pV1);
 
@@ -273,7 +275,12 @@ void addHNSWIndexRecord(OperationContext* opCtx, const BSONObj& record,
     // Get vector from record
     size_t dim = vsd.getNumDimensions();
     auto vect = pathVector.Array();
-    auto data = getVector(vect, dim);
+    if (dim != vect.size()) {
+        // Dimension mismatch
+        return ;
+    }
+
+    auto data = getVector(vect);
     // Add vector from Record into hnsw index
     if (data) {
         hnswIndex->addPoint(data.get(), loc.getLong());
@@ -304,10 +311,34 @@ void updateHNSWIndexRecord(OperationContext* opCtx, const BSONObj& oldDoc,
     }
 }
 
-void deleteHNSWIndexRecord(OperationContext* opCtx, const UUID& uuid,
+void deleteHNSWIndexRecord(OperationContext* opCtx, const UUID& uuid, const BSONObj& record,
                            const IndexDescriptor *indexDesc, const RecordId &loc) {
     auto indexName = indexDesc->indexName();
     auto hnswIndexFileName = uuid.toString() + "-" + indexName;
+    auto keyPattern = indexDesc->keyPattern();
+    auto path = keyPattern.firstElementFieldName();
+    auto elem = record.getField(path);
+    if (BSONType::Array != elem.type()) {
+        return ;
+    }
+    auto recordArray = elem.Array();
+    auto vsdObj = indexDesc->getVectorSearchDefinition();
+    IDLParserErrorContext ctx("VectorSearchDefinition Parser");
+    // Get and parse definition
+    VectorSearchDefinition vsdStruct = VectorSearchDefinition::parse(ctx, vsdObj);
+
+    size_t dim = vsdStruct.getNumDimensions();
+    if (dim != recordArray.size()) {
+        // Dimension mismatch
+        return ;
+    }
+
+    auto floatVec = getVector(recordArray);
+    if (!floatVec) {
+        // Array is not a vector of float
+        return ;
+    }
+
     std::shared_ptr<HNSWIndex> hnswIndex;
     boost::shared_lock<boost::shared_mutex> slock(hnswIndexesAccess);
     uassert(ErrorCodes::InternalError,
@@ -316,7 +347,11 @@ void deleteHNSWIndexRecord(OperationContext* opCtx, const UUID& uuid,
 
     hnswIndex = hnswIndexes.at(hnswIndexFileName);
     hnswlib::labeltype label = loc.getLong();
-    hnswIndex->markDelete(label);
+    try {
+        hnswIndex->markDelete(label);
+    } catch (std::exception& e) {
+        // Ignore mark delete exception
+    }
 }
 
 void dropHNSWIndexData(OperationContext* opCtx, const UUID& uuid, const StringData &indexName) {

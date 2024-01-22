@@ -62,7 +62,7 @@ void updateHNSWIndexRecord(OperationContext* opCtx, const BSONObj& oldDoc,
                            const BSONObj& newDoc, const IndexDescriptor *indexDesc,
                            const UUID& uuid, const RecordId &loc);
 
-void deleteHNSWIndexRecord(OperationContext* opCtx, const UUID& uuid,
+void deleteHNSWIndexRecord(OperationContext* opCtx, const UUID& uuid, const BSONObj& record,
                            const IndexDescriptor *indexDesc, const RecordId &loc);
 
 void dropHNSWIndexData(OperationContext* opCtx, const UUID& uuid, const StringData &indexName);
