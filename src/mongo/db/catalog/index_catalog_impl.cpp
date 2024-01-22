@@ -1641,7 +1641,7 @@ void IndexCatalogImpl::_unindexRecord(OperationContext* opCtx,
         auto keyPattern = desc->keyPattern();
         auto path = keyPattern.firstElementFieldName();
         if (obj.hasField(path)) { // Make sure current record include path
-            deleteHNSWIndexRecord(opCtx, collection->uuid(), desc, loc);
+            deleteHNSWIndexRecord(opCtx, collection->uuid(), obj, desc, loc);
         }
     }
 }
