@@ -78,27 +78,35 @@ void FlowControlTicketholder::set(ServiceContext* service,
     globalFlow = std::move(flowControl);
 }
 
-void FlowControlTicketholder::refreshTo(int numTickets) {
+void FlowControlTicketholder::refreshTo(TicketType type, int numTickets) {
     invariant(numTickets >= 0);
-    stdx::lock_guard<Latch> lk(_mutex);
+    invariant(type < kTicketTypeMax);
+    auto& ticketholder = _ticketholders[type];
+    stdx::lock_guard<Latch> lk(ticketholder._mutex);
     LOGV2_DEBUG(20518,
                 4,
-                "Refreshing tickets. Before: {tickets} Now: {numTickets}",
-                "tickets"_attr = _tickets,
+                "Refreshing {type} tickets. Before: {tickets} Now: {numTickets}",
+                "type"_attr = (type == kReadTicket ? "Read" : "Write"),
+                "tickets"_attr = ticketholder._tickets,
                 "numTickets"_attr = numTickets);
-    _tickets = numTickets;
-    _cv.notify_all();
+    ticketholder._tickets = numTickets;
+    ticketholder._cv.notify_all();
 }
 
-void FlowControlTicketholder::getTicket(OperationContext* opCtx,
+void FlowControlTicketholder::getTicket(TicketType type,
+                                        OperationContext* opCtx,
                                         FlowControlTicketholder::CurOp* stats) {
-    stdx::unique_lock<Latch> lk(_mutex);
-    if (_inShutdown) {
+    invariant(type < kTicketTypeMax);
+    auto& ticketholder = _ticketholders[type];
+    stdx::unique_lock<Latch> lk(ticketholder._mutex);
+    if (ticketholder._inShutdown) {
         return;
     }
 
-    LOGV2_DEBUG(20519, 4, "Taking ticket.", "Available"_attr = _tickets);
-    if (_tickets == 0) {
+    LOGV2_DEBUG(20519, 4, "Taking ticket.",
+                "Type"_attr = (type == kReadTicket ? "Read" : "Write"),
+                "Available"_attr = ticketholder._tickets);
+    if (ticketholder._tickets == 0) {
         ++stats->acquireWaitCount;
     }
 
@@ -118,26 +126,31 @@ void FlowControlTicketholder::getTicket(OperationContext* opCtx,
         stats->waiting = false;
     });
 
-    // getTicket() should block until there are tickets or the Ticketholder is in shutdown
-    while (!opCtx->waitForConditionOrInterruptFor(
-        _cv, lk, Milliseconds(500), [&] { return _tickets > 0 || _inShutdown; })) {
-        updateTotalTime();
+    if (0 == ticketholder._tickets) {
+        // getTicket() should block until there are tickets or the Ticketholder is in shutdown
+        while (!opCtx->waitForConditionOrInterruptFor(
+            ticketholder._cv, lk, Milliseconds(500), [&] {
+                return ticketholder._tickets > 0 || ticketholder._inShutdown; })) {
+            updateTotalTime();
+        }
     }
 
-    if (_inShutdown) {
+    if (ticketholder._inShutdown) {
         return;
     }
 
     ++stats->ticketsAcquired;
-    --_tickets;
+    --ticketholder._tickets;
 }
 
 // Should only be called once, during shutdown.
 void FlowControlTicketholder::setInShutdown() {
     LOGV2(20520, "Stopping further Flow Control ticket acquisitions.");
-    stdx::lock_guard<Latch> lk(_mutex);
-    _inShutdown = true;
-    _cv.notify_all();
+    for (auto& ticketholder : _ticketholders) {
+        stdx::lock_guard<Latch> lk(ticketholder._mutex);
+        ticketholder._cv.notify_all();
+        ticketholder._inShutdown = true;
+    }
 }
 
 }  // namespace mongo

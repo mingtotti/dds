@@ -36,6 +36,7 @@
 #include "mongo/db/repl/member_data.h"
 #include "mongo/db/repl/replication_coordinator_fwd.h"
 #include "mongo/db/service_context.h"
+#include "mongo/db/storage/oom_flow_control.h"
 #include "mongo/platform/atomic_word.h"
 #include "mongo/platform/mutex.h"
 
@@ -56,7 +57,8 @@ public:
     class Bypass;
     static constexpr int kMaxTickets = 1000 * 1000 * 1000;
 
-    FlowControl(ServiceContext* service, repl::ReplicationCoordinator* replCoord);
+    FlowControl(ServiceContext* service,
+                repl::ReplicationCoordinator* replCoord);
 
     /**
      * Construct a flow control object without adding a periodic job runner for testing.
@@ -141,8 +143,17 @@ public:
         return _sampledOpsApplied;
     }
 
+    OOMFlowControl* getOOMFlowControl() {
+        return _oomFlowControl;
+    }
+
+    void setOOMFlowControl(OOMFlowControl* oomFlowControl) {
+        _oomFlowControl = oomFlowControl;
+    }
+
 private:
     repl::ReplicationCoordinator* _replCoord;
+    OOMFlowControl* _oomFlowControl = nullptr;
 
     // These values are updated with each flow control computation and are also surfaced in server
     // status.

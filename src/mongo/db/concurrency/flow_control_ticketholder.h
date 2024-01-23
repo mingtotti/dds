@@ -69,7 +69,24 @@ public:
         void writeToBuilder(BSONObjBuilder& infoBuilder);
     };
 
-    FlowControlTicketholder(int startTickets) : _tickets(startTickets), _inShutdown(false) {
+    enum TicketType {
+        kReadTicket = 0,
+        kWriteTicket = 1,
+        kTicketTypeMax = 2
+    };
+
+    struct Ticketholder {
+        Mutex _mutex = MONGO_MAKE_LATCH("FlowControlTicketHolder::_mutex");
+        stdx::condition_variable _cv;
+        int _tickets;
+        bool _inShutdown = false; // used to synchronize shutdown of the ticket refresher job
+    };
+
+    FlowControlTicketholder(int startTickets) {
+        for (auto& ticketholder : _ticketholders) {
+            ticketholder._tickets = startTickets;
+            ticketholder._inShutdown = false;
+        }
         _totalTimeAcquiringMicros.store(0);
     }
 
@@ -79,9 +96,11 @@ public:
 
     static void set(ServiceContext* service, std::unique_ptr<FlowControlTicketholder> flowControl);
 
-    void refreshTo(int numTickets);
+    void refreshTo(TicketType type, int numTickets);
 
-    void getTicket(OperationContext* opCtx, FlowControlTicketholder::CurOp* stats);
+    void getTicket(TicketType type,
+                   OperationContext* opCtx,
+                   FlowControlTicketholder::CurOp* stats);
 
     std::int64_t totalTimeAcquiringMicros() const {
         return _totalTimeAcquiringMicros.load();
@@ -93,11 +112,7 @@ private:
     // Use an int64_t as this is serialized to bson which does not support unsigned 64-bit numbers.
     AtomicWord<std::int64_t> _totalTimeAcquiringMicros;
 
-    Mutex _mutex = MONGO_MAKE_LATCH("FlowControlTicketHolder::_mutex");
-    stdx::condition_variable _cv;
-    int _tickets;
-
-    bool _inShutdown;  // used to synchronize shutdown of the ticket refresher job
+    Ticketholder _ticketholders[kTicketTypeMax];
 };
 
 }  // namespace mongo

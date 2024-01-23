@@ -41,6 +41,7 @@
 #include "mongo/base/init.h"
 #include "mongo/db/commands/server_status.h"
 #include "mongo/db/service_context.h"
+#include "mongo/db/storage/oom_flow_control_parameters.h"
 #include "mongo/transport/service_entry_point.h"
 #include "mongo/util/tcmalloc_parameters_gen.h"
 
@@ -89,6 +90,8 @@ public:
             appendNumericPropertyIfAvailable(
                 sub, "current_allocated_bytes", "generic.current_allocated_bytes");
             appendNumericPropertyIfAvailable(sub, "heap_size", "generic.heap_size");
+            sub.appendNumber("soft_limit_bytes",
+                             static_cast<long long>(gSoftMemoryLimitMB.load()) * 1024 * 1024);
         }
         {
             BSONObjBuilder sub(builder.subobjStart("tcmalloc"));

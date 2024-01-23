@@ -133,22 +133,39 @@ bool sustainerAdvanced(const std::vector<repl::MemberData>& prevMemberData,
 FlowControl::FlowControl(repl::ReplicationCoordinator* replCoord)
     : ServerStatusSection("flowControl"),
       _replCoord(replCoord),
-      _lastTimeSustainerAdvanced(Date_t::now()) {}
+      _lastTimeSustainerAdvanced(Date_t::now()) {
+}
 
-FlowControl::FlowControl(ServiceContext* service, repl::ReplicationCoordinator* replCoord)
+FlowControl::FlowControl(ServiceContext* service,
+                         repl::ReplicationCoordinator* replCoord)
     : ServerStatusSection("flowControl"),
       _replCoord(replCoord),
       _lastTimeSustainerAdvanced(Date_t::now()) {
+    // attach OOM flow control
+    OOMFlowControl::set(service,
+                        std::make_unique<OOMFlowControl>());
+    _oomFlowControl = OOMFlowControl::get(service);
+
     // Initialize _lastTargetTicketsPermitted to maximum tickets to make sure flow control doesn't
     // cause a slow start on start up.
     FlowControlTicketholder::set(service, std::make_unique<FlowControlTicketholder>(kMaxTickets));
 
-    _jobAnchor = service->getPeriodicRunner()->makeJob(
-        {"FlowControlRefresher",
-         [this](Client* client) {
-             FlowControlTicketholder::get(client->getServiceContext())->refreshTo(getNumTickets());
-         },
-         Seconds(1)});
+    _jobAnchor = service->getPeriodicRunner()->makeJob({
+        "FlowControlRefresher",
+        [this](Client* client) {
+            int writeTickets = getNumTickets();
+            int readTickets = FlowControl::kMaxTickets;
+            if (_oomFlowControl) {
+                _oomFlowControl->updateNumTickets();
+                writeTickets = std::min( writeTickets, _oomFlowControl->getNumWriteTickets());
+                readTickets = std::min( readTickets, _oomFlowControl->getNumReadTickets());
+            }
+            FlowControlTicketholder* ticketholder = FlowControlTicketholder::get(client->getServiceContext());
+            ticketholder->refreshTo(FlowControlTicketholder::kWriteTicket, writeTickets);
+            ticketholder->refreshTo(FlowControlTicketholder::kReadTicket, readTickets);
+        },
+        Seconds(1)
+    });
     _jobAnchor.start();
 }
 
@@ -535,10 +552,13 @@ int64_t FlowControl::_getLocksUsedLastPeriod() {
     SingleThreadedLockStats stats;
     reportGlobalLockingStats(&stats);
 
-    int64_t counter = stats.get(resourceIdGlobal, LockMode::MODE_IX).numAcquisitions;
-    int64_t ret = counter - _lastPollLockAcquisitions;
-    _lastPollLockAcquisitions = counter;
-
+    int64_t ixCounter = stats.get(resourceIdGlobal, LockMode::MODE_IX).numAcquisitions;
+    int64_t isCounter = stats.get(resourceIdGlobal, LockMode::MODE_IS).numAcquisitions;
+    if (_oomFlowControl) {
+        _oomFlowControl->updateLockAcquisitions(ixCounter, isCounter);
+    }
+    int64_t ret = ixCounter - _lastPollLockAcquisitions;
+    _lastPollLockAcquisitions = ixCounter;
     return ret;
 }
 

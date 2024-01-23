@@ -41,6 +41,7 @@
 #include "mongo/db/namespace_string.h"
 #include "mongo/db/service_context.h"
 #include "mongo/db/storage/flow_control.h"
+#include "mongo/db/storage/oom_flow_control_parameters.h"
 #include "mongo/db/storage/ticketholders.h"
 #include "mongo/logv2/log.h"
 #include "mongo/platform/compiler.h"
@@ -1051,19 +1052,26 @@ void LockerImpl::_lockComplete(OperationContext* opCtx,
 
 void LockerImpl::getFlowControlTicket(OperationContext* opCtx, LockMode lockMode) {
     auto ticketholder = FlowControlTicketholder::get(opCtx);
-    if (ticketholder && lockMode == LockMode::MODE_IX && _clientState.load() == kInactive &&
+    if (ticketholder && _clientState.load() == kInactive &&
         opCtx->shouldParticipateInFlowControl() && !_uninterruptibleLocksRequested) {
-        // FlowControl only acts when a MODE_IX global lock is being taken. The clientState is only
-        // being modified here to change serverStatus' `globalLock.currentQueue` metrics. This
-        // method must not exit with a side-effect on the clientState. That value is also used for
-        // tracking whether other resources need to be released.
-        _clientState.store(kQueuedWriter);
-        ScopeGuard restoreState([&] { _clientState.store(kInactive); });
-        // Acquiring a ticket is a potentially blocking operation. This must not be called after a
-        // transaction timestamp has been set, indicating this transaction has created an oplog
-        // hole.
-        invariant(!opCtx->recoveryUnit()->isTimestamped());
-        ticketholder->getTicket(opCtx, &_flowControlStats);
+        if (lockMode == LockMode::MODE_IX) {
+            // FlowControl only acts when a MODE_IX global lock is being taken. The clientState is only
+            // being modified here to change serverStatus' `globalLock.currentQueue` metrics. This
+            // method must not exit with a side-effect on the clientState. That value is also used for
+            // tracking whether other resources need to be released.
+            _clientState.store(kQueuedWriter);
+            ScopeGuard restoreState([&] { _clientState.store(kInactive); });
+            // Acquiring a ticket is a potentially blocking operation. This must not be called after a
+            // transaction timestamp has been set, indicating this transaction has created an oplog
+            // hole.
+            invariant(!opCtx->recoveryUnit()->isTimestamped());
+            ticketholder->getTicket(FlowControlTicketholder::kWriteTicket, opCtx, &_flowControlStats);
+        } else if (lockMode == LockMode::MODE_IS && oomFlowControlOnRead()) {
+            _clientState.store(kQueuedReader);
+            ScopeGuard restoreState([&] { _clientState.store(kInactive); });
+            invariant(!opCtx->recoveryUnit()->isTimestamped());
+            ticketholder->getTicket(FlowControlTicketholder::kReadTicket, opCtx, &_flowControlStats);
+        }
     }
 }
 

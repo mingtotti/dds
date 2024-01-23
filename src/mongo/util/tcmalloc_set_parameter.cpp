@@ -27,6 +27,7 @@
  *    it in the license file.
  */
 
+#include <cstddef>
 #ifdef _WIN32
 #define NVALGRIND
 #endif
@@ -45,11 +46,18 @@
 #include "mongo/util/processinfo.h"
 #include "mongo/util/str.h"
 #include "mongo/util/tcmalloc_parameters_gen.h"
+#include "mongo/util/tcmalloc_set_parameter.h"
 
 namespace mongo {
+
+AtomicWord<double> gTcmallocReleaseRatio{1.0};
+AtomicWord<size_t> gMaxTotalThreadCacheBytes{0};
+AtomicWord<size_t> gAggressiveMemoryDecommit{0};
+
 namespace {
 constexpr auto kMaxTotalThreadCacheBytesPropertyName = "tcmalloc.max_total_thread_cache_bytes"_sd;
 constexpr auto kAggressiveMemoryDecommitPropertyName = "tcmalloc.aggressive_memory_decommit"_sd;
+std::mutex tcmallocParameterMutex;
 
 StatusWith<size_t> getProperty(StringData propname) {
     size_t value;
@@ -106,6 +114,8 @@ StatusWith<size_t> validateTCMallocValue(StringData name, const BSONElement& new
         if (!swValue.isOK()) {                                                       \
             return swValue.getStatus();                                              \
         }                                                                            \
+        std::lock_guard<std::mutex> lg(tcmallocParameterMutex);                      \
+        g##cls.store(swValue.getValue());                                            \
         return setProperty(k##cls##PropertyName, swValue.getValue());                \
     }                                                                                \
     Status TCMalloc##cls##ServerParameter::setFromString(const std::string& str) {   \
@@ -114,6 +124,8 @@ StatusWith<size_t> validateTCMallocValue(StringData name, const BSONElement& new
         if (!status.isOK()) {                                                        \
             return status;                                                           \
         }                                                                            \
+        std::lock_guard<std::mutex> lg(tcmallocParameterMutex);                      \
+        g##cls.store(value);                                                         \
         return setProperty(k##cls##PropertyName, value);                             \
     }
 
@@ -162,9 +174,40 @@ Status TCMallocReleaseRateServerParameter::setFromString(const std::string& tcma
                 str::stream() << "tcmallocReleaseRate cannot be negative: "
                               << tcmalloc_release_rate};
     }
-
+    std::lock_guard<std::mutex> lg(tcmallocParameterMutex);
+    gTcmallocReleaseRatio.store(value);
     MallocExtension::instance()->SetMemoryReleaseRate(value);
     return Status::OK();
+}
+
+void syncTCMallocParameters() {
+    std::lock_guard<std::mutex> lg(tcmallocParameterMutex);
+    double releaseRatio = MallocExtension::instance()->GetMemoryReleaseRate();
+    gTcmallocReleaseRatio.store(releaseRatio) ;
+    auto res = getProperty(kMaxTotalThreadCacheBytesPropertyName);
+    if (res.isOK()) {
+        gMaxTotalThreadCacheBytes.store(res.getValue());
+    }
+    res = getProperty(kAggressiveMemoryDecommitPropertyName);
+    if (res.isOK()) {
+        gAggressiveMemoryDecommit.store(res.getValue());
+    }
+}
+
+void resetTCMallocParameters() {
+    std::lock_guard<std::mutex> lg(tcmallocParameterMutex);
+    MallocExtension::instance()->SetMemoryReleaseRate(gTcmallocReleaseRatio.load());
+    (void)setProperty(kMaxTotalThreadCacheBytesPropertyName,
+                      gMaxTotalThreadCacheBytes.load());
+    (void)setProperty(kAggressiveMemoryDecommitPropertyName,
+                      gAggressiveMemoryDecommit.load());
+}
+
+void setTCMallocParametersUnderOOMRisk() {
+    std::lock_guard<std::mutex> lg(tcmallocParameterMutex);
+    MallocExtension::instance()->SetMemoryReleaseRate(10.0);
+    (void)setProperty(kMaxTotalThreadCacheBytesPropertyName, 0);
+    (void)setProperty(kAggressiveMemoryDecommitPropertyName, 1);
 }
 
 }  // namespace mongo
