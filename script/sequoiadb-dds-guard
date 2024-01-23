@@ -12,6 +12,7 @@
 ME=$(basename "$0")
 SYS_CONF_FILE="/etc/default/sequoiadb-dds"
 DDS_USER=
+DDS_USER_GROUP=
 CONF_GUARD_PATH=
 CTL_PATH=
 PIDFILE=
@@ -19,6 +20,8 @@ START_GUARD="false"
 STOP_GUARD="false"
 GUARD_LIST=()
 MY_PID=
+CGROUP_VERSION=
+CGROUP_CREATED="false"
 
 function print_log()
 {
@@ -51,11 +54,13 @@ function check_user()
     # use in check_file()
     INSTALL_PATH="${INSTALL_DIR}"
     DDS_USER="${USER}"
-    
+
     if [[ "${cur_user}" != "${DDS_USER}" && "${cur_user}" != "root" ]]; then
         print_log "ERROR" "${ME} requires USER [${DDS_USER}] permission"
         exit 2
     fi
+    # get user group
+    DDS_USER_GROUP=`id -gn "${DDS_USER}"`
 }
 
 function check_file(){
@@ -145,6 +150,128 @@ function keep_node_alive(){
     done
 }
 
+function create_cgroup(){
+    local cgroup_name=$1
+    local cpu_quota=$2
+    local memory_quota=$3
+    if [ "${CGROUP_VERSION}" == "v1" ]; then
+        if [ "${cpu_quota}" == "max" ]; then
+            cpu_quota=-1
+        fi
+        if [ "${memory_quota}" == "max" ]; then
+            memory_quota=9223372036854771712
+        fi
+        # create cgroup for user
+        cgcreate -t "${DDS_USER}:${DDS_USER_GROUP}" \
+                 -a "${DDS_USER}:${DDS_USER_GROUP}" \
+                 -s 1664 \
+                 -g cpu:${cgroup_name} \
+                 -g memory:${cgroup_name} 1>/dev/null 2>&1
+        if [ $? -ne 0 ]; then
+            print_log "WARNING" "Failed to create cgroup ${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
+            return 1
+        fi
+        # set cpu quota
+        cgset -r cpu.cfs_period_us=100000 ${cgroup_name}
+        if [ $? -ne 0 ]; then
+            print_log "WARNING" "Failed to set CPU period for group ${cgroup_name}"
+            return 1
+        fi
+        cgset -r cpu.cfs_quota_us=${cpu_quota} ${cgroup_name}
+        if [ $? -ne 0 ]; then
+            print_log "WARNING" "Failed to set CPU quota for group ${cgroup_name}"
+            return 1
+        fi
+        # set memory quota
+        cgset -r memory.limit_in_bytes=${memory_quota} ${cgroup_name}
+        if [ $? -ne 0 ]; then
+            print_log "WARNING" "Failed to set memory quota for group ${cgroup_name}"
+            return 1
+        fi
+        # disable oom killer
+        cgset -r memory.oom_control=1 ${cgroup_name}
+        if [ $? -ne 0 ]; then
+            print_log "WARNING" "Failed to set memory oom control for group ${cgroup_name}"
+            return 1
+        fi
+    elif [ "${CGROUP_VERSION}" == "v2" ]; then
+        # make sure has write permission to migrate process to cgroup
+        chmod a+w /sys/fs/cgroup/cgroup.procs
+        # create cgroup for user
+        cgcreate -t "${DDS_USER}:${DDS_USER_GROUP}" \
+                 -a "${DDS_USER}:${DDS_USER_GROUP}" \
+                 -s 1664 \
+                 -g cpu:${cgroup_name} \
+                 -g memory:${cgroup_name} 1>/dev/null 2>&1
+        if [ $? -ne 0 ]; then
+            print_log "WARNING" "Failed to create cgroup ${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
+            return 1
+        fi
+        # set cpu quota
+        cgset -r cpu.max="${cpu_quota} 100000" ${cgroup_name}
+        if [ $? -ne 0 ]; then
+            print_log "WARNING" "Failed to set CPU quota for group ${cgroup_name}"
+            return 1
+        fi
+        # set memory quota
+        cgset -r memory.max=${memory_quota} ${cgroup_name}
+        if [ $? -ne 0 ]; then
+            print_log "WARNING" "Failed to set memory quota for group ${cgroup_name}"
+            return 1
+        fi
+        # disable oom killer affects whole group
+        cgset -r memory.oom.group=0 ${cgroup_name}
+        if [ $? -ne 0 ]; then
+            print_log "WARNING" "Failed to set memory oom group control for group ${cgroup_name}"
+            return 1
+        fi
+    else
+        print_log "WARNING" "cgroup version ${CGROUP_VERSION} is not supported"
+        return 1
+    fi
+    print_log "INFO" "Created cgroup ${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
+    return 0
+}
+
+function check_cgroup_tools(){
+    # test if cgroup tools are installed
+    which cgcreate 1>/dev/null 2>&1
+    if [ $? -ne 0 ]; then
+        return 1
+    fi
+    return 0
+}
+
+function check_cgroup(){
+    # test if already created
+    if [ "${CGROUP_CREATED}" == "true" ]; then
+        return 0
+    fi
+    # test if cgroup tools are installed
+    check_cgroup_tools
+    if [ $? -ne 0 ]; then
+        return 1
+    fi
+    # test cgroup version
+    local version_test=`stat -fc %T /sys/fs/cgroup`
+    if [ "${version_test}" == "tmpfs" ]; then
+        CGROUP_VERSION="v1"
+    elif [ "${version_test}" == "cgroup2fs" ]; then
+        CGROUP_VERSION="v2"
+    else
+        print_log "WARNING" "cgroup version is undefined with ${version_test}"
+        return 1
+    fi
+    print_log "INFO" "Got cgroup version ${CGROUP_VERSION}"
+    # create cgroup for sdb_dds
+    create_cgroup "sdb_dds" "max" "max"
+    if [ $? -ne 0 ]; then
+        return 1
+    fi
+    CGROUP_CREATED="true"
+    return 0
+}
+
 function start_guard(){
     local rc=0
     print_log "LOG" "Start ${ME}"
@@ -157,6 +284,13 @@ function start_guard(){
     exec_cmd "echo $$ > ${PIDFILE}"
     test $? -ne 0 && print_log "ERROR" "Failed to write pidfile \"${PIDFILE}\"" && return 5
 
+    check_cgroup_tools
+    if [ $? -ne 0 ]; then
+        print_log "WARNING" "cgroup tools are not installed"
+    fi
+
+    check_cgroup
+
     get_guard_list
     test $? -ne 0 && return 3
     keep_node_alive
@@ -164,6 +298,7 @@ function start_guard(){
     while true
     do
         sleep 1
+        check_cgroup
         get_guard_list
         keep_node_alive
     done
