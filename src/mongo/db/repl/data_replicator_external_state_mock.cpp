@@ -152,5 +152,15 @@ StatusWith<LastVote> DataReplicatorExternalStateMock::loadLocalLastVoteDocument(
     return StatusWith<LastVote>(ErrorCodes::NoMatchingDocument, "mock");
 }
 
+Status DataReplicatorExternalStateMock::storeLocalLastVoteDocument(OperationContext* opCtx,
+                                                                   const LastVote& lastVote) {
+    return Status::OK();
+}
+
+StatusWith<OpTimeAndWallTime> DataReplicatorExternalStateMock::loadLastOpTimeAndWallTime(
+    OperationContext* opCtx) const {
+    return StatusWith<OpTimeAndWallTime>(ErrorCodes::NoMatchingDocument, "mock");
+}
+
 }  // namespace repl
 }  // namespace mongo

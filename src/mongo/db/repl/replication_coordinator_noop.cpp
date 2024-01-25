@@ -607,6 +607,10 @@ void ReplicationCoordinatorNoOp::recordIfCWWCIsSetOnConfigServerOnStartup(Operat
     MONGO_UNREACHABLE;
 }
 
+void ReplicationCoordinatorNoOp::shutdownInitialSyncer(){
+    MONGO_UNREACHABLE;
+}
+
 ReplicationCoordinatorNoOp::WriteConcernTagChanges*
 ReplicationCoordinatorNoOp::getWriteConcernTagChanges() {
     MONGO_UNREACHABLE;

@@ -124,11 +124,6 @@ public:
 
     virtual ~InitialSyncer();
 
-    /**
-     * Returns true if an initial sync is currently running or in the process of shutting down.
-     */
-    bool isActive() const;
-
     std::string getInitialSyncMethod() const final;
 
     bool allowLocalDbAccess() const final {

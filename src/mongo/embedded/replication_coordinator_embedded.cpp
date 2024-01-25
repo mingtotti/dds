@@ -636,6 +636,10 @@ void ReplicationCoordinatorEmbedded::recordIfCWWCIsSetOnConfigServerOnStartup(
     MONGO_UNREACHABLE;
 }
 
+void ReplicationCoordinatorEmbedded::shutdownInitialSyncer(){
+    MONGO_UNREACHABLE;
+}
+
 ReplicationCoordinatorEmbedded::WriteConcernTagChanges*
 ReplicationCoordinatorEmbedded::getWriteConcernTagChanges() {
     UASSERT_NOT_IMPLEMENTED;

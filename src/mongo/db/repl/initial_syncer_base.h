@@ -86,6 +86,11 @@ public:
                       const OnCompletionFn& onCompletion);
 
     /**
+     * Returns true if an initial sync is currently running or in the process of shutting down.
+     */
+    bool isActive() const;
+
+    /**
      * Returns current initial syncer state.
      * For testing only.
      */

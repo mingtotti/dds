@@ -149,6 +149,11 @@ Status InitialSyncerBase::_checkForShutdownAndConvertStatus_inlock(const Status&
     return status.withContext(message);
 }
 
+bool InitialSyncerBase::isActive() const {
+    stdx::lock_guard<Latch> lock(_mutex);
+    return _isActive_inlock();
+}
+
 bool InitialSyncerBase::_isActive_inlock() const {
     return State::kRunning == _state || State::kShuttingDown == _state;
 }

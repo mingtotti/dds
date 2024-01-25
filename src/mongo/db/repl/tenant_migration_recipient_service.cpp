@@ -262,7 +262,7 @@ public:
     }
 
     Status storeLocalLastVoteDocument(OperationContext* opCtx,
-                                      const LastVote& lastVote) const final {
+                                      const LastVote& lastVote) final {
         MONGO_UNREACHABLE;
     }
 

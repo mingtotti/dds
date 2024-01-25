@@ -181,7 +181,7 @@ StatusWith<LastVote> DataReplicatorExternalStateImpl::loadLocalLastVoteDocument(
 }
 
 Status DataReplicatorExternalStateImpl::storeLocalLastVoteDocument(OperationContext* opCtx,
-                                                                   const LastVote& lastVote) const {
+                                                                   const LastVote& lastVote) {
     return _replicationCoordinatorExternalState->storeLocalLastVoteDocument(opCtx, lastVote);
 }
 

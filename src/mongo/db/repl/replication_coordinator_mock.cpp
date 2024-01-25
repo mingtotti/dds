@@ -793,6 +793,10 @@ void ReplicationCoordinatorMock::recordIfCWWCIsSetOnConfigServerOnStartup(Operat
     MONGO_UNREACHABLE;
 }
 
+void ReplicationCoordinatorMock::shutdownInitialSyncer(){
+    MONGO_UNREACHABLE;
+}
+
 ReplicationCoordinatorMock::WriteConcernTagChanges*
 ReplicationCoordinatorMock::getWriteConcernTagChanges() {
     MONGO_UNREACHABLE;

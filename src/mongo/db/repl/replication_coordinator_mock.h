@@ -404,6 +404,8 @@ public:
 
     virtual void recordIfCWWCIsSetOnConfigServerOnStartup(OperationContext* opCtx) final;
 
+    virtual void shutdownInitialSyncer() override;
+
     class WriteConcernTagChangesMock : public WriteConcernTagChanges {
         virtual ~WriteConcernTagChangesMock() = default;
         virtual bool reserveDefaultWriteConcernChange() {

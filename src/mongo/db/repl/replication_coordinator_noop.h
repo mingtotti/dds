@@ -332,6 +332,8 @@ public:
 
     virtual void recordIfCWWCIsSetOnConfigServerOnStartup(OperationContext* opCtx) final;
 
+    virtual void shutdownInitialSyncer() override;
+
     class WriteConcernTagChangesNoOp : public WriteConcernTagChanges {
         virtual ~WriteConcernTagChangesNoOp() = default;
         virtual bool reserveDefaultWriteConcernChange() {

@@ -168,6 +168,7 @@ env.Library(
         'strategy.cpp',
     ],
     LIBDEPS_PRIVATE=[
+        '$BUILD_DIR/mongo/db/charset/charset_convertor',
         '$BUILD_DIR/mongo/db/commands/core',
         '$BUILD_DIR/mongo/db/fle_crud',
         '$BUILD_DIR/mongo/db/initialize_api_parameters',

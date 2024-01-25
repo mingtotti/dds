@@ -1007,6 +1007,7 @@ env.Library(
         'collection_cloner.cpp',
         'database_cloner.cpp',
         'initial_sync_base_cloner.cpp',
+        'backup_file_cloner.cpp',
     ],
     LIBDEPS=[
         '$BUILD_DIR/mongo/base',
@@ -1197,7 +1198,6 @@ env.Library(
         'initial_syncer_factory.cpp',
         'initial_syncer_base.cpp',
         'file_copy_based_initial_syncer.cpp',
-        'backup_file_cloner.cpp',
         'initial_sync_file_mover.cpp',
         'file_copy_based_sync_source_resolver.cpp'
     ],
@@ -1222,6 +1222,7 @@ env.Library(
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/db/commands/feature_compatibility_parsers',
         '$BUILD_DIR/mongo/db/index_builds_coordinator_interface',
+        '$BUILD_DIR/mongo/db/startup_recovery',
         '$BUILD_DIR/mongo/executor/scoped_task_executor',
         'repl_server_parameters',
     ]
@@ -1277,6 +1278,7 @@ env.Library(
         '$BUILD_DIR/mongo/client/clientdriver_network',
         '$BUILD_DIR/mongo/db/auth/auth',
         '$BUILD_DIR/mongo/db/auth/saslauth',
+        '$BUILD_DIR/mongo/db/charset/charset_convertor',
         '$BUILD_DIR/mongo/db/commands/test_commands_enabled',
         '$BUILD_DIR/mongo/db/dbhelpers',
         '$BUILD_DIR/mongo/db/query_exec',

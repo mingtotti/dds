@@ -80,7 +80,7 @@ public:
     StatusWith<LastVote> loadLocalLastVoteDocument(OperationContext* opCtx) const override;
 
     Status storeLocalLastVoteDocument(OperationContext* opCtx,
-                                      const LastVote& lastVote) const override;
+                                      const LastVote& lastVote) override;
 
     StatusWith<OpTimeAndWallTime> loadLastOpTimeAndWallTime(OperationContext* opCtx) const override;
 
