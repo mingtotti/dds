@@ -576,12 +576,16 @@ public:
 
             AutoGetCollection collection(opCtx, request().getNamespace(), MODE_S);
             std::vector<const IndexDescriptor*> vectorIndexes;
-            auto indexCatalog = collection->getIndexCatalog();
-            indexCatalog->findIndexByType(opCtx, IndexNames::VECTOR, vectorIndexes);
-            for (auto& index : vectorIndexes) {
-                saveHNSWIndexData(opCtx, index->indexName(), collection->uuid());
+            auto collPtr = collection.getCollection().get();
+            if (collPtr) {
+                auto indexCatalog = collPtr->getIndexCatalog();
+                if (indexCatalog) {
+                    indexCatalog->findIndexByType(opCtx, IndexNames::VECTOR, vectorIndexes);
+                    for (auto& index : vectorIndexes) {
+                        saveHNSWIndexData(opCtx, index->indexName(), collPtr->uuid());
+                    }
+                }
             }
-
             return insertReply;
         } catch (const DBException& ex) {
             NotPrimaryErrorTracker::get(opCtx->getClient()).recordError(ex.code());
@@ -1687,12 +1691,16 @@ public:
 
             AutoGetCollection collection(opCtx, request().getNamespace(), MODE_S);
             std::vector<const IndexDescriptor*> vectorIndexes;
-            auto indexCatalog = collection->getIndexCatalog();
-            indexCatalog->findIndexByType(opCtx, IndexNames::VECTOR, vectorIndexes);
-            for (auto& index : vectorIndexes) {
-                saveHNSWIndexData(opCtx, index->indexName(), collection->uuid());
+            auto collPtr = collection.getCollection().get();
+            if (collPtr) {
+                auto indexCatalog = collPtr->getIndexCatalog();
+                if (indexCatalog) {
+                    indexCatalog->findIndexByType(opCtx, IndexNames::VECTOR, vectorIndexes);
+                    for (auto& index : vectorIndexes) {
+                        saveHNSWIndexData(opCtx, index->indexName(), collPtr->uuid());
+                    }
+                }
             }
-
             return deleteReply;
         } catch (const DBException& ex) {
             NotPrimaryErrorTracker::get(opCtx->getClient()).recordError(ex.code());
