@@ -1368,6 +1368,7 @@ function rotate_one(){
                 echo "[ERROR] Failed to send SIGUSR1 to node \"$list_port\""
                 return 15
             else
+                sleep 0.1
                 echo "[INFO] The log file of node \"$list_port\" has been successfully rotated"
                 if [ "$LOG_FILE_NUM_LIMIT" != "" ]; then
                     rotate_logs=$(find "$list_log_file".* -type f -regex "$list_log_file.[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]-[0-5][0-9]-[0-5][0-9]" 2>/dev/null )
