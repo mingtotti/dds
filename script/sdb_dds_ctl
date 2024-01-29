@@ -17,6 +17,8 @@
 #   14    the port in the yaml file does not match the port in the yaml filename
 #   15    one or more nodes rotate logs failed
 #   16    config file yaml format error
+#   17    failed to limit node
+#   18    failed to unlimit node
 
 ME=$(basename "$0")
 CONFIG_FILE=
@@ -27,6 +29,7 @@ STOP_BY_FORCE="false"
 ROLE=
 MODE=
 DDS_USER=
+DDS_USER_GROUP=
 PORT=
 INIT_DBPATH=
 PASSED_INIT_DBPATH=
@@ -54,6 +57,12 @@ LOG_FILE_SZ_LIMIT_MB=256
 LOG_FILE_NUM_LIMIT=
 
 LIST_DETAILS="false"
+CGROUP_TOOLS="false"
+CGROUP_VERSION=
+CGROUP_CPU=
+CGROUP_MEMORY_MB=
+CGROUP_CURRENT_CPU=
+CGROUP_CURRENT_MEMORY_MB=
 
 function check_user()
 {
@@ -63,11 +72,13 @@ function check_user()
     local cur_user=`whoami`
     . "${SYS_CONF_FILE}"
     DDS_USER="${USER}"
-    
+
     if [[ "${cur_user}" != "${DDS_USER}" && "${cur_user}" != "root" ]]; then
         echo "[ERROR] ${ME} requires USER [${DDS_USER}] permission" >&2
         exit 11
     fi
+    # get user group
+    DDS_USER_GROUP=`id -gn "${DDS_USER}"`
 }
 
 function exec_cmd()
@@ -114,7 +125,7 @@ function check_port_is_equal(){
     return 0
 }
 
-function check_start_or_stop(){
+function check_port_or_all(){
     if [[ "${PORT}" == "" && "${IS_ALL_PORT}" == "false" ]]; then
         echo "[ERROR] \"${MODE}\" needs to be used with \"--port\" or \"--all\"" >&2
         exit 3
@@ -141,10 +152,16 @@ function start(){
         local pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
         test "${pid}" != "" && echo "[INFO] \"${PORT}\" is already running" && return 0
         local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
+        local command=""
         if [ "${mongo_type}" == "" ]; then
-            exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${PORT} &"
+            command="${INSTALL_PATH}/bin/mongod --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${PORT}"
         else
-            exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongos --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${PORT} &"
+            command="${INSTALL_PATH}/bin/mongos --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${PORT}"
+        fi
+        if [ "${CGROUP_TOOLS}" == "true" ]; then
+            start_with_cgroup ${PORT} "${command}" "false"
+        else
+            exec_cmd_with_pid "${command} &"
         fi
         sleep 3
         #local is_not_init_mongos=`ps -ef | grep -w "${JOB_PIDS[0]}" | grep mongos | wc -l`
@@ -330,10 +347,16 @@ function start_one(){
     local yaml="${1}"
     local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
     local port=`grep -E "^ *port *: *" "${yaml}" | sed 's/ *port *: *\([0-9]*\) *$/\1/'`
+    local command=""
     if [ "${mongo_type}" == "" ]; then
-        exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${port} >/dev/null 2>&1 &"
+        command="${INSTALL_PATH}/bin/mongod --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${port}"
     else
-        exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongos --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${port} >/dev/null 2>&1 &"
+        command="${INSTALL_PATH}/bin/mongos --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${port}"
+    fi
+    if [ "${CGROUP_TOOLS}" == "true" ]; then
+        start_with_cgroup ${port} "${command}" "true"
+    else
+        exec_cmd_with_pid "${command} 1>/dev/null 2>&1 &"
     fi
     return $?
 }
@@ -671,14 +694,16 @@ readonly LIST_STATUS="status"
 readonly LIST_DB_PATH="dbpath"
 readonly LIST_LOG_TYPE="logtype"
 readonly LIST_LOG_PATH="logpath"
+readonly LIST_CPU="cpu_limit"
+readonly LIST_MEMORY="memory_limit"
 
 function print_list_fields(){
     if [ "$LIST_DETAILS" == "false" ]; then
         printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" \
                 $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH
     else
-        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %s\n" \
-                $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH $LIST_LOG_TYPE $LIST_LOG_PATH
+        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-10s %-10s %s\n" \
+                $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH $LIST_CPU $LIST_MEMORY $LIST_LOG_TYPE $LIST_LOG_PATH
     fi
 }
 
@@ -824,7 +849,8 @@ function list_one(){
     if [ "$LIST_DETAILS" == "false" ]; then
         printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath
     else
-        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath $logtype $logpath 
+        load_limit ${port}
+        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-10s %-10s %s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} $logtype $logpath
     fi
 }
 
@@ -911,6 +937,13 @@ function remove(){
         test $? -ne 0 && echo "[ERROR] Failed to remove node with \"${yaml}\"" >&2 && rc=6 && continue
         remove_one "${yaml}"
         test $? -ne 0 && echo "[ERROR] Failed to remove node with \"${yaml}\"" >&2 && rc=6 && continue
+        local limit_file="${CONF_LIMITS_PATH}/${fname}"
+        exec_cmd "rm -f ${limit_file}"
+        test $? -ne 0 && echo "[ERROR] Failed to remove node with \"${limit_file}\"" >&2 && rc=6 && continue
+        if [ "${CGROUP_TOOLS}" == "true" ]; then
+            remove_cgroup "sdb_dds/dds_${fname%%.yaml}"
+            test $? -ne 0 && echo "[ERROR] Failed to remove node with cgroup" >&2 && rc=6 && continue
+        fi
         echo "[INFO] Successfully removed node \"${fname%%.yaml}\""
     done
     return $rc
@@ -1482,6 +1515,345 @@ function get_value_of_second_key_from_yaml(){
     return 0
 }
 
+function check_cgroup(){
+    # test if already created
+    if [ "${CGROUP_CREATED}" == "true" ]; then
+        return 0
+    fi
+    # test if cgroup tools are installed
+    which cgcreate 1>/dev/null 2>&1
+    if [ $? -ne 0 ]; then
+        echo "[WARNING] cgroup tools are not installed"
+        return 1
+    fi
+    CGROUP_TOOLS="true"
+    # test cgroup version
+    local version_test=`stat -fc %T /sys/fs/cgroup`
+    if [ "${version_test}" == "tmpfs" ]; then
+        CGROUP_VERSION="v1"
+    elif [ "${version_test}" == "cgroup2fs" ]; then
+        CGROUP_VERSION="v2"
+        return 1
+    else
+        echo "[WARNING] cgroup version is undefined with ${version_test}"
+        return 1
+    fi
+    # make sure conf/limits exists
+    exec_cmd "mkdir -p ${CONF_LIMITS_PATH}"
+    return 0
+}
+
+function set_cgroup(){
+    local cgroup_name=$1
+    local cpu_input=$2
+    local memory_input=$3
+    local cpu_quota="max"
+    local memory_quota="max"
+    if [ ${cpu_input} -ne 0 ]; then
+        cpu_quota=`expr ${cpu_input} \* 100000`
+    fi
+    if [ ${memory_input} -ne 0 ]; then
+        memory_quota=`expr ${memory_input} \* 1024 \* 1024`
+    fi
+    if [ "${CGROUP_VERSION}" == "v1" ]; then
+        if [ "${cpu_quota}" == "max" ]; then
+            cpu_quota=-1
+        fi
+        if [ "${memory_quota}" == "max" ]; then
+            memory_quota=9223372036854771712
+        fi
+        # set cpu quota
+        exec_cmd "cgset -r cpu.cfs_period_us=100000 ${cgroup_name}"
+        if [ $? -ne 0 ]; then
+            echo "[WARNING] Failed to set CPU period for group ${cgroup_name}"
+            return 1
+        fi
+        exec_cmd "cgset -r cpu.cfs_quota_us=${cpu_quota} ${cgroup_name}"
+        if [ $? -ne 0 ]; then
+            echo "[WARNING] Failed to set CPU quota ${cpu_quota} for group ${cgroup_name}"
+            return 1
+        fi
+        # set memory quota
+        exec_cmd "cgset -r memory.limit_in_bytes=${memory_quota} ${cgroup_name}"
+        if [ $? -ne 0 ]; then
+            echo "[WARNING] Failed to set memory quota ${memory_quota} for group ${cgroup_name}"
+            return 1
+        fi
+        # disable oom killer
+        exec_cmd "cgset -r memory.oom_control=1 ${cgroup_name}"
+        if [ $? -ne 0 ]; then
+            echo "[WARNING] Failed to set memory oom control for group ${cgroup_name}"
+            return 1
+        fi
+    elif [ "${CGROUP_VERSION}" == "v2" ]; then
+        # set cpu quota
+        exec_cmd "cgset -r cpu.max=\"${cpu_quota} 100000\" ${cgroup_name}"
+        if [ $? -ne 0 ]; then
+            echo "[WARNING] Failed to set CPU quota ${cpu_quota} for group ${cgroup_name}"
+            return 1
+        fi
+        # set memory quota
+        exec_cmd "cgset -r memory.max=${memory_quota} ${cgroup_name}"
+        if [ $? -ne 0 ]; then
+            echo "[WARNING] Failed to set memory quota ${memory_quota} for group ${cgroup_name}"
+            return 1
+        fi
+        # disable oom killer affects whole group
+        exec_cmd "cgset -r memory.oom.group=0 ${cgroup_name}"
+        if [ $? -ne 0 ]; then
+            echo "[WARNING] Failed to set memory oom group control for group ${cgroup_name}"
+            return 1
+        fi
+    else
+        echo "[WARNING] cgroup version ${CGROUP_VERSION} is not supported"
+        return 1
+    fi
+    return 0
+}
+
+function create_cgroup(){
+    local cgroup_name=$1
+    local cpu_input=$2
+    local memory_input=$3
+    exec_cmd "cgcreate -t \"${DDS_USER}:${DDS_USER_GROUP}\" -a \"${DDS_USER}:${DDS_USER_GROUP}\" -s 1664 -g cpu:${cgroup_name} -g memory:${cgroup_name} 1>/dev/null 2>&1"
+    if [ $? -ne 0 ]; then
+        echo "[WARNING] Failed to create cgroup ${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
+        return 1
+    fi
+    set_cgroup ${cgroup_name} ${cpu_input} ${memory_input}
+    if [ $? -ne 0 ]; then
+        return 1
+    fi
+    return 0
+}
+
+function remove_cgroup(){
+    local cgroup_name=$1
+    # remove cgroup for user
+    exec_cmd "cgdelete -g cpu:${cgroup_name} -g memory:${cgroup_name} 1>/dev/null 2>&1"
+    local res=$?
+    # 96 means not exist
+    if [ ${res} -ne 0 -a ${res} -ne 96 ]; then
+        echo "[WARNING] Failed to remove cgroup ${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
+        return 1
+    fi
+    return 0
+}
+
+function load_limit(){
+    local port=${1}
+    local yaml="${CONF_LIMITS_PATH}/${port}.yaml"
+    CGROUP_CURRENT_CPU=0
+    CGROUP_CURRENT_MEMORY_MB=0
+    ls "${yaml}" > /dev/null 2>&1
+    if [ $? -eq 0 ]; then
+        # file format
+        # cpu: xxx
+        # memory: xxx
+        CGROUP_CURRENT_CPU=`grep -E "^ *cpu *: *" "${yaml}" | sed 's/ *cpu *: *\([0-9]*\) *$/\1/'`
+        if [ "${CGROUP_CURRENT_CPU}" == "" ]; then
+            CGROUP_CURRENT_CPU=0
+        fi
+        CGROUP_CURRENT_MEMORY_MB=`grep -E "^ *memory *: *" "${yaml}" | sed 's/ *memory *: *\([0-9]*\) *$/\1/'`
+        if [ "${CGROUP_CURRENT_MEMORY_MB}" == "" ]; then
+            CGROUP_CURRENT_MEMORY_MB=0
+        fi
+    fi
+}
+
+function save_limit(){
+    local port=${1}
+    local yaml="${CONF_LIMITS_PATH}/${port}.yaml"
+    local cpu=${2}
+    local memory=${3}
+    exec_cmd "touch ${yaml}"
+    if [ $? -ne 0 ]; then
+        echo "[ERROR] Failed to create file \"${yaml}\"" >&2
+        return 1
+    fi
+    # file format
+    # cpu: xxx
+    # memory: xxx
+    echo "cpu: ${cpu}" > "${yaml}"
+    echo "memory: ${memory}" >> "${yaml}"
+    return 0
+}
+
+function check_cgroup_value(){
+    local name=${1}
+    local value=${2}
+    if [ "${value}" == "" ]; then
+        echo "[WARNING] The value ${name} of cgroup is empty"
+        return 1
+    fi
+    if [ `echo "${value}" | grep -E '^[0-9]+$'` == "" ]; then
+        echo "[WARNING] The value ${name} of cgroup can only contain integer numbers"
+        return 1
+    fi
+    if [ "${value}" -lt 0 ]; then
+        echo "[WARNING] The value ${name} of cgroup must be greater than or equal to 0"
+        return 1
+    fi
+    return 0
+}
+
+function start_with_cgroup() {
+    local port=${1}
+    local command=${2}
+    local silent=${3}
+    load_limit ${port}
+    # make sure cgroup exists
+    local cgroup_name="sdb_dds/dds_${port}"
+    create_cgroup ${cgroup_name} ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB}
+    if [ $? -ne 0 ]; then
+        echo "[ERROR] Failed to create cgroup for node \"${port}\"" >&2
+        return 1
+    fi
+    # launch command with cgroup
+    if [ "${silent}" == "true" ]; then
+        exec_cmd_with_pid "cgexec -g cpu:${cgroup_name} -g memory:${cgroup_name} ${command} 1>/dev/null 2>&1 &"
+    else
+        exec_cmd_with_pid "cgexec -g cpu:${cgroup_name} -g memory:${cgroup_name} ${command} &"
+    fi
+    return $?
+}
+
+function limit() {
+    # check inputs
+    if [ "${CGROUP_CPU}" == "" -a "${CGROUP_MEMORY_MB}" == "" ]; then
+        echo "[ERROR] \"limit\" needs to be used with \"--cpu\" or \"--memory-mb\"" >&2 && exit 3
+    fi
+    if [ "${CGROUP_CPU}" != "" ]; then
+        check_cgroup_value "--cpu" ${CGROUP_CPU}
+        test $? -ne 0 && echo "[ERROR] Failed to check value --cpu" >&2 && exit 3
+    fi
+    if [ "${CGROUP_MEMORY_MB}" != "" ]; then
+        check_cgroup_value "--memory-mb" ${CGROUP_MEMORY_MB}
+        test $? -ne 0 && echo "[ERROR] Failed to check value --memory-mb" >&2 && exit 3
+    fi
+    # check cgroup tools
+    if [ "${CGROUP_TOOLS}" == "false" ]; then
+        echo "[ERROR] Failed to limit, cgroup tools are not installed" >&2 && exit 17
+    fi
+    # check limit file path
+    exec_cmd "test -w ${CONF_LIMITS_PATH}"
+    test $? -ne 0 && echo "[ERROR] There is no write permission for \"${CONF_LIMITS_PATH}\"" && exit 17
+    if [ "${PORT}" != "" ]; then
+        # limit one node
+        local yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to check \"${yaml}\"" >&2 && exit 17
+        limit_one ${PORT}
+        test $? -ne 0 && echo "[ERROR] Failed to limit node \"${PORT}\"" >&2 && exit 17
+        return 0
+    fi
+    # limit all nodes
+    local nodes=()
+    if [ "${IS_ALL_PORT}" == "true" ]; then
+        nodes=(`grep -rlE '^ *port *:.*' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
+    fi
+    local fname
+    for fname in "${nodes[@]}"
+    do
+        local port=`basename "${fname}" ".yaml"`
+        limit_one ${port}
+        test $? -ne 0 && echo "[ERROR] Failed to limit node \"${port}\"" >&2 && exit 17
+    done
+    return 0
+}
+
+function limit_one(){
+    local port=${1}
+    local cgroup_name="sdb_dds/dds_${port}"
+    # load old settings
+    load_limit ${port}
+    # update new settings
+    if [ "${CGROUP_CPU}" != "" ]; then
+        CGROUP_CURRENT_CPU=${CGROUP_CPU}
+    fi
+    if [ "${CGROUP_MEMORY_MB}" != "" ]; then
+        CGROUP_CURRENT_MEMORY_MB=${CGROUP_MEMORY_MB}
+    fi
+    # save new settings to limit file
+    save_limit ${port} ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB}
+    if [ $? -ne 0 ]; then
+        echo "[ERROR] Failed to save limit for node \"${port}\"" >&2
+        return 1
+    fi
+    # update limits on cgroup
+    create_cgroup "${cgroup_name}" ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB}
+    if [ $? -ne 0 ]; then
+        echo "[ERROR] Failed to set limit for node \"${port}\"" >&2
+        return 1
+    fi
+    # check if node is running
+    if [ -f "${CONF_GUARD_PATH}/${port}" ]; then
+        # move node to cgroup
+        pid=`cat "${CONF_GUARD_PATH}/${port}"`
+        exec_cmd "cgclassify -g cpu:${cgroup_name} -g memory:${cgroup_name} ${pid}"
+        if [ $? -ne 0 ]; then
+            echo "[ERROR] Failed to classify limit for node \"${port}\"" >&2
+            return 1
+        fi
+    fi
+    echo "[INFO] Limit node \"${port}\" successfully"
+    return 0
+}
+
+function unlimit(){
+    # check cgroup tools
+    if [ "${CGROUP_TOOLS}" == "false" ]; then
+        echo "[ERROR] Failed to unlimit, cgroup tools are not installed" >&2 && exit 17
+    fi
+    # check limit file path
+    exec_cmd "test -w ${CONF_LIMITS_PATH}"
+    test $? -ne 0 && echo "[ERROR] There is no write permission for \"${CONF_LIMITS_PATH}\"" && exit 17
+    if [ "${PORT}" != "" ]; then
+        # unlimit one node
+        local yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to check \"${yaml}\"" >&2 && exit 17
+        unlimit_one ${PORT}
+        test $? -ne 0 && echo "[ERROR] Failed to unlimit node \"${PORT}\"" >&2 && exit 18
+        return 0
+    fi
+    # unlimit all nodes
+    local nodes=()
+    if [ "${IS_ALL_PORT}" == "true" ]; then
+        nodes=(`grep -rlE '^ *port *:.*' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
+    fi
+    local fname
+    for fname in "${nodes[@]}"
+    do
+        local port=`basename "${fname}" ".yaml"`
+        unlimit_one ${port}
+        test $? -ne 0 && echo "[ERROR] Failed to unlimit node \"${port}\"" >&2 && exit 18
+    done
+    return 0
+}
+
+function unlimit_one(){
+    local port=${1}
+    local cgroup_name="sdb_dds/dds_${port}"
+    local yaml="${CONF_LIMITS_PATH}/${port}.yaml"
+    if [ -f "${yaml}" ]; then
+        # remove limit file
+        exec_cmd "rm -f ${yaml}"
+        if [ $? -ne 0 ]; then
+            echo "[WARNING] Failed to remove file \"${yaml}\"" >&2
+            return 1
+        fi
+        # unlimit cgroup
+        set_cgroup "${cgroup_name}" 0 0
+        if [ $? -ne 0 ]; then
+            echo "[WARNING] Failed to set limit for node \"${port}\"" >&2
+            return 1
+        fi
+    fi
+    echo "[INFO] Unlimit node \"${port}\" successfully"
+    return 0
+}
+
 function show_version(){
     cat "${INSTALL_PATH}/VERSION"
 }
@@ -1495,6 +1867,8 @@ function show_help(){
     echo "sdb_dds_ctl initdb <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--replname=<NAME> [--shardsvr|--configsvr]]"
     echo "sdb_dds_ctl initrt <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--configdb=<\"REPLNAME/HOST:PORT[,HOST:PORT,...]\">]"
     echo "sdb_dds_ctl remove <--port=<PORT>>"
+    echo "sdb_dds_ctl limit <--port=<PORT>|--all> [--cpu=<CPU>] [--memory-mb=<MEMORY>]"
+    echo "sdb_dds_ctl unlimit <--port=<PORT>|--all>"
     echo "sdb_dds_ctl rotatelog [--logszlimitmb=<LOGSIZE>] [--lognumlimit=<LOGNUM>]"
     echo ""
     echo "Action"
@@ -1505,6 +1879,8 @@ function show_help(){
     echo "   [ initdb ]                             init db node with command options"
     echo "   [ initrt ]                             init router node with command options"
     echo "   [ remove ]                             remove the stopped node"
+    echo "   [ limit ]                              set resource limit for node"
+    echo "   [ unlimit ]                            unset resource limit for node"
     echo "   [ rotatelog ]                          rotate log files of running nodes"
     echo ""
     echo "Command options"
@@ -1524,6 +1900,8 @@ function show_help(){
     echo "   [ --configsvr ]                        used in \"initdb\", declare the node type is configsvr"
     echo "   [ --configdb ]                         used in \"initrt\", sepcify the config db replname, the host and the port of all nodes in the config db for router to use"
     echo "                                          the format like --configdb=\"REPLNAME/HOST:PORT[,HOST:PORT,...]\""
+    echo "   [ --cpu ]                              used in \"limit\", declare the CPU cores used by node"
+    echo "   [ --memory-mb ]                        used in \"limit\", declare the memory limit used by node"
     echo "   [ --logszlimitmb ]                     used in \"rotatelog\", log files that exceed the size limit will be rotated, default 256MB"
     echo "   [ --lognumlimit  ]                     used in \"rotatelog\", the oldest log files will be removed if the number of rotated log files exceeds the limit"
 }
@@ -1539,6 +1917,8 @@ force_first_use="true"
 shardsvr_first_use="true"
 configsvr_first_use="true"
 allnodes_first_use="true"
+cpu_first_use="true"
+memory_mb_first_use="true"
 logszlimitmb_first_use="true"
 lognumlimit_first_use="true"
 
@@ -1562,7 +1942,7 @@ function check_first_use(){
 PARAMETER_COUNT=$#
 test $# -eq 0 && { show_help && exit 1; }
 
-ARGS=`getopt -o hvl --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,logszlimitmb:,lognumlimit:,help,version,long -n "${ME}" -- "$@"`
+ARGS=`getopt -o hvl --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,logszlimitmb:,lognumlimit:,cpu:,memory-mb:,help,version,long -n "${ME}" -- "$@"`
 rc=$?
 test $rc -ne 0 && exit $rc
 
@@ -1581,6 +1961,7 @@ test $rc -ne 0 && exit $rc
 
 CONF_LOCAL_PATH="${INSTALL_PATH}/conf/local"
 CONF_GUARD_PATH="${INSTALL_PATH}/conf/guard"
+CONF_LIMITS_PATH="${INSTALL_PATH}/conf/limits"
 
 eval set -- "${ARGS}"
 while true
@@ -1633,6 +2014,14 @@ do
                                             check_first_use "allnodes"
                                             shift 1
                                             ;;
+        --cpu )                             CGROUP_CPU="${2}"
+                                            check_first_use "cpu"
+                                            shift 2
+                                            ;;
+        --memory-mb )                       CGROUP_MEMORY_MB="${2}"
+                                            check_first_use "memory_mb"
+                                            shift 2
+                                            ;;
         --logszlimitmb )                    LOG_FILE_SZ_LIMIT_MB="${2}"
                                             check_first_use "logszlimitmb"
                                             shift 2
@@ -1667,6 +2056,7 @@ fi
 
 check_user
 check_path
+check_cgroup
 
 #process other argument
 MODE="${1}"
@@ -1686,10 +2076,16 @@ case "${MODE}" in
     remove )    check_remove
                 shift 1
                 ;;
-    start )     check_start_or_stop
+    start )     check_port_or_all
                 shift 1
                 ;;
-    stop )      check_start_or_stop
+    stop )      check_port_or_all
+                shift 1
+                ;;
+    limit )     check_port_or_all
+                shift 1
+                ;;
+    unlimit )   check_port_or_all
                 shift 1
                 ;;
     rotatelog ) check_rotatelog
