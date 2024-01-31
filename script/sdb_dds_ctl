@@ -161,6 +161,9 @@ function start(){
         if [ "${CGROUP_TOOLS}" == "true" ]; then
             start_with_cgroup ${PORT} "${command}" "false"
         else
+            if [ -f "${CONF_LIMITS_PATH}/${PORT}.yaml" ]; then
+                echo "[ERROR] Failed to start node \"${PORT}\" with limits, cgroup tools are not installed" >&2 && exit 7
+            fi
             exec_cmd_with_pid "${command} &"
         fi
         sleep 3
@@ -356,6 +359,9 @@ function start_one(){
     if [ "${CGROUP_TOOLS}" == "true" ]; then
         start_with_cgroup ${port} "${command}" "true"
     else
+        if [ -f "${CONF_LIMITS_PATH}/${port}.yaml" ]; then
+            echo "[ERROR] Failed to start node \"${port}\" with limits, cgroup tools are not installed" >&2 && return 7
+        fi
         exec_cmd_with_pid "${command} 1>/dev/null 2>&1 &"
     fi
     return $?
@@ -937,13 +943,6 @@ function remove(){
         test $? -ne 0 && echo "[ERROR] Failed to remove node with \"${yaml}\"" >&2 && rc=6 && continue
         remove_one "${yaml}"
         test $? -ne 0 && echo "[ERROR] Failed to remove node with \"${yaml}\"" >&2 && rc=6 && continue
-        local limit_file="${CONF_LIMITS_PATH}/${fname}"
-        exec_cmd "rm -f ${limit_file}"
-        test $? -ne 0 && echo "[ERROR] Failed to remove node with \"${limit_file}\"" >&2 && rc=6 && continue
-        if [ "${CGROUP_TOOLS}" == "true" ]; then
-            remove_cgroup "sdb_dds/dds_${fname%%.yaml}"
-            test $? -ne 0 && echo "[ERROR] Failed to remove node with cgroup" >&2 && rc=6 && continue
-        fi
         echo "[INFO] Successfully removed node \"${fname%%.yaml}\""
     done
     return $rc
@@ -975,6 +974,16 @@ function remove_one(){
     if [[ $rc -eq 0 && "${auditlogpath}" != "" ]]; then
         remove_log "auditLog" "${auditlogpath}"
         rc=$?
+    fi
+
+    local limit_file="${CONF_LIMITS_PATH}/${port}.yaml"
+    exec_cmd "rm -f ${limit_file}"
+    rc=$?
+    test $rc -ne 0 && echo "[ERROR] Failed to remove node with \"${limit_file}\"" >&2 && return 6
+    if [ "${CGROUP_TOOLS}" == "true" ]; then
+        remove_cgroup "sdb_dds/dds_${fname%%.yaml}"
+        rc=$?
+        test $rc -ne 0 && echo "[ERROR] Failed to remove node with cgroup" >&2 && return 6
     fi
 
     return $rc
@@ -1523,7 +1532,6 @@ function check_cgroup(){
     # test if cgroup tools are installed
     which cgcreate 1>/dev/null 2>&1
     if [ $? -ne 0 ]; then
-        echo "[WARNING] cgroup tools are not installed"
         return 1
     fi
     CGROUP_TOOLS="true"
