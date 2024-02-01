@@ -118,7 +118,9 @@ boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
     try {
         boost::optional<BSONObj> obj;
         if (_results && !_results->empty() && _collCursor) {
-            hnswlib::labeltype label = _results.value().top().second;
+            auto res = _results.value().top();
+            double score = res.first;
+            hnswlib::labeltype label = res.second;
             RecordId rid(label);
             // Get one record by RecordID
             boost::optional<Record> rec = _collCursor->seekExact(rid);
@@ -145,7 +147,6 @@ boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
                               << idElem.value(),
                 v1.size() == v2.size());
 
-            auto score = getVectorSearchScore(v1, v2, _vsd->getSimilarity());
             builder.append("$vectorSearchScore", score);
             obj = builder.obj();
             _results.value().pop();
