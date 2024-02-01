@@ -628,6 +628,8 @@ bool QueryPlannerIXSelect::_compatible(const BSONElement& keyPatternElt,
         return (exprtype == MatchExpression::TEXT);
     } else if (IndexNames::GEO_HAYSTACK == indexedFieldType) {
         return false;
+    } else if (IndexNames::VECTOR == indexedFieldType) {
+        return false;
     } else {
         LOGV2_WARNING(20954,
                       "Unknown indexing for given node and field",

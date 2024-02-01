@@ -188,7 +188,14 @@ std::priority_queue<std::pair<float, hnswlib::labeltype>> searchKnn(OperationCon
         vec[i] = origVec[i];
     }
     size_t numCandicates = request.getNumCandidates()->coerceToLong();
-    return hnswIndex->searchKnn(vec.get(), numCandicates);
+    auto res = hnswIndex->searchKnn(vec.get(), numCandicates);
+
+    // Perform limit
+    size_t limit = request.getLimit().coerceToLong();
+    while (res.size() > limit) {
+        res.pop();
+    }
+    return res;
 }
 
 void createHNSWIndex(OperationContext* opCtx, const IndexBuildBlock &indexDef) {
