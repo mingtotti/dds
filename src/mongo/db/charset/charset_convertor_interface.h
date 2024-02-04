@@ -35,7 +35,6 @@
 #include "mongo/base/string_data.h"
 #include "mongo/base/string_data_convertor_interface.h"
 #include "mongo/bson/bsonobj.h"
-#include "mongo/idl/basic_types_gen.h"
 
 namespace mongo {
 
@@ -51,26 +50,13 @@ class CharsetConvertorInterface : public StringData::ConvertorInterface {
     CharsetConvertorInterface& operator=(const CharsetConvertorInterface&) = delete;
 
 public:
-    CharsetConvertorInterface(CharsetEnum inCharset, CharsetEnum outCharset)
-        : _inCharset(inCharset), _outCharset(outCharset) {}
+    CharsetConvertorInterface() = default;
 
-    virtual ~CharsetConvertorInterface() {}
+    virtual ~CharsetConvertorInterface() = default;
 
     virtual void convert(const std::string& inString, std::string& outString) const = 0;
     virtual void convert(const StringData& inString, std::string& outString) const = 0;
     virtual void convert(const BSONObj& inObject, BSONObj& outObject) const = 0;
-
-    CharsetEnum getInCharset() const {
-        return _inCharset;
-    }
-
-    CharsetEnum getOutCharset() const {
-        return _outCharset;
-    }
-
-private:
-    const CharsetEnum _inCharset;
-    const CharsetEnum _outCharset;
 };
 
 }  // namespace mongo

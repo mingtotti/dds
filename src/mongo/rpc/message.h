@@ -35,6 +35,7 @@
 #include "mongo/base/data_view.h"
 #include "mongo/base/encoded_value_storage.h"
 #include "mongo/base/static_assert.h"
+#include "mongo/db/charset/charset_convertor_interface.h"
 #include "mongo/util/str.h"
 
 namespace mongo {
@@ -389,7 +390,12 @@ class Message {
 public:
     Message() = default;
     explicit Message(SharedBuffer data) : _buf(std::move(data)) {}
-    ~Message();
+    ~Message() {
+        if (_convertor) {
+            delete _convertor;
+            _convertor = nullptr;
+        }
+    }
 
     MsgData::View header() const {
         verify(!empty());

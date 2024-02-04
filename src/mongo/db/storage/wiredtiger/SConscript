@@ -15,6 +15,7 @@ env.Library(
     ],
     LIBDEPS=[
         '$BUILD_DIR/mongo/base',
+        '$BUILD_DIR/mongo/db/encryption/encryption_options',
         '$BUILD_DIR/mongo/db/service_context'
     ],
 )
@@ -29,6 +30,7 @@ wtEnv.InjectThirdParty(libraries=['valgrind'])
 wtEnv.Library(
     target='storage_wiredtiger_core',
     source=[
+        'encryption_extension.c',
         'encryption_keydb.cpp',
         'oplog_stones_server_status_section.cpp',
         'wiredtiger_backup_cursor_hooks.cpp',
@@ -86,10 +88,12 @@ wtEnv.Library(
         'storage_wiredtiger_customization_hooks',
     ],
     LIBDEPS_PRIVATE=[
+        '$BUILD_DIR/mongo/db/audit',
         '$BUILD_DIR/mongo/db/catalog/database_holder',
         '$BUILD_DIR/mongo/db/commands/server_status',
         '$BUILD_DIR/mongo/db/concurrency/exception_util',
         '$BUILD_DIR/mongo/db/db_raii',
+        '$BUILD_DIR/mongo/db/dbhelpers',
         '$BUILD_DIR/mongo/db/mongod_options',
         '$BUILD_DIR/mongo/db/multitenancy',
         '$BUILD_DIR/mongo/db/snapshot_window_options',

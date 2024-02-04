@@ -1220,11 +1220,15 @@ env.Library(
         'tenant_migration_access_blocker'
     ],
     LIBDEPS_PRIVATE=[
+        '$BUILD_DIR/mongo/db/catalog/catalog_control',
         '$BUILD_DIR/mongo/db/commands/feature_compatibility_parsers',
         '$BUILD_DIR/mongo/db/index_builds_coordinator_interface',
         '$BUILD_DIR/mongo/db/startup_recovery',
+        '$BUILD_DIR/mongo/db/storage/storage_engine_common',
+        '$BUILD_DIR/mongo/db/storage/wiredtiger/storage_wiredtiger_core',
         '$BUILD_DIR/mongo/executor/scoped_task_executor',
         'repl_server_parameters',
+        'replication_auth',
     ]
 )
 

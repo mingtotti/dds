@@ -37,4 +37,7 @@ icuEnv.Library(
         "$BUILD_DIR/mongo/util/icu_init",
         "$BUILD_DIR/third_party/shim_icu",
     ],
+    LIBDEPS_PRIVATE=[
+        "$BUILD_DIR/mongo/idl/basic_types",
+    ]
 )

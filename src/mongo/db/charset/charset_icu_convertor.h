@@ -30,6 +30,7 @@
 #pragma once
 
 #include "mongo/db/charset/charset_convertor_interface.h"
+#include "mongo/idl/basic_types_gen.h"
 #include <memory>
 
 struct UConverter;
@@ -81,10 +82,22 @@ protected:
     void _convert(const BSONObj& inObject, BSONObjBuilder& outBuilder) const;
     void _convert(const BSONObj& inObject, BSONArrayBuilder& outBuilder) const;
 
+    CharsetEnum _getInCharset() const {
+        return _inCharset;
+    }
+
+    CharsetEnum _getOutCharset() const {
+        return _outCharset;
+    }
+
 protected:
     int _estimateMaxSize;
     UConverter* _inConverter;
     UConverter* _outConverter;
+
+private:
+    const CharsetEnum _inCharset;
+    const CharsetEnum _outCharset;
 };
 
 }  // namespace mongo

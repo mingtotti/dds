@@ -30,6 +30,7 @@
 #pragma once
 
 #include "mongo/db/charset/charset_convertor_interface.h"
+#include "mongo/idl/basic_types_gen.h"
 
 namespace mongo {
 

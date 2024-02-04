@@ -51,13 +51,13 @@ CharsetICUConvertor::CharsetICUConvertor(CharsetEnum inCharset,
                                          CharsetEnum outCharset,
                                          UConverter* inConv,
                                          UConverter* outConv)
-    : CharsetConvertorInterface(inCharset, outCharset) {
+    : _inCharset(inCharset), _outCharset(outCharset) {
     invariant(inConv);
     invariant(outConv);
     _inConverter = inConv;
     _outConverter = outConv;
     // WARNING: utf-8 converter' ucnv_getMaxCharSize returns 3
-    _estimateMaxSize = 4 ; // ucnv_getMaxCharSize(_outConverter);
+    _estimateMaxSize = 4;  // ucnv_getMaxCharSize(_outConverter);
     invariant(_estimateMaxSize > 0);
 }
 
@@ -124,8 +124,8 @@ CharsetConvertorInterface* CharsetICUConvertor::clone(const CharsetConvertorInte
             return nullptr;
         }
     }
-    return new CharsetICUConvertor(otherConvertor->getInCharset(),
-                                   otherConvertor->getOutCharset(),
+    return new CharsetICUConvertor(otherConvertor->_getInCharset(),
+                                   otherConvertor->_getOutCharset(),
                                    inConv,
                                    outConv);
 }
@@ -147,7 +147,7 @@ void CharsetICUConvertor::convertToBuffer(const char* inBuffer,
                                           int outSize,
                                           int& convertedInSize,
                                           int& convertedOutSize) const {
-    if ((getInCharset() == getOutCharset()) || (!_inConverter) || (!_outConverter)) {
+    if ((_getInCharset() == _getOutCharset()) || (!_inConverter) || (!_outConverter)) {
         int copySize = std::min(inSize, outSize);
         memcpy(outBuffer, inBuffer, copySize);
         convertedInSize = copySize;
@@ -176,8 +176,8 @@ void CharsetICUConvertor::convertToBuffer(const char* inBuffer,
                    true,  // Reset and flush
                    &err);
     uassert(ErrorCodes::CharsetConvertFailed,
-            str::stream() << "Failed to convert from " << Charset_serializer(getInCharset())
-                          << " to " << Charset_serializer(getOutCharset())
+            str::stream() << "Failed to convert from " << Charset_serializer(_getInCharset())
+                          << " to " << Charset_serializer(_getOutCharset())
                           << ", error: " << u_errorName(err),
             !U_FAILURE(err));
 
@@ -190,7 +190,7 @@ void CharsetICUConvertor::convert(const std::string& inString, std::string& outS
 }
 
 void CharsetICUConvertor::convert(const StringData& inString, std::string& outString) const {
-    if (getInCharset() == getOutCharset()) {
+    if (_getInCharset() == _getOutCharset()) {
         outString.assign(inString.rawData(), inString.size());
         return;
     } else if (!_inConverter || !_outConverter) {
@@ -213,7 +213,7 @@ void CharsetICUConvertor::convert(const StringData& inString, std::string& outSt
 }
 
 void CharsetICUConvertor::convert(const BSONObj& inObject, BSONObj& outObject) const {
-    if (getInCharset() == getOutCharset()) {
+    if (_getInCharset() == _getOutCharset()) {
         outObject = inObject;
         return;
     } else if (!_inConverter || !_outConverter) {
