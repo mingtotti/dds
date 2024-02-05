@@ -84,7 +84,8 @@ public:
      * in WiredTiger's metadata. The output string is of the form:
      * ",app_metadata=(...)," and can be appended to the config strings for WiredTiger's API calls.
      */
-    static std::string generateAppMetadataString(const IndexDescriptor& desc);
+    static std::string generateAppMetadataString(const IndexDescriptor& desc,
+                                                 const std::string& extraInfo);
 
     /**
      * Creates a configuration string suitable for 'config' parameter in WT_SESSION::create().
@@ -139,6 +140,8 @@ public:
 
     virtual boost::optional<RecordId> findLoc(OperationContext* opCtx,
                                               const KeyString::Value& keyString) const override;
+
+    virtual Status truncateAll(OperationContext* opCtx) override;
 
     virtual void fullValidate(OperationContext* opCtx,
                               long long* numKeysOut,
@@ -244,6 +247,7 @@ protected:
     class IdBulkBuilder;
     class StandardBulkBuilder;
     class UniqueBulkBuilder;
+    class VectorBulkBuilder;
 
     /*
      * The data format version is effectively const after the WiredTigerIndex instance is
@@ -402,6 +406,34 @@ protected:
                   WT_CURSOR* c,
                   const KeyString::Value& keyString,
                   bool dupsAllowed) override;
+};
+
+class WiredTigerIndexVector : public WiredTigerIndexStandard {
+public:
+    WiredTigerIndexVector(OperationContext* ctx,
+                          const std::string& uri,
+                          StringData ident,
+                          KeyFormat rsKeyFormat,
+                          const IndexDescriptor* desc,
+                          bool isLogged,
+                          bool readOnly = false)
+        : WiredTigerIndexStandard(ctx, uri, ident, rsKeyFormat, desc, isLogged, readOnly) {}
+
+    std::unique_ptr<SortedDataInterface::Cursor> newCursor(OperationContext* opCtx,
+                                                           bool forward) const override;
+
+    std::unique_ptr<SortedDataBuilderInterface> makeBulkBuilder(OperationContext* opCtx,
+                                                                bool dupsAllowed) override;
+
+    virtual Status insert(OperationContext* opCtx,
+                          const KeyString::Value& keyString,
+                          bool dupsAllowed) override;
+
+protected:
+    Status _insert(OperationContext* opCtx,
+                   WT_CURSOR* c,
+                   const KeyString::Value& keyString,
+                   bool dupsAllowed) override;
 };
 
 }  // namespace mongo

@@ -1,0 +1,99 @@
+/**
+ *    Copyright (C) 2018-present MongoDB, Inc.
+ *
+ *    This program is free software: you can redistribute it and/or modify
+ *    it under the terms of the Server Side Public License, version 1,
+ *    as published by MongoDB, Inc.
+ *
+ *    This program is distributed in the hope that it will be useful,
+ *    but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *    Server Side Public License for more details.
+ *
+ *    You should have received a copy of the Server Side Public License
+ *    along with this program. If not, see
+ *    <http://www.mongodb.com/licensing/server-side-public-license>.
+ *
+ *    As a special exception, the copyright holders give permission to link the
+ *    code of portions of this program with the OpenSSL library under certain
+ *    conditions as described in each individual source file and distribute
+ *    linked combinations including the program with the OpenSSL library. You
+ *    must comply with the Server Side Public License in all respects for
+ *    all of the code used other than as permitted herein. If you modify file(s)
+ *    with this exception, you may extend this exception to your version of the
+ *    file(s), but you are not obligated to do so. If you do not wish to do so,
+ *    delete this exception statement from your version. If you delete this
+ *    exception statement from all source files in the program, then also delete
+ *    it in the license file.
+ */
+
+#pragma once
+
+#include <boost/optional/optional.hpp>
+#include <memory>
+
+#include "mongo/base/status.h"
+#include "mongo/bson/bsonobj.h"
+#include "mongo/db/catalog/index_catalog_entry.h"
+#include "mongo/db/create_indexes_gen.h"
+#include "mongo/db/index/index_access_method.h"
+#include "mongo/db/index/index_descriptor.h"
+#include "mongo/db/index/multikey_paths.h"
+#include "mongo/db/operation_context.h"
+#include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
+#include "mongo/db/record_id.h"
+#include "mongo/db/storage/key_string.h"
+
+namespace mongo {
+
+class VectorIndexInterface {
+public:
+    VectorIndexInterface(const IndexCatalogEntry* entry,
+                         const VectorSearchDefinition& definition)
+        : _entry(entry), _definition(definition) {}
+    virtual ~VectorIndexInterface() = default;
+
+    virtual Status insert(OperationContext* opCtx,
+                            const CollectionPtr& collection,
+                            const std::unique_ptr<float[]> &vec,
+                            const RecordId& loc,
+                            const InsertDeleteOptions& options) = 0;
+    virtual Status insertForRebuild(OperationContext* opCtx,
+                                    const std::unique_ptr<float[]> &vec,
+                                    const RecordId& loc) = 0;
+    virtual void remove(OperationContext* opCtx,
+                        const CollectionPtr& collection,
+                        const RecordId& loc,
+                        const InsertDeleteOptions& options) = 0;
+
+    virtual Status update(OperationContext* opCtx,
+                            const CollectionPtr& collection,
+                            const std::unique_ptr<float[]> &vec,
+                            const RecordId& loc,
+                            const InsertDeleteOptions& options) = 0;
+
+    typedef std::priority_queue<std::pair<double, RecordId>> SearchResult;
+    virtual SearchResult search(OperationContext* opCtx,
+                                const std::unique_ptr<float[]> &vec,
+                                const VectorSearchSpec &request) = 0;
+
+    virtual void save(OperationContext* opCtx,
+                      const std::unique_ptr<SortedDataInterface> &interface) = 0;
+    virtual Status loadMetadata(OperationContext* opCtx,
+                                const std::unique_ptr<SortedDataInterface> &interface) = 0;
+    virtual Status load(OperationContext* opCtx,
+                        const std::unique_ptr<SortedDataInterface> &interface) = 0;
+
+    virtual void truncate(OperationContext* opCtx,
+                            const std::unique_ptr<SortedDataInterface> &interface) = 0;
+
+    virtual Timestamp getLoadedTimestamp() = 0;
+
+    virtual void getStats(OperationContext* opCtx, MutableDocument& res) = 0;
+
+protected:
+    const IndexCatalogEntry* _entry;
+    const VectorSearchDefinition& _definition;
+};
+
+}  // namespace mongo

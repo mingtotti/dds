@@ -167,6 +167,8 @@ public:
      * Not safe to use when shutdown can be called concurrently.
      */
     void waitForIdle();
+    bool waitForIdle(int timeoutSec);
+    bool waitForIdle(size_t targetPendingJobs, int timeoutSec);
 
     /**
      * Returns statistics about the thread pool's utilization.

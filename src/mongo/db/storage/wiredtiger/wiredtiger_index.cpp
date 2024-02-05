@@ -120,7 +120,8 @@ StatusWith<std::string> WiredTigerIndex::parseIndexOptions(const BSONObj& option
 }
 
 // static
-std::string WiredTigerIndex::generateAppMetadataString(const IndexDescriptor& desc) {
+std::string WiredTigerIndex::generateAppMetadataString(const IndexDescriptor& desc,
+                                                       const std::string& extraInfo) {
     StringBuilder ss;
 
     int keyStringVersion;
@@ -137,7 +138,11 @@ std::string WiredTigerIndex::generateAppMetadataString(const IndexDescriptor& de
 
     // Index metadata
     ss << ",app_metadata=("
-       << "formatVersion=" << keyStringVersion << "),";
+       << "formatVersion=" << keyStringVersion;
+    if (!extraInfo.empty()) {
+        ss << "," << extraInfo;
+    }
+    ss << "),";
 
     return (ss.str());
 }
@@ -203,7 +208,7 @@ StatusWith<std::string> WiredTigerIndex::generateCreateString(
     ss << ",value_format=u";
 
     // Index metadata
-    ss << generateAppMetadataString(desc);
+    ss << generateAppMetadataString(desc, "");
     if (isLogged) {
         ss << "log=(enabled=true)";
     } else {
@@ -323,6 +328,12 @@ boost::optional<RecordId> WiredTigerIndex::findLoc(OperationContext* opCtx,
         return ksEntry->loc;
     }
     return boost::none;
+}
+
+Status WiredTigerIndex::truncateAll(OperationContext* opCtx) {
+    WT_SESSION* session = WiredTigerRecoveryUnit::get(opCtx)->getSession()->getSession();
+    invariantWTOK(WT_OP_CHECK(session->truncate(session, _uri.c_str(), nullptr, nullptr, nullptr)), session);
+    return Status::OK();
 }
 
 void WiredTigerIndex::fullValidate(OperationContext* opCtx,
@@ -1323,6 +1334,7 @@ protected:
 
         // Store (a copy of) the new item data as the current key for this cursor.
         _key.resetFromBuffer(item.data, item.size);
+        _extraInfo = StringData();
 
         if (atOrPastEndPointAfterSeeking()) {
             _eof = true;
@@ -1385,6 +1397,9 @@ protected:
         }
 
         _key.setTypeBits(_typeBits);
+        if (!_extraInfo.empty()) {
+            _key.setExtraInfo(_extraInfo.rawData(), _extraInfo.size());
+        }
 
         LOGV2_TRACE_CURSOR(20091, "returning {key} {id}", "key"_attr = _key, "id"_attr = _id);
         return KeyStringEntry(_key.getValueCopy(), _id);
@@ -1399,6 +1414,7 @@ protected:
     // next().
     KeyString::Builder _key;
     KeyString::TypeBits _typeBits;
+    StringData _extraInfo;
     RecordId _id;
     bool _eof = true;
 
@@ -2014,6 +2030,110 @@ void WiredTigerIndexStandard::_unindex(OperationContext* opCtx,
 
     auto& metricsCollector = ResourceConsumption::MetricsCollector::get(opCtx);
     metricsCollector.incrementOneIdxEntryWritten(item.size);
+}
+
+class WiredTigerIndex::VectorBulkBuilder : public WiredTigerIndex::StandardBulkBuilder {
+public:
+    VectorBulkBuilder(WiredTigerIndex* idx, OperationContext* opCtx)
+        : StandardBulkBuilder(idx, opCtx) {}
+
+    Status addKey(const KeyString::Value& keyString) override {
+        // Can't use WiredTigerCursor since we aren't using the cache.
+        WiredTigerItem item(keyString.getBuffer(), keyString.getSize());
+        setKey(_cursor, item.Get());
+
+        BufReader afterKey = keyString.getAfterKey();
+        WiredTigerItem valueItem(afterKey.start(), afterKey.remaining());
+
+        _cursor->set_value(_cursor, valueItem.Get());
+
+        invariantWTOK(wiredTigerCursorInsert(_opCtx, _cursor), _cursor->session);
+
+        auto& metricsCollector = ResourceConsumption::MetricsCollector::get(_opCtx);
+        metricsCollector.incrementOneIdxEntryWritten(item.size);
+
+        return Status::OK();
+    }
+};
+
+class WiredTigerIndexVectorCursor final : public WiredTigerIndexCursorBase {
+public:
+    WiredTigerIndexVectorCursor(const WiredTigerIndex& idx, OperationContext* opCtx, bool forward)
+        : WiredTigerIndexCursorBase(idx, opCtx, forward) {}
+
+    void updateIdAndTypeBits() override {
+        // _id index keys always use the Long format.
+        invariant(_idx.rsKeyFormat() == KeyFormat::Long);
+        _id = KeyString::decodeRecordIdLongAtEnd(_key.getBuffer(), _key.getSize());
+
+        WT_CURSOR* c = _cursor->get();
+        WT_ITEM item;
+        auto ret = c->get_value(c, &item);
+        invariant(ret != WT_ROLLBACK && ret != WT_PREPARE_CONFLICT);
+        invariantWTOK(ret, c->session);
+
+        BufReader br(item.data, item.size);
+        _typeBits.resetFromBuffer(&br);
+        _extraInfo = StringData(static_cast<const char*>(br.pos()), br.remaining());
+    }
+};
+
+Status WiredTigerIndexVector::insert(OperationContext* opCtx,
+                                     const KeyString::Value& keyString,
+                                     bool dupsAllowed) {
+    dassert(opCtx->lockState()->isWriteLocked());
+    dassertRecordIdAtEnd(keyString, _rsKeyFormat);
+
+    LOGV2_TRACE_INDEX(20093, "KeyString: {keyString}", "keyString"_attr = keyString);
+
+    // need overwrite
+    WiredTigerCursor curwrap(_uri, _tableId, true, opCtx);
+    curwrap.assertInActiveTxn();
+    WT_CURSOR* c = curwrap.get();
+
+    return _insert(opCtx, c, keyString, dupsAllowed);
+}
+
+std::unique_ptr<SortedDataInterface::Cursor> WiredTigerIndexVector::newCursor(
+    OperationContext* opCtx, bool forward) const {
+    return std::make_unique<WiredTigerIndexVectorCursor>(*this, opCtx, forward);
+}
+
+std::unique_ptr<SortedDataBuilderInterface> WiredTigerIndexVector::makeBulkBuilder(
+    OperationContext* opCtx, bool dupsAllowed) {
+    // We aren't unique so dups better be allowed.
+    invariant(dupsAllowed);
+    return std::make_unique<VectorBulkBuilder>(this, opCtx);
+}
+
+Status WiredTigerIndexVector::_insert(OperationContext* opCtx,
+                                      WT_CURSOR* c,
+                                      const KeyString::Value& keyString,
+                                      bool dupsAllowed) {
+    int ret;
+
+    WiredTigerItem keyItem(keyString.getBuffer(), keyString.getSize());
+    setKey(c, keyItem.Get());
+
+    BufReader afterKey = keyString.getAfterKey();
+    WiredTigerItem valueItem(afterKey.start(), afterKey.remaining());
+    c->set_value(c, valueItem.Get());
+
+    ret = WT_OP_CHECK(wiredTigerCursorInsert(opCtx, c));
+
+    auto& metricsCollector = ResourceConsumption::MetricsCollector::get(opCtx);
+    metricsCollector.incrementOneIdxEntryWritten(keyItem.size);
+
+    // If the record was already in the index, we return OK. This can happen, for example, when
+    // building a background index while documents are being written and reindexed.
+    if (!ret || ret == WT_DUPLICATE_KEY) {
+        return Status::OK();
+    }
+
+    return wtRCToStatus(ret, c->session, [this]() {
+        return fmt::format(
+            "WiredTigerIndexVector::_insert: index: {}; uri: {}", _indexName, _uri);
+    });
 }
 
 }  // namespace mongo

@@ -29,20 +29,7 @@
 
 #pragma once
 
-#include <boost/optional/optional.hpp>
-#include <memory>
-
-#include "mongo/base/status.h"
-#include "mongo/bson/bsonobj.h"
-#include "mongo/db/catalog/index_catalog_entry.h"
-#include "mongo/db/fts/fts_spec.h"
-#include "mongo/db/index/index_access_method.h"
-#include "mongo/db/index/index_descriptor.h"
-#include "mongo/db/index/multikey_paths.h"
-#include "mongo/db/jsobj.h"
-#include "mongo/db/operation_context.h"
-#include "mongo/db/record_id.h"
-#include "mongo/db/storage/key_string.h"
+#include "mongo/db/index/vector_index_interface.h"
 #include "mongo/db/storage/sorted_data_interface.h"
 #include "mongo/util/shared_buffer_fragment.h"
 
@@ -51,6 +38,32 @@ namespace mongo {
 class VectorAccessMethod : public SortedDataIndexAccessMethod {
 public:
     VectorAccessMethod(IndexCatalogEntry* btreeState, std::unique_ptr<SortedDataInterface> btree);
+
+public:
+    virtual void onClose(OperationContext* opCtx) override;
+    virtual Status onRecovery(OperationContext* opCtx,
+                              const Collection* coll,
+                              bool fromUnclean) override;
+    virtual void onFlush(OperationContext* opCtx) override;
+    virtual void onBackup(OperationContext* opCtx) override;
+    virtual bool needCache() const override {
+        return true;
+    }
+    virtual void getStats(OperationContext* opCtx, MutableDocument& res) override;
+
+    VectorIndexInterface::SearchResult searchKnn(OperationContext* opCtx, const VectorSearchSpec &request);
+
+    std::unique_ptr<BulkBuilder> initiateBulk(size_t maxMemoryUsageBytes,
+                                              const boost::optional<IndexStateInfo>& stateInfo,
+                                              StringData dbName) override;
+
+    Status insertForRebuild(OperationContext* opCtx,
+                            const BSONObj& obj,
+                            const RecordId& loc);
+
+    std::shared_ptr<VectorIndexInterface>& getInterface() {
+        return _index;
+    }
 
 private:
     /**
@@ -68,6 +81,37 @@ private:
                    KeyStringSet* multikeyMetadataKeys,
                    MultikeyPaths* multikeyPaths,
                    boost::optional<RecordId> id) const final;
+
+    virtual Status _onInsert(OperationContext* opCtx,
+                             const CollectionPtr& collection,
+                             const BSONObj& doc,
+                             const RecordId& loc,
+                             const InsertDeleteOptions& options) override;
+
+    virtual void _onRemove(OperationContext* opCtx,
+                           const CollectionPtr& collection,
+                           const BSONObj& doc,
+                           const RecordId& loc,
+                           const InsertDeleteOptions& options) override;
+
+    virtual Status _onUpdate(OperationContext* opCtx,
+                             const CollectionPtr& collection,
+                             const BSONObj& oldDoc,
+                             const BSONObj& newDoc,
+                             const RecordId& loc,
+                             const InsertDeleteOptions& options) override;
+
+    std::unique_ptr<float[]> _generateVector(const BSONObj& doc);
+
+    Status _rebuild(OperationContext* opCtx,
+                    const Collection* collection);
+
+
+    class BulkBuilderImpl;
+
+protected:
+    VectorSearchDefinition _definition;
+    std::shared_ptr<VectorIndexInterface> _index;
 };
 
 }  // namespace mongo

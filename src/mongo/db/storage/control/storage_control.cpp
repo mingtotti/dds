@@ -33,6 +33,7 @@
 
 #include "mongo/db/storage/control/storage_control.h"
 
+#include "mongo/db/index/index_cache_manager.h"
 #include "mongo/db/operation_context.h"
 #include "mongo/db/service_context.h"
 #include "mongo/db/storage/checkpointer.h"
@@ -90,6 +91,13 @@ void startStorageControls(ServiceContext* serviceContext, bool forTestOnly) {
         Checkpointer::set(serviceContext, std::move(checkpointer));
     }
 
+    auto indexCacheMgr = IndexCacheManager::get(serviceContext);
+    if (!indexCacheMgr) {
+        indexCacheMgr = std::make_shared<IndexCacheManager>();
+        IndexCacheManager::set(serviceContext, indexCacheMgr);
+    }
+    storageEngine->registerExtension(indexCacheMgr);
+
     areControlsStarted = true;
 }
 
@@ -106,6 +114,11 @@ void stopStorageControls(ServiceContext* serviceContext, const Status& reason, b
         auto checkpointer = Checkpointer::get(serviceContext);
         if (checkpointer) {
             checkpointer->shutdown(reason);
+        }
+
+        auto indexCacheMgr = IndexCacheManager::get(serviceContext);
+        if (indexCacheMgr) {
+            serviceContext->getStorageEngine()->unregisterExtension(indexCacheMgr->getName());
         }
 
         areControlsStarted = false;

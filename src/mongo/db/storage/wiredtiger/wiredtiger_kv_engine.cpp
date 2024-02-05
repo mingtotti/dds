@@ -2581,6 +2581,15 @@ std::unique_ptr<SortedDataInterface> WiredTigerKVEngine::getSortedDataInterface(
             opCtx, _uri(ident), ident, desc, WiredTigerUtil::useTableLogging(nss), _readOnly);
     }
     auto keyFormat = (collOptions.clusteredIndex) ? KeyFormat::String : KeyFormat::Long;
+    if (INDEX_VECTOR == desc->getIndexType()) {
+        return std::make_unique<WiredTigerIndexVector>(opCtx,
+                                                       _uri(ident),
+                                                       ident,
+                                                       keyFormat,
+                                                       desc,
+                                                       WiredTigerUtil::useTableLogging(nss),
+                                                       _readOnly);
+    }
     if (desc->unique()) {
         return std::make_unique<WiredTigerIndexUnique>(opCtx,
                                                        _uri(ident),
@@ -2655,9 +2664,28 @@ std::unique_ptr<RecordStore> WiredTigerKVEngine::makeTemporaryRecordStore(Operat
     return std::move(rs);
 }
 
+namespace {
+    void buildExtraInfo(const std::map<std::string, std::any>& extraInfoMap,
+                        StringBuilder& ss) {
+        for (const auto& [key, value] : extraInfoMap) {
+            if (value.type() == typeid(std::string)) {
+                ss << key << "=" << std::any_cast<std::string>(value) << ",";
+            } else if (value.type() == typeid(std::map<std::string, std::any>)) {
+                ss << key << "=" << "(";
+                buildExtraInfo(std::any_cast<std::map<std::string, std::any>>(value), ss);
+                ss << "),";
+            } else {
+                MONGO_UNREACHABLE;
+            }
+        }
+    }
+}
+
 void WiredTigerKVEngine::alterIdentMetadata(OperationContext* opCtx,
                                             StringData ident,
                                             const IndexDescriptor* desc,
+                                            const std::string& extraInfoField,
+                                            const std::map<std::string, std::any>& extraInfoMap,
                                             bool isForceUpdateMetadata) {
     std::string uri = _uri(ident);
     if (!isForceUpdateMetadata) {
@@ -2674,10 +2702,26 @@ void WiredTigerKVEngine::alterIdentMetadata(OperationContext* opCtx,
 
     // Make the alter call to update metadata without taking exclusive lock to avoid conflicts with
     // concurrent operations.
+    std::string extraInfo;
+    if (!extraInfoMap.empty()) {
+        StringBuilder ss;
+        ss << extraInfoField << "=(";
+        buildExtraInfo(extraInfoMap, ss);
+        ss << "),";
+        extraInfo = ss.str();
+    }
     std::string alterString =
-        WiredTigerIndex::generateAppMetadataString(*desc) + "exclusive_refreshed=false,";
+        WiredTigerIndex::generateAppMetadataString(*desc, extraInfo) + "exclusive_refreshed=false,";
     auto status = alterMetadata(uri, alterString);
     invariantStatusOK(status);
+}
+
+StatusWith<std::map<std::string, std::any>>
+        WiredTigerKVEngine::getExtraInfoFromIdentMetadata(OperationContext* opCtx,
+                                                          StringData ident,
+                                                          const std::string& extraField) const {
+    std::string uri = _uri(ident);
+    return WiredTigerUtil::getExtraInfoFromAplicationMetadata(opCtx, uri, extraField);
 }
 
 Status WiredTigerKVEngine::alterMetadata(StringData uri, StringData config) {

@@ -27,8 +27,6 @@
  *    it in the license file.
  */
 
-#include "mongo/db/query/vector_search/vector_search_index.h"
-#include "mongo/db/record_id.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
 
 #include "mongo/platform/basic.h"
@@ -258,6 +256,10 @@ Status SortedDataIndexAccessMethod::insert(OperationContext* opCtx,
         if (!status.isOK()) {
             return status;
         }
+        status = _onInsert(opCtx, coll, *(bsonRecord.docPtr), bsonRecord.id, options);
+        if (!status.isOK()) {
+            return status;
+        }
     }
 
     return Status::OK();
@@ -291,6 +293,7 @@ void SortedDataIndexAccessMethod::remove(OperationContext* opCtx,
 
     _unindexKeysOrWriteToSideTable(
         opCtx, coll->ns(), *keys, obj, logIfError, numDeleted, options, checkRecordId);
+    _onRemove(opCtx, coll, obj, loc, options);
 }
 
 Status SortedDataIndexAccessMethod::update(OperationContext* opCtx,
@@ -326,7 +329,11 @@ Status SortedDataIndexAccessMethod::update(OperationContext* opCtx,
                                             options,
                                             numInserted);
     } else {
-        return doUpdate(opCtx, coll, updateTicket, numInserted, numDeleted);
+        status = doUpdate(opCtx, coll, updateTicket, numInserted, numDeleted);
+        if (!status.isOK()) {
+            return status;
+        }
+        return _onUpdate(opCtx, coll, oldDoc, newDoc, loc, options);
     }
 }
 

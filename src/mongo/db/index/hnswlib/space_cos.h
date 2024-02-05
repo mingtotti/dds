@@ -328,6 +328,10 @@ class CosineSpace : public SpaceInterface<float> {
         return &dim_;
     }
 
+    float normalize(float dist) {
+        return (2.0 - dist) / 2.0;
+    }
+
     SpaceInterface* copy() {
         return new CosineSpace(dim_);
     }

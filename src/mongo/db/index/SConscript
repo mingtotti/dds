@@ -17,7 +17,7 @@ env.Library(
     target='expression_params',
     source=[
         'expression_params.cpp',
-        's2_common.cpp'
+        's2_common.cpp',
     ],
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/base',
@@ -28,6 +28,17 @@ env.Library(
         '$BUILD_DIR/mongo/db/query/collation/collator_interface',
         '$BUILD_DIR/mongo/db/storage/key_string',
         '$BUILD_DIR/third_party/s2/s2',
+    ]
+)
+
+env.Library(
+    target='vector_index',
+    source=[
+        'vector_index_hnsw.cpp',
+    ],
+    LIBDEPS_PRIVATE=[
+        '$BUILD_DIR/mongo/base',
+        '$BUILD_DIR/mongo/db/storage/key_string',
     ]
 )
 
@@ -47,6 +58,7 @@ serveronlyEnv.Library(
         'index_access_method.cpp',
         'index_build_interceptor.cpp',
         'index_build_interceptor.idl',
+        'index_cache_manager.cpp',
         'index_descriptor.cpp',
         's2_access_method.cpp',
         's2_bucket_access_method.cpp',
@@ -64,6 +76,7 @@ serveronlyEnv.Library(
         '$BUILD_DIR/mongo/db/catalog/index_catalog_entry',
         '$BUILD_DIR/mongo/db/concurrency/exception_util',
         '$BUILD_DIR/mongo/db/curop',
+        '$BUILD_DIR/mongo/db/dbdirectclient',
         '$BUILD_DIR/mongo/db/exec/projection_executor',
         '$BUILD_DIR/mongo/db/exec/working_set',
         '$BUILD_DIR/mongo/db/fts/base_fts',
@@ -90,10 +103,12 @@ serveronlyEnv.Library(
         '$BUILD_DIR/mongo/db/timeseries/timeseries_conversion_util',
         '$BUILD_DIR/mongo/db/vector_clock',
         '$BUILD_DIR/mongo/idl/server_parameter',
+        '$BUILD_DIR/mongo/util/concurrency/thread_pool',
         '$BUILD_DIR/mongo/util/progress_meter',
         '$BUILD_DIR/third_party/s2/s2',
         '$BUILD_DIR/third_party/shim_snappy',
         'expression_params',
+        'vector_index',
     ],
 )
 

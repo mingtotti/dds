@@ -81,15 +81,6 @@ IndexCatalogEntryImpl::IndexCatalogEntryImpl(OperationContext* const opCtx,
     _descriptor->_entry = this;
     _isReady = collection->isIndexReady(_descriptor->indexName());
 
-    //TODO: Load vector index from disk
-    auto infoObj = _descriptor->infoObj();
-    if (infoObj.hasField(IndexDescriptor::kVectorSearchDefinitionFieldName)) {
-        if (BSONElement vsd = infoObj[IndexDescriptor::kVectorSearchDefinitionFieldName]) {
-            auto def = vsd.Obj().getOwned();
-            _vectorIndex = VectorSearchIndex::make(opCtx, collection->ns(), _descriptor.get());
-        }
-    }
-
     // For time-series collections, we need to check that the indexed metric fields do not have
     // expanded array values.
     _shouldValidateDocument =
@@ -189,12 +180,12 @@ void IndexCatalogEntryImpl::setMinimumVisibleSnapshot(Timestamp newMinimumVisibl
     }
 }
 
-std::shared_ptr<VectorSearchIndex> IndexCatalogEntryImpl::vectorSearchIndex() const {
-    return _vectorIndex;
-}
-
 void IndexCatalogEntryImpl::setIsReady(bool newIsReady) {
     _isReady = newIsReady;
+}
+
+void IndexCatalogEntryImpl::setDropped() {
+    _isDropped.store(true);
 }
 
 void IndexCatalogEntryImpl::setMultikey(OperationContext* opCtx,

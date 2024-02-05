@@ -217,6 +217,8 @@ public:
     // Must be called before used.
     virtual Status init(OperationContext* opCtx, Collection* collection) = 0;
 
+    virtual void onClose(OperationContext* opCtx) = 0;
+
     // ---- accessors -----
 
     virtual bool haveAnyIndexes() const = 0;

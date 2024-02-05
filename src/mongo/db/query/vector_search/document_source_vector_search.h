@@ -34,7 +34,7 @@
 #include "mongo/db/pipeline/document_source_limit.h"
 #include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
 #include "mongo/executor/task_executor_cursor.h"
-#include "mongo/db/query/vector_search/hnswlib/hnswlib.h"
+#include "mongo/db/index/vector_access_method.h"
 #include <memory>
 
 namespace mongo {
@@ -50,6 +50,10 @@ public:
     DocumentSourceVectorSearch(VectorSearchSpec&& request,
                                const boost::intrusive_ptr<ExpressionContext>& expCtx,
                                std::shared_ptr<executor::TaskExecutor> taskExecutor);
+
+    const SpecificStats* getSpecificStats() const final {
+        return &_stats;
+    }
 
     static std::list<boost::intrusive_ptr<DocumentSource>> createFromBson(
         BSONElement elem, const boost::intrusive_ptr<ExpressionContext>& pExpCtx);
@@ -112,10 +116,9 @@ private:
     const std::unique_ptr<MatchExpression> _filterExpr;
 
     std::shared_ptr<executor::TaskExecutor> _taskExecutor;
-    std::shared_ptr<VectorSearchDefinition> _vsd;
 
     boost::optional<executor::TaskExecutorCursor> _cursor;
-    boost::optional<std::priority_queue<std::pair<float, hnswlib::labeltype>>> _results;
+    boost::optional<VectorIndexInterface::SearchResult> _results;
     std::unique_ptr<SeekableRecordCursor> _collCursor;
 
     // Store the cursorId. We need to store it on the document source because the id on the
@@ -129,5 +132,7 @@ private:
     // without adding complicated rules for pipeline splitting.
     // The limit that we send to mongot is received and stored on the '_request' object above.
     long long _limit;
+
+    DocumentSourceLookupStats _stats;
 };
 }  // namespace mongo

@@ -132,6 +132,7 @@ BackupCursorState WiredTigerBackupCursorHooks::openBackupCursor(
     }
 
     auto* engine = opCtx->getServiceContext()->getStorageEngine();
+    engine->onBackup(opCtx);
 
     // Capture the checkpointTimestamp before and after opening a cursor. If it hasn't moved,
     // the checkpointTimestamp is known to be exact. If it has moved, uassert and have the user

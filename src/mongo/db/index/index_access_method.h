@@ -76,6 +76,17 @@ public:
     static std::unique_ptr<IndexAccessMethod> make(
         IndexCatalogEntry* entry, std::unique_ptr<SortedDataInterface> sortedDataInterface);
 
+    virtual void onClose(OperationContext* opCtx) {}
+    virtual Status onRecovery(OperationContext* opCtx,
+                              const Collection* coll,
+                              bool fromUnclean) { return Status::OK(); }
+    virtual void onFlush(OperationContext* opCtx) {}
+    virtual void onBackup(OperationContext* opCtx) {}
+    virtual bool needCache() const {
+        return false;
+    }
+    virtual void getStats(OperationContext* opCtx, MutableDocument& res) {}
+
     /**
      * Equivalent to (but shorter and faster than): dynamic_cast<SortedDataIndexAccessMethod*>(this)
      */
@@ -525,7 +536,7 @@ public:
 
     std::unique_ptr<BulkBuilder> initiateBulk(size_t maxMemoryUsageBytes,
                                               const boost::optional<IndexStateInfo>& stateInfo,
-                                              StringData dbName) final;
+                                              StringData dbName) override;
 
 protected:
     /**
@@ -559,6 +570,29 @@ protected:
                            KeyStringSet* multikeyMetadataKeys,
                            MultikeyPaths* multikeyPaths,
                            boost::optional<RecordId> id) const = 0;
+
+    virtual Status _onInsert(OperationContext* opCtx,
+                             const CollectionPtr& collection,
+                             const BSONObj& doc,
+                             const RecordId& loc,
+                             const InsertDeleteOptions& options) {
+        return Status::OK();
+    }
+
+    virtual void _onRemove(OperationContext* opCtx,
+                           const CollectionPtr& collection,
+                           const BSONObj& doc,
+                           const RecordId& loc,
+                           const InsertDeleteOptions& options) {}
+
+    virtual Status _onUpdate(OperationContext* opCtx,
+                             const CollectionPtr& collection,
+                             const BSONObj& oldDoc,
+                             const BSONObj& newDoc,
+                             const RecordId& loc,
+                             const InsertDeleteOptions& options) {
+        return Status::OK();
+    }
 
     const IndexCatalogEntry* const _indexCatalogEntry;  // owned by IndexCatalog
     const IndexDescriptor* const _descriptor;
@@ -600,6 +634,7 @@ private:
                                         InsertDeleteOptions options,
                                         CheckRecordId checkRecordId);
 
+protected:
     const std::unique_ptr<SortedDataInterface> _newInterface;
 };
 

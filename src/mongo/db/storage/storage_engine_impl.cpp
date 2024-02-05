@@ -950,6 +950,8 @@ Status StorageEngineImpl::_dropCollectionsNoTimestamp(OperationContext* opCtx,
 }
 
 void StorageEngineImpl::flushAllFiles(OperationContext* opCtx, bool callerHoldsReadLock) {
+    // on flush callback
+    onFlush(opCtx);
     _engine->flushAllFiles(opCtx, callerHoldsReadLock);
 }
 

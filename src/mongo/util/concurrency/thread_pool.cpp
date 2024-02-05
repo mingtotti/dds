@@ -110,6 +110,8 @@ public:
     void join();
     void schedule(Task task);
     void waitForIdle();
+    bool waitForIdle(int timeoutSecs);
+    bool waitForIdle(size_t targetPendingJobs, int timeoutSec);
     Stats getStats() const;
 
 private:
@@ -379,6 +381,33 @@ void ThreadPool::Impl::waitForIdle() {
     _poolIsIdle.wait(lk, isIdle);
 }
 
+bool ThreadPool::Impl::waitForIdle(int timeoutSecs) {
+    stdx::unique_lock<Latch> lk(_mutex);
+    // True when there are no `_pendingTasks` and all `_threads` are idle, or when the ThreadPool
+    // has been shutdown but not yet joined. As mentioned in the header, if waitForIdle() is called
+    // before shutdown(), there is no guarantee that there will still be no pending tasks when the
+    // function returns.
+    auto isIdle = [this] {
+        return (_pendingTasks.empty() && _numIdleThreads >= _threads.size()) ||
+            _state == joinRequired;
+    };
+    return _poolIsIdle.wait_for(lk, std::chrono::seconds(timeoutSecs), isIdle);
+}
+
+bool ThreadPool::Impl::waitForIdle(size_t targetPendingJobs, int timeoutSecs) {
+    stdx::unique_lock<Latch> lk(_mutex);
+    // True when there are no `_pendingTasks` and all `_threads` are idle, or when the ThreadPool
+    // has been shutdown but not yet joined. As mentioned in the header, if waitForIdle() is called
+    // before shutdown(), there is no guarantee that there will still be no pending tasks when the
+    // function returns.
+    auto isIdle = [this, targetPendingJobs] {
+        return (_pendingTasks.empty() && _numIdleThreads >= _threads.size()) ||
+               (_state == joinRequired) ||
+               (_pendingTasks.size() <= targetPendingJobs);
+    };
+    return _poolIsIdle.wait_for(lk, std::chrono::seconds(timeoutSecs), isIdle);
+}
+
 ThreadPool::Stats ThreadPool::Impl::getStats() const {
     stdx::lock_guard<Latch> lk(_mutex);
     Stats result;
@@ -622,6 +651,14 @@ void ThreadPool::schedule(Task task) {
 
 void ThreadPool::waitForIdle() {
     _impl->waitForIdle();
+}
+
+bool ThreadPool::waitForIdle(int timeoutSec) {
+    return _impl->waitForIdle(timeoutSec);
+}
+
+bool ThreadPool::waitForIdle(size_t targetPendingJobs, int timeoutSec) {
+    return _impl->waitForIdle(targetPendingJobs, timeoutSec);
 }
 
 ThreadPool::Stats ThreadPool::getStats() const {

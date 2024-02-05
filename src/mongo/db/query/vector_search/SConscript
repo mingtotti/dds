@@ -8,13 +8,6 @@ env.InjectThirdParty(libraries=[
 ])
 
 env.Library(
-    target='vector_search_index',
-    source=[
-        'vector_search_index.cpp',
-    ]
-)
-
-env.Library(
     target='document_source_vector_search',
     source=[
         'document_source_vector_search.cpp',
@@ -23,7 +16,7 @@ env.Library(
         'filter_validator.cpp'
     ],
     LIBDEPS_PRIVATE=[
+        '$BUILD_DIR/mongo/db/db_raii',
         '$BUILD_DIR/mongo/executor/task_executor_cursor',
-        'vector_search_index'
     ],
 )

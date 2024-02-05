@@ -290,6 +290,8 @@ public:
 
     virtual void init(OperationContext* opCtx) {}
 
+    virtual void onClose(OperationContext* opCtx) {}
+
     virtual bool isCommitted() const {
         return true;
     }

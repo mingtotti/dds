@@ -33,6 +33,7 @@
 #include <memory>
 #include <stdlib.h>
 #include <string>
+#include <typeindex>
 
 #include "mongo/base/status.h"
 #include "mongo/bson/timestamp.h"
@@ -587,11 +588,28 @@ public:
      */
     bool hasRegisteredChangeForCatalogVisibility();
 
-    void registerChangeForVectorSearch(std::unique_ptr<Change> change);
+    /**
+     * Returns change for unique usage
+     */
+    template<typename T>
+    T* getUniqueChange() {
+        std::type_index idx = typeid(T);
+        auto iter = _uniqueChanges.find(idx);
+        if (iter == _uniqueChanges.end()) {
+            auto ptr = std::make_unique<T>();
+            iter = _uniqueChanges.insert(std::move(std::make_pair(std::move(idx), std::move(ptr)))).first;
+        }
+        return dynamic_cast<T*>(iter->second.get());
+    }
 
-    bool hasRegisteredChangeForVectorSearch();
+    /**
+     * Returns true if a change for unique usage has been registered
+     */
+    template<typename T>
+    bool hasUniqueChange() {
+        return _uniqueChanges.count(typeid(T)) > 0;
+    }
 
-    Change* getChangeForVectorSearch();
     /**
      * Registers a callback to be called if the current WriteUnitOfWork rolls back.
      *
@@ -792,6 +810,7 @@ private:
     Changes _changes;
     std::unique_ptr<Change> _changeForCatalogVisibility;
     std::unique_ptr<Change> _vectorSearchIndex;
+    std::map<std::type_index, std::unique_ptr<Change>> _uniqueChanges;
     State _state = State::kInactive;
     uint64_t _mySnapshotId;
 };
