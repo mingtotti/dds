@@ -27,20 +27,25 @@
  *    it in the license file.
  */
 
-#include "mongo/bson/bsonobj.h"
-#include "mongo/bson/bsontypes.h"
-#include "mongo/db/create_indexes_gen.h"
-#include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
-#include <memory>
+
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kQuery
+
 #include "mongo/db/query/vector_search/document_source_internal_search_id_lookup.h"
 #include "mongo/db/query/vector_search/document_source_vector_search.h"
+#include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
+
+#include <memory>
+
 #include "mongo/idl/idl_parser.h"
 #include "mongo/base/string_data.h"
+#include "mongo/bson/bsonobj.h"
+#include "mongo/bson/bsontypes.h"
+#include "mongo/db/catalog/collection_catalog.h"
+#include "mongo/db/create_indexes_gen.h"
+#include "mongo/db/db_raii.h"
 #include "mongo/db/pipeline/skip_and_limit.h"
 #include "mongo/db/query/vector_search/filter_validator.h"
 #include "mongo/db/s/operation_sharding_state.h"
-#include "mongo/db/catalog/collection_catalog.h"
 
 namespace mongo {
 
@@ -67,6 +72,9 @@ DocumentSourceVectorSearch::DocumentSourceVectorSearch(
     if (_filterExpr) {
         validateVectorSearchFilter(_filterExpr.get());
     }
+
+    // add stats
+    _stats.planSummaryStats.indexesUsed.insert(_request.getIndex()->toString());
 }
 
 Value DocumentSourceVectorSearch::serialize(boost::optional<ExplainOptions::Verbosity> explain) const {
@@ -119,8 +127,7 @@ boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
         if (_results && !_results->empty() && _collCursor) {
             auto res = _results.value().top();
             double score = res.first;
-            hnswlib::labeltype label = res.second;
-            RecordId rid(label);
+            RecordId rid = res.second;
             // Get one record by RecordID
             boost::optional<Record> rec = _collCursor->seekExact(rid);
             obj = rec.value().data.toBson();
@@ -186,49 +193,25 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
         return DocumentSource::GetNextResult::makeEOF();
     }
 
-    // Initialize vector search definition
-    if (!_vsd) {
-        auto catalog = CollectionCatalog::get(pExpCtx->opCtx);
-        auto coll = catalog->lookupCollectionByNamespace(pExpCtx->opCtx, pExpCtx->ns);
-        auto index = _request.getIndex();
-        uassert(ErrorCodes::InternalError,
-            str::stream() << "'index' is not specified for '$vectorSearch' operator", index);
-
-        auto desc = coll->getIndexCatalog()->findIndexByName(pExpCtx->opCtx, *index);
-        uassert(ErrorCodes::InternalError,
-            str::stream() << "Index " << *index << " on " 
-                << pExpCtx->ns.toString() << " does not exist", desc);
-
-        auto vsdObj = desc->getVectorSearchDefinition();
-        IDLParserErrorContext ctx("VectorSearchDefinition Parser");
-        auto vsd = VectorSearchDefinition::parse(ctx, vsdObj);
-
-        _vsd = std::make_shared<VectorSearchDefinition>();
-        _vsd->setNumDimensions(vsd.getNumDimensions());
-        _vsd->setSimilarity(vsd.getSimilarity());
-    }
-
-    // Initialize collection cursor
-    if(!_collCursor) {
-        auto catalog = CollectionCatalog::get(pExpCtx->opCtx);
-        auto coll = catalog->lookupCollectionByNamespace(pExpCtx->opCtx, pExpCtx->ns);
-        _collCursor = coll->getCursor(pExpCtx->opCtx);
-    }
-
     // Get RecordIds from vector index
     if (!_results) {
-        // Get IndexDescriptor
-        auto catalog = CollectionCatalog::get(pExpCtx->opCtx);
-        auto coll = catalog->lookupCollectionByNamespace(pExpCtx->opCtx, pExpCtx->ns);
+        pExpCtx->opCtx->recoveryUnit()->preallocateSnapshot();
+        AutoGetCollectionForRead coll(pExpCtx->opCtx, pExpCtx->ns);
         auto index = _request.getIndex();
-        auto desc = coll->getIndexCatalog()->findIndexByName(pExpCtx->opCtx, *index);
-
-        // execute searchKnn
-        auto vsi = desc->getEntry()->vectorSearchIndex();
         uassert(ErrorCodes::InternalError,
-            str::stream() << "Index " << *index << " on " 
-                << pExpCtx->ns.toString() << " does not exist in IndexDescriptor", vsi);
-        _results = vsi->searchKnn(pExpCtx->opCtx, pExpCtx->ns, _request);
+                str::stream() << "'index' is not specified for '$vectorSearch' operator", index);
+        auto desc = coll->getIndexCatalog()->findIndexByName(pExpCtx->opCtx, *index);
+        uassert(ErrorCodes::InternalError,
+                str::stream() << "Index " << *index << " on "
+                              << pExpCtx->ns.toString() << " does not exist", desc);
+        auto entry = coll->getIndexCatalog()->getEntry(desc);
+        auto accessMethod = entry->accessMethod();
+        auto vectorAccessMethod = dynamic_cast<VectorAccessMethod*>(accessMethod);
+        uassert(ErrorCodes::InternalError,
+                str::stream() << "Index " << *index << " on "
+                              << pExpCtx->ns.toString() << " is not a vector index", vectorAccessMethod);
+        _results = vectorAccessMethod->searchKnn(pExpCtx->opCtx, _request);
+        _collCursor = coll->getCursor(pExpCtx->opCtx);
     }
 
     return getNextAfterSetup();

@@ -405,6 +405,103 @@ StatusWith<BSONObj> WiredTigerUtil::getApplicationMetadata(OperationContext* opC
     return StatusWith<BSONObj>(bob.obj());
 }
 
+namespace {
+    Status getExtraInfo(const WT_CONFIG_ITEM &item,
+                        std::map<std::string, std::any>& extraInfoMap) {
+        WT_CONFIG_ITEM keyItem;
+        WT_CONFIG_ITEM valueItem;
+        int ret = 0;
+        WiredTigerConfigParser parser(item);
+        auto keysSeen = SimpleStringDataComparator::kInstance.makeStringDataUnorderedSet();
+        while ((ret = parser.next(&keyItem, &valueItem)) == 0) {
+            const StringData key(keyItem.str, keyItem.len);
+            if (keysSeen.count(key)) {
+                return Status(ErrorCodes::Error(7000046),
+                            str::stream() << "extra info must not contain duplicate keys. "
+                                          << "Found multiple instances of key '" << key << "'.");
+            }
+            keysSeen.insert(key);
+
+            switch (valueItem.type) {
+            case WT_CONFIG_ITEM::WT_CONFIG_ITEM_BOOL:
+                extraInfoMap[key.toString()] = valueItem.val ? "true" : "false";
+                break;
+            case WT_CONFIG_ITEM::WT_CONFIG_ITEM_NUM:
+                extraInfoMap[key.toString()] = std::to_string(valueItem.val);
+                break;
+            case WT_CONFIG_ITEM::WT_CONFIG_ITEM_STRUCT:
+            {
+                std::map<std::string, std::any> subMap;
+                Status status = getExtraInfo(valueItem, subMap);
+                if (!status.isOK()) {
+                    return status;
+                }
+                extraInfoMap[key.toString()] = subMap;
+                break;
+            }
+            default:
+                extraInfoMap[key.toString()] = std::string(valueItem.str, valueItem.len);
+                break;
+            }
+        }
+        if (ret != WT_NOTFOUND) {
+            return wtRCToStatus(ret, nullptr);
+        }
+        return Status::OK();
+    }
+}
+
+Status WiredTigerUtil::getExtraInfoFromAplicationMetadata(
+                                OperationContext* opCtx,
+                                StringData uri,
+                                const std::string& extraInfoField,std::map<std::string, std::any>& extraInfoMap) {
+    StatusWith<std::string> metadataResult = getMetadata(opCtx, uri);
+    if (!metadataResult.isOK()) {
+        return metadataResult.getStatus();
+    }
+    WiredTigerConfigParser topParser(metadataResult.getValue());
+    WT_CONFIG_ITEM appMetadata;
+    if (topParser.get("app_metadata", &appMetadata) != 0) {
+        return Status::OK();
+    }
+    if (appMetadata.len == 0) {
+        return Status::OK();
+    }
+    if (appMetadata.type != WT_CONFIG_ITEM::WT_CONFIG_ITEM_STRUCT) {
+        return Status(ErrorCodes::FailedToParse,
+                      str::stream() << "app_metadata must be a nested struct. Actual value: "
+                                    << StringData(appMetadata.str, appMetadata.len));
+    }
+
+    WiredTigerConfigParser appMetadataParser(appMetadata);
+    WT_CONFIG_ITEM extraInfo;
+    if (appMetadataParser.get(extraInfoField.c_str(), &extraInfo) != 0) {
+        return Status::OK();
+    }
+    if (extraInfo.len == 0) {
+        return Status::OK();
+    }
+    if (extraInfo.type != WT_CONFIG_ITEM::WT_CONFIG_ITEM_STRUCT) {
+        return Status(ErrorCodes::FailedToParse,
+                      str::stream() << extraInfoField << " must be a nested struct. Actual value: "
+                                    << StringData(extraInfo.str, extraInfo.len));
+    }
+
+    return getExtraInfo(extraInfo, extraInfoMap);
+}
+
+StatusWith<std::map<std::string, std::any>>
+WiredTigerUtil::getExtraInfoFromAplicationMetadata(OperationContext* opCtx,
+                                                   StringData uri,
+                                                   const std::string& extraInfoField) {
+    std::map<std::string, std::any> extraInfoMap;
+    Status status = getExtraInfoFromAplicationMetadata(opCtx, uri, extraInfoField, extraInfoMap);
+    if (!status.isOK()) {
+        return status;
+    }
+    return StatusWith<std::map<std::string, std::any>>(std::move(extraInfoMap));
+}
+
 StatusWith<int64_t> WiredTigerUtil::checkApplicationMetadataFormatVersion(OperationContext* opCtx,
                                                                           StringData uri,
                                                                           int64_t minimumVersion,

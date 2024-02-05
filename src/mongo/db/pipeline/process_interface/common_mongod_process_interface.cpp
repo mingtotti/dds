@@ -27,8 +27,6 @@
  *    it in the license file.
  */
 
-#include "mongo/db/index_names.h"
-#include "mongo/db/query/vector_search/vector_search_index.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kQuery
 
 #include "mongo/db/pipeline/process_interface/common_mongod_process_interface.h"
@@ -75,8 +73,6 @@
 #include "mongo/logv2/log.h"
 #include "mongo/s/cluster_commands_helpers.h"
 #include "mongo/s/query/document_source_merge_cursors.h"
-#include "mongo/db/query/vector_search/vector_search_index.h"
-
 
 namespace mongo {
 namespace {
@@ -212,12 +208,7 @@ std::vector<Document> CommonMongodProcessInterface::getIndexStats(OperationConte
         auto entry = idxCatalog->getEntry(idx);
         doc["spec"] = Value(idx->infoObj());
 
-        if (IndexType::INDEX_VECTOR == idx->getIndexType()) {
-            HNSWVectorSearchIndexImpl *hnswIndex =
-                (HNSWVectorSearchIndexImpl*) entry->vectorSearchIndex().get();
-            auto hnswIndexStats = hnswIndex->getStats();
-            doc["hnswStats"] = Value(hnswIndexStats);
-        }
+        entry->accessMethod()->getStats(opCtx, doc);
 
         // Not all indexes in the CollectionIndexUsageTracker may be visible or consistent with our
         // snapshot. For this reason, it is unsafe to check `isReady` on the entry, which

@@ -29,6 +29,7 @@
 
 #pragma once
 
+#include <any>
 #include <limits>
 #include <wiredtiger.h>
 
@@ -249,6 +250,17 @@ public:
                                          BSONObjBuilder* bob);
 
     static StatusWith<BSONObj> getApplicationMetadata(OperationContext* opCtx, StringData uri);
+
+    static Status getExtraInfoFromAplicationMetadata(
+                                    OperationContext* opCtx,
+                                    StringData uri,
+                                    const std::string& extraInfoField,
+                                    std::map<std::string, std::any>& extraInfoMap);
+
+    static StatusWith<std::map<std::string, std::any>>
+    getExtraInfoFromAplicationMetadata(OperationContext* opCtx,
+                                       StringData uri,
+                                       const std::string& extraInfoField);
 
     /**
      * Validates formatVersion in application metadata for 'uri'.

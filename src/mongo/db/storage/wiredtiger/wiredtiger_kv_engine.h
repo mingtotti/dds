@@ -192,7 +192,14 @@ public:
     void alterIdentMetadata(OperationContext* opCtx,
                             StringData ident,
                             const IndexDescriptor* desc,
+                            const std::string& extraInfoField,
+                            const std::map<std::string, std::any>& extraInfoMap,
                             bool isForceUpdateMetadata) override;
+
+    virtual StatusWith<std::map<std::string, std::any>>
+            getExtraInfoFromIdentMetadata(OperationContext* opCtx,
+                                          StringData ident,
+                                          const std::string& extraField) const override;
 
     Status alterMetadata(StringData uri, StringData config);
 

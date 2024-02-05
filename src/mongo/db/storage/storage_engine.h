@@ -36,6 +36,7 @@
 #include "mongo/base/status.h"
 #include "mongo/bson/bsonobj.h"
 #include "mongo/db/storage/engine_extension.h"
+#include "mongo/db/storage/storage_cached_extension.h"
 #include "mongo/bson/timestamp.h"
 #include "mongo/db/catalog/index_builds.h"
 #include "mongo/db/resumable_index_builds_gen.h"
@@ -63,7 +64,7 @@ struct StorageGlobalParams;
  * StorageEngine(s) must be registered by calling registerFactory in order to possibly be
  * activated.
  */
-class StorageEngine : public sequoiadb::EngineExtension {
+class StorageEngine : public sequoiadb::EngineExtension, public StorageCachedExtensionManager {
 public:
     /**
      * This is the minimum valid timestamp; it can be used for reads that need to see all

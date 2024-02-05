@@ -392,7 +392,11 @@ class InnerProductSpace : public SpaceInterface<float> {
     void *get_dist_func_param() {
         return &dim_;
     }
-    
+
+    float normalize(float dist) {
+        return (2.0 - dist) / 2.0;
+    }
+
     SpaceInterface* copy() {
         return new InnerProductSpace(dim_);
     }

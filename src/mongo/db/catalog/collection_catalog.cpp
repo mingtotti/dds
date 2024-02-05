@@ -42,7 +42,6 @@
 #include "mongo/logv2/log.h"
 #include "mongo/util/assert_util.h"
 #include "mongo/util/uuid.h"
-#include "mongo/db/query/vector_search/vector_search_index.h"
 
 namespace mongo {
 namespace {
@@ -703,6 +702,19 @@ void CollectionCatalog::onCloseDatabase(OperationContext* opCtx, TenantDatabaseN
 void CollectionCatalog::onCloseCatalog() {
     if (_shadowCatalog) {
         return;
+    }
+
+    auto const client = Client::getCurrent();
+    auto opCtx = client->getOperationContext();
+    if (opCtx) {
+        for (auto& entry : _catalog) {
+            entry.second->onClose(opCtx);
+        }
+    } else {
+        auto opCtxPtr = client->makeOperationContext();
+        for (auto& entry : _catalog) {
+            entry.second->onClose(opCtxPtr.get());
+        }
     }
 
     _shadowCatalog.emplace();

@@ -43,7 +43,6 @@
 #include "mongo/platform/atomic_word.h"
 #include "mongo/platform/mutex.h"
 #include "mongo/util/debug_util.h"
-#include "mongo/db/query/vector_search/vector_search_index.h"
 
 namespace mongo {
 class CollatorInterface;
@@ -88,8 +87,6 @@ public:
     virtual const MatchExpression* getFilterExpression() const = 0;
 
     virtual const CollatorInterface* getCollator() const = 0;
-
-    virtual std::shared_ptr<VectorSearchIndex> vectorSearchIndex() const = 0;
 
     /**
      *  Looks up the namespace name in the durable catalog. May do I/O.

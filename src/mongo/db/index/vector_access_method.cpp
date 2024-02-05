@@ -27,21 +27,235 @@
  *    it in the license file.
  */
 
+#define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
+
 #include "mongo/db/index/vector_access_method.h"
 
 #include <utility>
 
+#include <boost/filesystem/operations.hpp>
 #include <boost/optional/optional.hpp>
 
+#include "mongo/db/catalog/collection.h"
 #include "mongo/db/catalog/index_catalog_entry.h"
+#include "mongo/db/client.h"
+#include "mongo/db/curop.h"
+#include "mongo/db/dbdirectclient.h"
 #include "mongo/db/index/expression_keys_private.h"
 #include "mongo/db/index/index_descriptor.h"
+#include "mongo/db/index/vector_index_hnsw.h"
+#include "mongo/db/repl/storage_interface.h"
+#include "mongo/logv2/log.h"
+#include "mongo/util/concurrency/thread_pool.h"
+#include "mongo/util/progress_meter.h"
 
 namespace mongo {
 
+namespace {
+// Build vector from array in BSONElement
+static std::unique_ptr<float[]> getVector(const std::vector<BSONElement>& array) {
+    std::unique_ptr<float[]> vec(new float[array.size()]);
+    uassert(ErrorCodes::InternalError,
+            str::stream() << "Out of memory while getting vector from BSON array", vec);
+
+    auto i = 0;
+    for (auto elem : array) {
+        if (BSONType::NumberInt == elem.type()) {
+            vec[i++] = elem.numberInt();
+        } else if (BSONType::NumberDouble == elem.type()) {
+            vec[i++] = elem.Double();
+        } else if (BSONType::NumberLong == elem.type()) {
+            vec[i++] = elem.numberLong();
+        } else {
+            return nullptr;
+        }
+    }
+    return vec;
+}
+}
+
+
+class VectorAccessMethod::BulkBuilderImpl : public IndexAccessMethod::BulkBuilder {
+public:
+    using Sorter = mongo::Sorter<KeyString::Value, mongo::NullValue>;
+
+    BulkBuilderImpl(SortedDataIndexAccessMethod* iam,
+                    size_t maxMemoryUsageBytes,
+                    StringData dbName);
+
+    BulkBuilderImpl(SortedDataIndexAccessMethod* iam,
+                    size_t maxMemoryUsageBytes,
+                    const IndexStateInfo& stateInfo,
+                    StringData dbName);
+
+    virtual ~BulkBuilderImpl();
+
+    Status insert(OperationContext* opCtx,
+                  const CollectionPtr& collection,
+                  const BSONObj& obj,
+                  const RecordId& loc,
+                  const InsertDeleteOptions& options,
+                  const std::function<void()>& saveCursorBeforeWrite,
+                  const std::function<void()>& restoreCursorAfterWrite) final;
+
+    Status commit(OperationContext* opCtx,
+                  const CollectionPtr& collection,
+                  bool dupsAllowed,
+                  int32_t yieldIterations,
+                  const KeyHandlerFn& onDuplicateKeyInserted,
+                  const RecordIdHandlerFn& onDuplicateRecord) final;
+
+    Status insert(OperationContext* opCtx,
+                  const BSONObj& obj,
+                  const RecordId& loc);
+    Status commit(OperationContext* opCtx);
+
+    const MultikeyPaths& getMultikeyPaths() const final;
+
+    bool isMultikey() const final;
+
+    IndexStateInfo persistDataForShutdown() final;
+
+private:
+    ThreadPool::Options _getThreadPoolOptions();
+
+private:
+    VectorAccessMethod* _iam = nullptr;
+    int64_t _keysInserted = 0;
+    std::mutex _statusMutex;
+    Status _builderStatus = Status::OK();
+    bool _threadPoolStarted = false;
+    ThreadPool _threadPool;
+};
+
 VectorAccessMethod::VectorAccessMethod(IndexCatalogEntry* btreeState,
-                                 std::unique_ptr<SortedDataInterface> btree)
-    : SortedDataIndexAccessMethod(btreeState, std::move(btree)) {}
+                                       std::unique_ptr<SortedDataInterface> btree)
+    : SortedDataIndexAccessMethod(btreeState, std::move(btree))
+{
+    _definition = VectorSearchDefinition::parse(
+                    {"VectorSearchDefinition Parser"},
+                    btreeState->descriptor()->getVectorSearchDefinition());
+    _index = std::make_shared<VectorIndexHNSW>(_indexCatalogEntry, _definition);
+    uassert(ErrorCodes::InternalError, "Out of memory while building hnsw index", _index);
+}
+
+void VectorAccessMethod::onClose(OperationContext* opCtx) {
+    _index->save(opCtx, _newInterface);
+    SortedDataIndexAccessMethod::onClose(opCtx);
+}
+
+Status VectorAccessMethod::onRecovery(OperationContext* opCtx,
+                                      const Collection* coll,
+                                      bool fromUnclean) {
+    bool needRebuild = false;
+    NamespaceString ns = _indexCatalogEntry->getNSSFromCatalog(opCtx);
+    const std::string& indexName = _indexCatalogEntry->descriptor()->indexName();
+    BSONObj def = _definition.toBSON();
+    Status res = _index->loadMetadata(opCtx, _newInterface);
+    if (!res.isOK()) {
+        LOGV2_WARNING(7000052,
+                      "Failed to load index metadata",
+                      "namespace"_attr = ns,
+                      "index"_attr = indexName,
+                      "status"_attr = res);
+        needRebuild = true;
+    } else {
+        Timestamp startPoint(_index->getLoadedTimestamp());
+        auto storageInterface = repl::StorageInterface::get(opCtx->getServiceContext());
+        auto endPoint = storageInterface->getRecoveryTimestamp(opCtx->getServiceContext());
+        LOGV2_INFO(7000052,
+                   "Check rebuld index by timestamp",
+                   "namespace"_attr = ns,
+                   "index"_attr = indexName,
+                   "saved oplog timestamp"_attr = startPoint,
+                   "current oplog timestamp"_attr = endPoint);
+        if (!endPoint) {
+            // no recovery timestamp
+            needRebuild = fromUnclean;
+        } else if (startPoint != endPoint) {
+            needRebuild = true;
+        }
+    }
+    if (!needRebuild) {
+        LOGV2_INFO(7000050,
+                   "Start to load vector index",
+                   "namespace"_attr = ns,
+                   "index"_attr = indexName,
+                   "definition"_attr = def);
+        Status res = _index->load(opCtx, _newInterface);
+        if (!res.isOK()) {
+            LOGV2_WARNING(7000053,
+                          "Failed to load index",
+                          "namespace"_attr = ns,
+                          "index"_attr = indexName,
+                          "status"_attr = res);
+            needRebuild = true;
+        }
+        LOGV2_INFO(7000051,
+                   "Finished to load vector index",
+                   "namespace"_attr = ns,
+                   "index"_attr = indexName,
+                   "definition"_attr = def);
+    }
+
+    if (needRebuild) {
+        LOGV2_INFO(7000054,
+                   "Start to rebuild index",
+                   "namespace"_attr = ns,
+                   "index"_attr = indexName,
+                   "definition"_attr = def);
+        Status res = _rebuild(opCtx, coll);
+        if (!res.isOK()) {
+            LOGV2_WARNING(7000055,
+                          "Failed to rebuild index",
+                          "namespace"_attr = ns,
+                          "index"_attr = indexName,
+                          "status"_attr = res);
+            return res;
+        }
+        LOGV2_INFO(7000056,
+                   "Finished to rebuild index",
+                   "namespace"_attr = ns,
+                   "index"_attr = indexName,
+                   "definition"_attr = def);
+    }
+    return SortedDataIndexAccessMethod::onRecovery(opCtx, coll, needRebuild);
+}
+
+void VectorAccessMethod::onFlush(OperationContext* opCtx) {
+    _index->save(opCtx, _newInterface);
+    SortedDataIndexAccessMethod::onFlush(opCtx);
+}
+
+void VectorAccessMethod::onBackup(OperationContext* opCtx) {
+    _index->save(opCtx, _newInterface);
+    SortedDataIndexAccessMethod::onBackup(opCtx);
+}
+
+void VectorAccessMethod::getStats(OperationContext* opCtx, MutableDocument& res) {
+    _index->getStats(opCtx, res);
+    SortedDataIndexAccessMethod::getStats(opCtx, res);
+}
+
+VectorIndexInterface::SearchResult
+VectorAccessMethod::searchKnn(OperationContext* opCtx,
+                              const VectorSearchSpec &request) {
+    const std::vector<double> origVec = request.getQueryVector();
+    // Check if dimension in query is the same with dimension in index definition
+    uassert(ErrorCodes::InternalError,
+            str::stream() << "Vector field is indexed with " << _definition.getNumDimensions()
+                          << " dimensions but queried with " << origVec.size(),
+            _definition.getNumDimensions() == static_cast<std::int32_t>(origVec.size()));
+
+    std::unique_ptr<float []> vec(new float[origVec.size()]);
+    uassert(ErrorCodes::InternalError,
+            str::stream() << "Out of memory while executing searchKnn", vec);
+
+    for (size_t i = 0; i < origVec.size(); i++) {
+        vec[i] = origVec[i];
+    }
+    return _index->search(opCtx, vec, request);
+}
 
 void VectorAccessMethod::doGetKeys(OperationContext* opCtx,
                                    const CollectionPtr& collection,
@@ -52,4 +266,245 @@ void VectorAccessMethod::doGetKeys(OperationContext* opCtx,
                                    KeyStringSet* multikeyMetadataKeys,
                                    MultikeyPaths* multikeyPaths,
                                    boost::optional<RecordId> id) const {}
+
+Status VectorAccessMethod::_onInsert(OperationContext* opCtx,
+                                     const CollectionPtr& collection,
+                                     const BSONObj& doc,
+                                     const RecordId& loc,
+                                     const InsertDeleteOptions& options) {
+    auto data = _generateVector(doc);
+    if (!data) {
+        return Status::OK();
+    }
+    return _index->insert(opCtx, collection, data, loc, options);
+}
+
+void VectorAccessMethod::_onRemove(OperationContext* opCtx,
+                                   const CollectionPtr& collection,
+                                   const BSONObj& doc,
+                                   const RecordId& loc,
+                                   const InsertDeleteOptions& options) {
+    _index->remove(opCtx, collection, loc, options);
+}
+
+Status VectorAccessMethod::_onUpdate(OperationContext* opCtx,
+                                     const CollectionPtr& collection,
+                                     const BSONObj& oldDoc,
+                                     const BSONObj& newDoc,
+                                     const RecordId& loc,
+                                     const InsertDeleteOptions& options) {
+    auto data = _generateVector(newDoc);
+    if (!data) {
+        return Status::OK();
+    }
+    return _index->update(opCtx, collection, data, loc, options);
+}
+
+std::unique_ptr<float[]> VectorAccessMethod::_generateVector(const BSONObj& doc) {
+    // Get path from keyPattern
+    auto keyPattern = _descriptor->keyPattern();
+    StringData elePath = keyPattern.firstElementFieldName();
+    BSONElement ele = doc.getField(elePath);
+    uassert(ErrorCodes::InternalError,
+            str::stream() << "Field " << elePath << " not found in record",
+            !ele.eoo());
+    if (ele.type() != BSONType::Array) {
+        // Ignore non-array field
+        return nullptr;
+    }
+    auto vect = ele.Array();
+    if (static_cast<std::int32_t>(vect.size()) != _definition.getNumDimensions()) {
+        // Ignore vector with wrong dimension
+        return nullptr;
+    }
+    auto data = getVector(vect);
+    uassert(ErrorCodes::InternalError,
+            str::stream() << "Out of memory while inserting vector", data);
+    return data;
+}
+
+Status VectorAccessMethod::_rebuild(OperationContext* opCtx,
+                                    const Collection* collection) {
+    invariant(collection);
+    _index->truncate(opCtx, _newInterface);
+    BulkBuilderImpl builder(this, 0, collection->ns().toString());
+    auto cursor = collection->getCursor(opCtx);
+    while (auto record = cursor->next()) {
+        BSONObj recordData = record->data.toBson();
+        RecordId loc = record->id;
+        Status res = builder.insert(opCtx, recordData, loc);
+        if (!res.isOK()) {
+            return res;
+        }
+    }
+    return builder.commit(opCtx);
+}
+
+Status VectorAccessMethod::insertForRebuild(OperationContext* opCtx,
+                                            const BSONObj& obj,
+                                            const RecordId& loc) {
+    auto data = _generateVector(obj);
+    if (!data) {
+        return Status::OK();
+    }
+    return _index->insertForRebuild(opCtx, data, loc);
+}
+
+std::unique_ptr<IndexAccessMethod::BulkBuilder> VectorAccessMethod::initiateBulk(
+    size_t maxMemoryUsageBytes,
+    const boost::optional<IndexStateInfo>& stateInfo,
+    StringData dbName) {
+    return stateInfo
+        ? std::make_unique<BulkBuilderImpl>(this, maxMemoryUsageBytes, *stateInfo, dbName)
+        : std::make_unique<BulkBuilderImpl>(this, maxMemoryUsageBytes, dbName);
+}
+
+VectorAccessMethod::BulkBuilderImpl::BulkBuilderImpl(SortedDataIndexAccessMethod* iam,
+                                                     size_t maxMemoryUsageBytes,
+                                                     StringData dbName)
+    : _iam(dynamic_cast<VectorAccessMethod*>(iam)),
+      _threadPool(_getThreadPoolOptions()) {
+    invariant(_iam);
+    countNewBuildInStats();
+}
+
+VectorAccessMethod::BulkBuilderImpl::BulkBuilderImpl(SortedDataIndexAccessMethod* iam,
+                                                     size_t maxMemoryUsageBytes,
+                                                     const IndexStateInfo& stateInfo,
+                                                     StringData dbName)
+    : _iam(dynamic_cast<VectorAccessMethod*>(iam)),
+      _keysInserted(stateInfo.getNumKeys().value_or(0)),
+      _threadPool(_getThreadPoolOptions()) {
+    invariant(_iam);
+    countResumedBuildInStats();
+}
+
+VectorAccessMethod::BulkBuilderImpl::~BulkBuilderImpl() {
+    if (_threadPoolStarted) {
+        _threadPool.shutdown();
+        _threadPool.join();
+        _threadPoolStarted = false;
+    }
+}
+
+Status VectorAccessMethod::BulkBuilderImpl::insert(
+    OperationContext* opCtx,
+    const CollectionPtr& collection,
+    const BSONObj& obj,
+    const RecordId& loc,
+    const InsertDeleteOptions& options,
+    const std::function<void()>& saveCursorBeforeWrite,
+    const std::function<void()>& restoreCursorAfterWrite) {
+    return insert(opCtx, obj, loc);
+}
+
+const MultikeyPaths& VectorAccessMethod::BulkBuilderImpl::getMultikeyPaths() const {
+    static MultikeyPaths empty;
+    return empty;
+}
+
+bool VectorAccessMethod::BulkBuilderImpl::isMultikey() const {
+    return false;
+}
+
+IndexStateInfo VectorAccessMethod::BulkBuilderImpl::persistDataForShutdown() {
+    IndexStateInfo stateInfo;
+    stateInfo.setNumKeys(_keysInserted);
+    return stateInfo;
+}
+
+Status VectorAccessMethod::BulkBuilderImpl::commit(
+    OperationContext* opCtx,
+    const CollectionPtr& collection,
+    bool dupsAllowed,
+    int32_t yieldIterations,
+    const KeyHandlerFn& onDuplicateKeyInserted,
+    const RecordIdHandlerFn& onDuplicateRecord) {
+    return commit(opCtx);
+}
+
+Status VectorAccessMethod::BulkBuilderImpl::insert(OperationContext* opCtx,
+                                                   const BSONObj& obj,
+                                                   const RecordId& loc) {
+    if (!_threadPoolStarted) {
+        _threadPool.startup();
+        _threadPoolStarted = true;
+    }
+    BSONObj record = obj.copy();
+    int64_t lastRemain = _threadPool.getStats().numPendingTasks;
+    static const int64_t kMaxRunningInsert = 10000;
+    static const int64_t kWaitRunningInsert = 2000;
+    static const int kWaitJobSec = 1;
+    if (lastRemain > kMaxRunningInsert) {
+        // too many unfinished jobs, wait for a while
+        (void)_threadPool.waitForIdle(kWaitRunningInsert, kWaitJobSec);
+    }
+    _threadPool.schedule([
+        this,
+        recordData = std::move(record),
+        recordID = std::move(loc)
+    ](Status status) mutable {
+        if (!status.isOK()) {
+            std::unique_lock<std::mutex> lock(_statusMutex);
+            if (_builderStatus.isOK()) {
+                _builderStatus = status;
+            }
+            return;
+        }
+        auto opCtx = Client::getCurrent()->getOperationContext();
+        status = _iam->insertForRebuild(opCtx, recordData, recordID);
+        if (!status.isOK()) {
+            std::unique_lock<std::mutex> lock(_statusMutex);
+            if (_builderStatus.isOK()) {
+                _builderStatus = status;
+            }
+        }
+    });
+    if (!_builderStatus.isOK()) {
+        return _builderStatus;
+    }
+    ++_keysInserted;
+    return Status::OK();
+}
+
+Status VectorAccessMethod::BulkBuilderImpl::commit(OperationContext* opCtx) {
+    const char* curopMessage = "Index Build: inserting keys into index";
+    ProgressMeterHolder pm;
+    {
+        stdx::unique_lock<Client> lk(*opCtx->getClient());
+        pm.set(CurOp::get(opCtx)->setProgress_inlock(curopMessage));
+        pm->reset( _keysInserted, 3, 1);
+    }
+    int64_t lastRemain = _threadPool.getStats().numPendingTasks;
+    pm.hit(_keysInserted - lastRemain);
+    while (!_threadPool.waitForIdle(3)) {
+        if (!_builderStatus.isOK()) {
+            break;
+        }
+        int64_t curRemain = _threadPool.getStats().numPendingTasks;
+        pm.hit(lastRemain - curRemain);
+        lastRemain = curRemain;
+    }
+    pm.finished();
+
+    if (_threadPoolStarted) {
+        _threadPool.shutdown();
+        _threadPool.join();
+        _threadPoolStarted = false;
+    }
+    if (!_builderStatus.isOK()) {
+        return _builderStatus;
+    }
+    return Status::OK();
+}
+
+ThreadPool::Options VectorAccessMethod::BulkBuilderImpl::_getThreadPoolOptions() {
+    ThreadPool::Options options;
+    options.poolName = "VectorIndexRebuild";
+    options.onCreateThread = [](const std::string& threadName) {
+        Client::initThread(threadName.c_str());
+    };
+    return options;
+}
+
 }  // namespace mongo

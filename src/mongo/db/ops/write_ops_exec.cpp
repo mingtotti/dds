@@ -27,10 +27,6 @@
  *    it in the license file.
  */
 
-#include "mongo/bson/timestamp.h"
-#include "mongo/db/namespace_string.h"
-#include "mongo/db/query/vector_search/vector_search_index.h"
-#include <algorithm>
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kWrite
 
 #include "mongo/platform/basic.h"
@@ -98,7 +94,6 @@
 #include "mongo/util/fail_point.h"
 #include "mongo/util/log_and_backoff.h"
 #include "mongo/util/scopeguard.h"
-#include "mongo/db/query/vector_search/vector_search_index.h"
 
 namespace mongo::write_ops_exec {
 class Atomic64Metric;
@@ -724,14 +719,6 @@ WriteResult performInserts(OperationContext* opCtx,
     invariant(!opCtx->lockState()->inAWriteUnitOfWork() ||
               (txnParticipant && opCtx->inMultiDocumentTransaction()));
 
-    // Register vector search index change for insert operations in transaction
-    if (txnParticipant && opCtx->inMultiDocumentTransaction()) {
-        if (!opCtx->recoveryUnit()->hasRegisteredChangeForVectorSearch()) {
-            opCtx->recoveryUnit()->
-                registerChangeForVectorSearch(std::make_unique<VectorSearchIndexChange>());
-        }
-    }
-
     auto& curOp = *CurOp::get(opCtx);
     ON_BLOCK_EXIT([&] {
         // This is the only part of finishCurOp we need to do for inserts because they reuse the
@@ -859,16 +846,6 @@ WriteResult performInserts(OperationContext* opCtx,
         }
     }
     invariant(batch.empty());
-
-    // Update vector index record create_ts and deleted_ts for Non-transaction mode
-    if ((!opCtx->lockState()->inAWriteUnitOfWork()) &&
-        (!opCtx->getCreatedNodeIDSets().empty() || !opCtx->getDeletedNodeIDSets().empty())) {
-        auto ns = wholeOp.getNamespace();
-        Timestamp ts{Date_t::now()};
-        AutoGetCollection coll{opCtx, ns, MODE_IX};
-        updateVectorSearchIndexTS(coll.getCollection(), opCtx, ns, ts);
-        opCtx->clearPendingNodeIDSets();
-    }
 
     return out;
 }
@@ -1136,14 +1113,6 @@ WriteResult performUpdates(OperationContext* opCtx,
               (txnParticipant && opCtx->inMultiDocumentTransaction()));
     uassertStatusOK(userAllowedWriteNS(opCtx, ns));
 
-    // Register vector search index change for update operations in transaction
-    if (txnParticipant && opCtx->inMultiDocumentTransaction()) {
-        if (!opCtx->recoveryUnit()->hasRegisteredChangeForVectorSearch()) {
-            opCtx->recoveryUnit()->
-                registerChangeForVectorSearch(std::make_unique<VectorSearchIndexChange>());
-        }
-    }
-
     const auto [disableDocumentValidation, fleCrudProcessed] =
         getDocumentValidationFlags(opCtx, wholeOp.getWriteCommandRequestBase());
 
@@ -1246,15 +1215,6 @@ WriteResult performUpdates(OperationContext* opCtx,
                 break;
             }
         }
-    }
-
-    // Update vector index record create_ts and deleted_ts for Non-transaction mode
-    if ((!opCtx->lockState()->inAWriteUnitOfWork()) &&
-        (!opCtx->getCreatedNodeIDSets().empty() || !opCtx->getDeletedNodeIDSets().empty())) {
-        Timestamp ts{Date_t::now()};
-        AutoGetCollection coll{opCtx, ns, MODE_IX};
-        updateVectorSearchIndexTS(coll.getCollection(), opCtx, ns, ts);
-        opCtx->clearPendingNodeIDSets();
     }
 
     return out;
@@ -1410,14 +1370,6 @@ WriteResult performDeletes(OperationContext* opCtx,
     const auto [disableDocumentValidation, fleCrudProcessed] =
         getDocumentValidationFlags(opCtx, wholeOp.getWriteCommandRequestBase());
 
-    // Register vector search index change for delete operations in transaction
-    if (txnParticipant && opCtx->inMultiDocumentTransaction()) {
-        if (!opCtx->recoveryUnit()->hasRegisteredChangeForVectorSearch()) {
-            opCtx->recoveryUnit()->
-                registerChangeForVectorSearch(std::make_unique<VectorSearchIndexChange>());
-        }
-    }
-
     DisableDocumentSchemaValidationIfTrue docSchemaValidationDisabler(opCtx,
                                                                       disableDocumentValidation);
 
@@ -1504,15 +1456,6 @@ WriteResult performDeletes(OperationContext* opCtx,
     if (MONGO_unlikely(hangAfterAllChildRemoveOpsArePopped.shouldFail())) {
         CurOpFailpointHelpers::waitWhileFailPointEnabled(
             &hangAfterAllChildRemoveOpsArePopped, opCtx, "hangAfterAllChildRemoveOpsArePopped");
-    }
-
-    // Update vector index record create_ts and deleted_ts for Non-transaction mode
-    if ((!opCtx->lockState()->inAWriteUnitOfWork()) &&
-        (!opCtx->getCreatedNodeIDSets().empty() || !opCtx->getDeletedNodeIDSets().empty())) {
-        Timestamp ts{Date_t::now()};
-        AutoGetCollection coll{opCtx, ns, MODE_IX};
-        updateVectorSearchIndexTS(coll.getCollection(), opCtx, ns, ts);
-        opCtx->clearPendingNodeIDSets();
     }
 
     return out;

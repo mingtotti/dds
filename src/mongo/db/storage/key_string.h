@@ -372,6 +372,17 @@ public:
         return TypeBits::fromBuffer(_version, &reader);
     }
 
+    BufReader getAfterKey() const {
+        return BufReader(_buffer.get() + _ksSize, _buffer.size() - _ksSize);
+    }
+
+    BufReader getExtraInfo() const {
+        BufReader reader(_buffer.get() + _ksSize, _buffer.size() - _ksSize);
+        TypeBits out(_version);
+        out.resetFromBuffer(&reader);
+        return BufReader(reader.pos(), reader.remaining());
+    }
+
     // Compute hash over key
     uint64_t hash(uint64_t seed = 0) const {
         return absl::hash_internal::CityHash64WithSeed(_buffer.get(), _buffer.size(), seed);
@@ -471,6 +482,7 @@ enum class BuildState {
     kEndAdded,               // Finished appedning BSON Elements.
     kAppendedRecordID,       // Finished appending a RecordID.
     kAppendedTypeBits,       // Finished appending a TypeBits.
+    kAppendedExtraInfo,      // Finished appending extra information.
     kReleased                // Released the buffer and so the buffer is no longer valid.
 };
 
@@ -494,6 +506,7 @@ public:
           _typeBits(version),
           _state(BuildState::kEmpty),
           _elemCount(0),
+          _ksSize(0),
           _ordering(ord),
           _discriminator(discriminator) {}
 
@@ -520,6 +533,7 @@ public:
           _typeBits(other.getTypeBits()),
           _state(other._state),
           _elemCount(other._elemCount),
+          _ksSize(other._ksSize),
           _ordering(other._ordering),
           _discriminator(other._discriminator) {
         resetFromBuffer(other.getBuffer(), other.getSize());
@@ -534,24 +548,33 @@ public:
      * buffer.
      */
     Value getValueCopy() {
-        _doneAppending();
+        if (0 == _ksSize) {
+            _doneAppending();
 
-        // Create a new buffer that is a concatenation of the KeyString and its TypeBits.
-        BufBuilder newBuf(_buffer().len() + _typeBits.getSize());
-        newBuf.appendBuf(_buffer().buf(), _buffer().len());
-        if (_typeBits.isAllZeros()) {
-            newBuf.appendChar(0);
+            // Create a new buffer that is a concatenation of the KeyString and its TypeBits.
+            BufBuilder newBuf(_buffer().len() + _typeBits.getSize());
+            newBuf.appendBuf(_buffer().buf(), _buffer().len());
+            if (_typeBits.isAllZeros()) {
+                newBuf.appendChar(0);
+            } else {
+                newBuf.appendBuf(_typeBits.getBuffer(), _typeBits.getSize());
+            }
+            // Note: this variable is needed to make sure that no method is called on 'newBuf'
+            // after a call on its 'release' method.
+            const size_t newBufLen = newBuf.len();
+            return {version, _buffer().len(), SharedBufferFragment(newBuf.release(), newBufLen)};
         } else {
-            newBuf.appendBuf(_typeBits.getBuffer(), _typeBits.getSize());
+            BufBuilder newBuf(_buffer().len());
+            newBuf.appendBuf(_buffer().buf(), _buffer().len());
+            return {version, _ksSize, SharedBufferFragment(newBuf.release(), newBuf.len())};
         }
-        // Note: this variable is needed to make sure that no method is called on 'newBuf'
-        // after a call on its 'release' method.
-        const size_t newBufLen = newBuf.len();
-        return {version, _buffer().len(), SharedBufferFragment(newBuf.release(), newBufLen)};
     }
 
     void appendRecordId(RecordId loc);
     void appendTypeBits(const TypeBits& bits);
+
+    void appendExtraInfo(const void* extraInfo, size_t extraInfoSize);
+    void setExtraInfo(const void* extraInfo, size_t extraInfoSize);
 
     /*
      * Function 'f' will be applied to all string elements contained in 'elem'.
@@ -596,6 +619,7 @@ public:
         _typeBits.reset();
 
         _elemCount = 0;
+        _ksSize = 0;
         _ordering = ord;
         _discriminator = discriminator;
         _transition(BuildState::kEmpty);
@@ -628,6 +652,7 @@ public:
     void setTypeBits(const TypeBits& typeBits) {
         invariant(_state != BuildState::kReleased);
         _typeBits = typeBits;
+        _ksSize = 0;
     }
 
     const TypeBits& getTypeBits() const {
@@ -747,11 +772,15 @@ protected:
                 invariant(to == BuildState::kAppendedRecordID || to == BuildState::kReleased);
                 break;
             case BuildState::kAppendedRecordID:
-                invariant(to == BuildState::kAppendedTypeBits || to == BuildState::kReleased ||
-                          to == BuildState::kAppendedRecordID);
+                invariant(to == BuildState::kAppendedTypeBits || to == BuildState::kAppendedExtraInfo ||
+                          to == BuildState::kReleased || to == BuildState::kAppendedRecordID);
                 break;
             case BuildState::kAppendedTypeBits:
-                invariant(to == BuildState::kAppendedRecordID || to == BuildState::kReleased);
+                invariant(to == BuildState::kAppendedRecordID || to == BuildState::kAppendedExtraInfo ||
+                          to == BuildState::kReleased);
+                break;
+            case BuildState::kAppendedExtraInfo:
+                invariant(to == BuildState::kAppendedExtraInfo || to == BuildState::kReleased);
                 break;
             case BuildState::kReleased:
                 invariant(to == BuildState::kEmpty);
@@ -796,6 +825,7 @@ protected:
     TypeBits _typeBits;
     BuildState _state;
     int _elemCount;
+    int32_t _ksSize;
     Ordering _ordering;
     Discriminator _discriminator;
 };
@@ -847,13 +877,15 @@ public:
      * Builder.
      */
     Value release() {
-        int32_t ksSize = _appendTypeBits();
+        if (0 == _ksSize) {
+            _ksSize = _appendTypeBits();
+        }
         _transition(BuildState::kReleased);
 
         // Note: this variable is needed to make sure that no method is called on '_bufferBuilder'
         // after a call on its 'release' method.
         const size_t bufLen = _bufferBuilder.len();
-        return {version, ksSize, SharedBufferFragment(_bufferBuilder.release(), bufLen)};
+        return {version, _ksSize, SharedBufferFragment(_bufferBuilder.release(), bufLen)};
     }
 
 protected:
@@ -884,9 +916,11 @@ public:
     PooledBuilder(const PooledBuilder&) = delete;
 
     Value release() {
-        int32_t ksSize = _appendTypeBits();
+        if (0 == _ksSize) {
+            _ksSize = _appendTypeBits();
+        }
         _transition(BuildState::kReleased);
-        return {version, ksSize, _bufferBuilder.done()};
+        return {version, _ksSize, _bufferBuilder.done()};
     }
 
 public:

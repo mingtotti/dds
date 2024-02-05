@@ -710,15 +710,6 @@ Status MultiIndexBlock::_insert(OperationContext* opCtx,
     }
 
     for (size_t i = 0; i < _indexes.size(); i++) {
-        if (_indexes[i].block) {
-            const IndexCatalogEntry* ice = _indexes[i].block->getEntry(opCtx, collection);
-            const IndexDescriptor* desc = ice ? ice->descriptor() : nullptr;
-            if (desc && (IndexType::INDEX_VECTOR == desc->getIndexType())) {
-                auto index = ice->vectorSearchIndex();
-                auto rs = index->insert(opCtx, doc, desc, loc);
-            }
-        }
-
         if (_indexes[i].filterExpression && !_indexes[i].filterExpression->matchesBSON(doc)) {
             continue;
         }

@@ -76,6 +76,7 @@ struct TrialStats;
 struct GroupStats;
 struct DocumentSourceCursorStats;
 struct DocumentSourceLookupStats;
+struct DocumentSourceVectorSearchStats;
 struct UnionWithStats;
 struct DocumentSourceFacetStats;
 struct UnpackTimeseriesBucketStats;
@@ -136,6 +137,7 @@ public:
     virtual void visit(tree_walker::MaybeConstPtr<IsConst, GroupStats> stats) = 0;
     virtual void visit(tree_walker::MaybeConstPtr<IsConst, DocumentSourceCursorStats> stats) = 0;
     virtual void visit(tree_walker::MaybeConstPtr<IsConst, DocumentSourceLookupStats> stats) = 0;
+    virtual void visit(tree_walker::MaybeConstPtr<IsConst, DocumentSourceVectorSearchStats> stats) = 0;
     virtual void visit(tree_walker::MaybeConstPtr<IsConst, UnionWithStats> stats) = 0;
     virtual void visit(tree_walker::MaybeConstPtr<IsConst, DocumentSourceFacetStats> stats) = 0;
     virtual void visit(tree_walker::MaybeConstPtr<IsConst, UnpackTimeseriesBucketStats> stats) = 0;
@@ -190,6 +192,7 @@ struct PlanStatsVisitorBase : public PlanStatsVisitor<IsConst> {
     void visit(tree_walker::MaybeConstPtr<IsConst, GroupStats> stats) override {}
     void visit(tree_walker::MaybeConstPtr<IsConst, DocumentSourceCursorStats> stats) override {}
     void visit(tree_walker::MaybeConstPtr<IsConst, DocumentSourceLookupStats> stats) override {}
+    void visit(tree_walker::MaybeConstPtr<IsConst, DocumentSourceVectorSearchStats> stats) override {}
     void visit(tree_walker::MaybeConstPtr<IsConst, UnionWithStats> stats) override {}
     void visit(tree_walker::MaybeConstPtr<IsConst, DocumentSourceFacetStats> stats) override {}
     void visit(tree_walker::MaybeConstPtr<IsConst, UnpackTimeseriesBucketStats> stats) override {}

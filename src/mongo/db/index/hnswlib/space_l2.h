@@ -249,6 +249,10 @@ class L2Space : public SpaceInterface<float> {
         return &dim_;
     }
 
+    float normalize(float dist) {
+        return 1.0 / (1.0 + dist);
+    }
+
     SpaceInterface* copy() {
         return new L2Space(dim_);
     }
@@ -325,6 +329,10 @@ class L2SpaceI : public SpaceInterface<int> {
 
     SpaceInterface* copy() {
         return new L2SpaceI(dim_);
+    }
+
+    int normalize(int dist) {
+        return dist;
     }
 
     ~L2SpaceI() {}

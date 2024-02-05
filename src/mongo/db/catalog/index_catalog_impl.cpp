@@ -51,6 +51,7 @@
 #include "mongo/db/field_ref.h"
 #include "mongo/db/fts/fts_spec.h"
 #include "mongo/db/index/index_access_method.h"
+#include "mongo/db/index/index_cache_manager.h"
 #include "mongo/db/index/index_descriptor.h"
 #include "mongo/db/index/s2_access_method.h"
 #include "mongo/db/index/s2_bucket_access_method.h"
@@ -270,6 +271,15 @@ Status IndexCatalogImpl::init(OperationContext* opCtx, Collection* collection) {
 
     CollectionQueryInfo::get(collection).init(opCtx, collection);
     return Status::OK();
+}
+
+void IndexCatalogImpl::onClose(OperationContext* opCtx) {
+    for (auto& entry : _readyIndexes) {
+        entry->accessMethod()->onClose(opCtx);
+        if (entry->accessMethod()->needCache()) {
+            IndexCacheManager::get(opCtx)->unregisterIndex(entry->getIdent());
+        }
+    }
 }
 
 std::unique_ptr<IndexCatalog::IndexIterator> IndexCatalogImpl::getIndexIterator(
@@ -568,7 +578,9 @@ IndexCatalogEntry* IndexCatalogImpl::createIndexEntry(OperationContext* opCtx,
     bool isUpdateMetadata = CreateIndexEntryFlags::kUpdateMetadata & flags;
     if (isUpdateMetadata) {
         bool isForceUpdateMetadata = CreateIndexEntryFlags::kForceUpdateMetadata & flags;
-        engine->getEngine()->alterIdentMetadata(opCtx, ident, desc, isForceUpdateMetadata);
+        static const std::string kEmptyString;
+        static const std::map<std::string, std::any> kEmptyMap;
+        engine->getEngine()->alterIdentMetadata(opCtx, ident, desc, kEmptyString, kEmptyMap, isForceUpdateMetadata);
     }
 
     if (!frozen) {
@@ -598,6 +610,9 @@ IndexCatalogEntry* IndexCatalogImpl::createIndexEntry(OperationContext* opCtx,
                 CollectionIndexUsageTrackerDecoration::get(collectionDecorations)
                     .unregisterIndex(indexName);
             });
+    }
+    if (save->accessMethod()->needCache()) {
+        IndexCacheManager::get(opCtx)->registerIndex(save->shared_from_this());
     }
 
     return save;
@@ -1322,6 +1337,10 @@ Status IndexCatalogImpl::dropIndexEntry(OperationContext* opCtx,
         .unregisterIndex(indexName);
     _deleteIndexFromDisk(opCtx, collection, indexName, entry->getSharedIdent());
 
+    if (entry->accessMethod()->needCache()) {
+        IndexCacheManager::get(opCtx)->unregisterIndex(entry->getIdent());
+    }
+
     return Status::OK();
 }
 
@@ -1539,26 +1558,9 @@ Status IndexCatalogImpl::_indexRecords(OperationContext* opCtx,
         return Status::OK();
     }
 
-    auto retStatus = Status::OK();
-    auto updateVectotSearchIndex = [bsonRecords, index, opCtx] {
-        for (auto bsonRecord : bsonRecords) {
-            // Build vector index for current record
-            auto desc = index->descriptor();
-            if (desc && IndexType::INDEX_VECTOR == desc->getIndexType()) {
-                auto idx = index->vectorSearchIndex();
-                auto rs = idx->insert(opCtx, *bsonRecord.docPtr,
-                    desc, bsonRecord.id);
-            }
-        }
-    };
-
     const MatchExpression* filter = index->getFilterExpression();
     if (!filter) {
-        auto retStatus = _indexFilteredRecords(opCtx, coll, index, bsonRecords, keysInsertedOut);
-        if (retStatus.isOK()) {
-            updateVectotSearchIndex();
-        }
-        return retStatus;
+        return _indexFilteredRecords(opCtx, coll, index, bsonRecords, keysInsertedOut);
     }
 
     std::vector<BsonRecord> filteredBsonRecords;
@@ -1568,11 +1570,7 @@ Status IndexCatalogImpl::_indexRecords(OperationContext* opCtx,
         }
     }
 
-    retStatus = _indexFilteredRecords(opCtx, coll, index, filteredBsonRecords, keysInsertedOut);
-    if (retStatus.isOK()) {
-        updateVectotSearchIndex();
-    }
-    return retStatus;
+    return _indexFilteredRecords(opCtx, coll, index, filteredBsonRecords, keysInsertedOut);
 }
 
 Status IndexCatalogImpl::_updateRecord(OperationContext* const opCtx,
@@ -1596,16 +1594,6 @@ Status IndexCatalogImpl::_updateRecord(OperationContext* const opCtx,
 
     if (!status.isOK())
         return status;
-
-    auto desc = index->descriptor();
-    if (desc && IndexType::INDEX_VECTOR == desc->getIndexType()) {
-        auto keyPattern = desc->keyPattern();
-        auto path = keyPattern.firstElementFieldName();
-        if (newDoc.hasField(path)) { // Make sure current record include path
-            auto idx = index->vectorSearchIndex();
-            auto rs = idx->update(opCtx, oldDoc, newDoc, desc, recordId);
-        }
-    }
 
     *keysInsertedOut += keysInserted;
     *keysDeletedOut += keysDeleted;
@@ -1645,16 +1633,6 @@ void IndexCatalogImpl::_unindexRecord(OperationContext* opCtx,
                                   options,
                                   keysDeletedOut,
                                   checkRecordId);
-
-    auto desc = entry->descriptor();
-    if (desc && IndexType::INDEX_VECTOR == desc->getIndexType()) {
-        auto keyPattern = desc->keyPattern();
-        auto path = keyPattern.firstElementFieldName();
-        if (obj.hasField(path)) { // Make sure current record include path
-            auto idx = entry->vectorSearchIndex();
-            auto rs = idx->remove(opCtx, obj, desc, loc);
-        }
-    }
 }
 
 Status IndexCatalogImpl::indexRecords(OperationContext* opCtx,

@@ -29,6 +29,7 @@
 
 #pragma once
 
+#include <any>
 #include <memory>
 #include <string>
 #include <vector>
@@ -186,7 +187,16 @@ public:
     virtual void alterIdentMetadata(OperationContext* opCtx,
                                     StringData ident,
                                     const IndexDescriptor* desc,
+                                    const std::string& extraInfoField,
+                                    const std::map<std::string, std::any>& extraInfoMap,
                                     bool isForceUpdateMetadata) {}
+
+    virtual StatusWith<std::map<std::string, std::any>>
+            getExtraInfoFromIdentMetadata(OperationContext* opCtx,
+                                          StringData ident,
+                                          const std::string& extraField) const {
+        return Status::OK();
+    }
 
     /**
      * See StorageEngine::flushAllFiles for details

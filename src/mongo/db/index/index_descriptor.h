@@ -39,7 +39,6 @@
 #include "mongo/db/index/multikey_paths.h"
 #include "mongo/db/index_names.h"
 #include "mongo/db/jsobj.h"
-#include "mongo/db/query/vector_search/vector_search_index.h"
 
 namespace mongo {
 

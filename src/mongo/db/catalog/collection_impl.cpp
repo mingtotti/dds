@@ -27,7 +27,6 @@
  *    it in the license file.
  */
 
-#include "mongo/db/query/vector_search/vector_search_index.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kStorage
 
 #include "mongo/platform/basic.h"
@@ -553,6 +552,10 @@ void CollectionImpl::init(OperationContext* opCtx) {
 
     getIndexCatalog()->init(opCtx, this).transitional_ignore();
     _initialized = true;
+}
+
+void CollectionImpl::onClose(OperationContext* opCtx) {
+    getIndexCatalog()->onClose(opCtx);
 }
 
 bool CollectionImpl::isInitialized() const {

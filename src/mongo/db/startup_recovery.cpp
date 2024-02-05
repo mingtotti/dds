@@ -520,6 +520,14 @@ void startupRepair(OperationContext* opCtx, StorageEngine* storageEngine) {
         uassertStatusOK(ensureCollectionProperties(opCtx, db, EnsureIndexPolicy::kBuildMissing));
     });
 
+    Status res = storageEngine->onRecovery(opCtx, false);
+    if (!res.isOK()) {
+        LOGV2_ERROR(7000055,
+                    "Failed to recovery from storage engine",
+                    "status"_attr = res);
+        uassertStatusOK(res);
+    }
+
     if (MONGO_unlikely(exitBeforeRepairInvalidatesConfig.shouldFail())) {
         LOGV2(21008, "Exiting because 'exitBeforeRepairInvalidatesConfig' fail point was set.");
         quickExit(EXIT_ABRUPT);
@@ -550,7 +558,9 @@ void startupRepair(OperationContext* opCtx, StorageEngine* storageEngine) {
 }
 
 // Perform startup procedures for read-only mode.
-void startupRecoveryReadOnly(OperationContext* opCtx, StorageEngine* storageEngine) {
+void startupRecoveryReadOnly(OperationContext* opCtx,
+                             StorageEngine* storageEngine,
+                             StorageEngine::LastShutdownState lastShutdownState) {
     invariant(!storageGlobalParams.repair);
 
     setReplSetMemberInStandaloneMode(opCtx, StartupRecoveryMode::kAuto);
@@ -561,6 +571,15 @@ void startupRecoveryReadOnly(OperationContext* opCtx, StorageEngine* storageEngi
         // Ensures all collections meet requirements such as having _id indexes.
         uassertStatusOK(ensureCollectionProperties(opCtx, db, EnsureIndexPolicy::kError));
     });
+
+    bool fromUnclean = lastShutdownState == StorageEngine::LastShutdownState::kUnclean;
+    Status res = storageEngine->onRecovery(opCtx, fromUnclean);
+    if (!res.isOK()) {
+        LOGV2_ERROR(7000055,
+                    "Failed to recovery from storage engine",
+                    "status"_attr = res);
+        uassertStatusOK(res);
+    }
 }
 
 // Perform routine startup recovery procedure.
@@ -610,6 +629,15 @@ void startupRecovery(OperationContext* opCtx,
             db->clearTmpCollections(opCtx);
         }
     });
+
+    bool fromUnclean = lastShutdownState == StorageEngine::LastShutdownState::kUnclean;
+    Status res = storageEngine->onRecovery(opCtx, fromUnclean);
+    if (!res.isOK()) {
+        LOGV2_ERROR(7000055,
+                    "Failed to recovery from storage engine",
+                    "status"_attr = res);
+        uassertStatusOK(res);
+    }
 }
 
 }  // namespace
@@ -641,7 +669,7 @@ void repairAndRecoverDatabases(OperationContext* opCtx,
     if (storageGlobalParams.repair) {
         startupRepair(opCtx, storageEngine);
     } else if (storageGlobalParams.readOnly) {
-        startupRecoveryReadOnly(opCtx, storageEngine);
+        startupRecoveryReadOnly(opCtx, storageEngine, lastShutdownState);
     } else {
         startupRecovery(opCtx, storageEngine, lastShutdownState, StartupRecoveryMode::kAuto);
     }

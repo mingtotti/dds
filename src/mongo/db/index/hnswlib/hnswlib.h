@@ -2,7 +2,6 @@
 
 // https://github.com/nmslib/hnswlib/pull/508
 // This allows others to provide their own error stream (e.g. RcppHNSW)
-#include <bits/types/time_t.h>
 #ifndef HNSWLIB_ERR_OVERRIDE
   #define HNSWERR std::cerr
 #else
@@ -127,6 +126,11 @@ static bool AVX512Capable() {
 #include <set>
 
 namespace hnswlib {
+typedef unsigned int tableint;
+typedef unsigned long long timestamp;
+constexpr timestamp kInvalidTimestamp = 0;
+constexpr timestamp kMinTimestamp = 1;
+constexpr timestamp kMaxTimestamp = std::numeric_limits<timestamp>::max();
 typedef size_t labeltype;
 
 // This can be extended to store state for filtering (e.g. from a std::set)
@@ -184,7 +188,9 @@ class SpaceInterface {
     virtual DISTFUNC<MTYPE> get_dist_func() = 0;
 
     virtual void *get_dist_func_param() = 0;
-    
+
+    virtual MTYPE normalize(MTYPE dist) = 0;
+
     virtual SpaceInterface* copy() = 0;
 
     virtual ~SpaceInterface() {}
@@ -193,21 +199,21 @@ class SpaceInterface {
 template<typename dist_t>
 class AlgorithmInterface {
  public:
-    virtual void addPoint(const void *datapoint, labeltype label, bool replace_deleted = false) = 0;
+    virtual tableint addPoint(const void *datapoint, labeltype label, bool replace_deleted = false) = 0;
 
     virtual std::priority_queue<std::pair<dist_t, labeltype>>
         searchKnn(const void*, size_t,
-                  const std::set<size_t>&,
-                  const std::set<size_t>&,
-                  time_t,
+                  const std::set<tableint>&,
+                  const std::set<tableint>&,
+                  timestamp,
                   BaseFilterFunctor* isIdAllowed = nullptr) const = 0;
 
     // Return k nearest neighbor in the order of closer fist
     virtual std::vector<std::pair<dist_t, labeltype>>
         searchKnnCloserFirst(const void* query_data, size_t k,
-                             const std::set<size_t>& createdLabels,
-                             const std::set<size_t>& deletedLabels,
-                             time_t trans_ts,
+                             const std::set<tableint>& createdLabels,
+                             const std::set<tableint>& deletedLabels,
+                             timestamp trans_ts,
                              BaseFilterFunctor* isIdAllowed = nullptr) const;
 
     virtual void saveIndex(const std::string &location) = 0;
@@ -218,9 +224,9 @@ class AlgorithmInterface {
 template<typename dist_t>
 std::vector<std::pair<dist_t, labeltype>>
 AlgorithmInterface<dist_t>::searchKnnCloserFirst(const void* query_data, size_t k,
-                                                 const std::set<size_t>& createdLabels,
-                                                 const std::set<size_t>& deletedLabels,
-                                                 time_t trans_ts,
+                                                 const std::set<tableint>& createdLabels,
+                                                 const std::set<tableint>& deletedLabels,
+                                                 timestamp trans_ts,
                                                  BaseFilterFunctor* isIdAllowed) const {
     std::vector<std::pair<dist_t, labeltype>> result;
 

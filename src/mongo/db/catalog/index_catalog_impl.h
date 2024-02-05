@@ -67,6 +67,8 @@ public:
     // must be called before used
     Status init(OperationContext* opCtx, Collection* collection) override;
 
+    void onClose(OperationContext* opCtx) override;
+
     // ---- accessors -----
 
     bool haveAnyIndexes() const override;

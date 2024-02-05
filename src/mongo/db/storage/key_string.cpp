@@ -558,6 +558,25 @@ void BuilderBase<BufferT>::appendRecordId(RecordId loc) {
 }
 
 template <class BufferT>
+void BuilderBase<BufferT>::appendExtraInfo(const void* extraInfo, size_t extraInfoSize) {
+    if (BuildState::kAppendedExtraInfo != _state &&
+        BuildState::kAppendedTypeBits != _state) {
+        _ksSize = _appendTypeBits();
+        _transition(BuildState::kAppendedTypeBits);
+    }
+    _transition(BuildState::kAppendedExtraInfo);
+    _appendBytes(extraInfo, extraInfoSize, false);
+}
+
+template <class BufferT>
+void BuilderBase<BufferT>::setExtraInfo(const void* extraInfo, size_t extraInfoSize) {
+    if (0 == _ksSize) {
+        _ksSize = _appendTypeBits();
+    }
+    _appendBytes(extraInfo, extraInfoSize, false);
+}
+
+template <class BufferT>
 void BuilderBase<BufferT>::_appendRecordIdLong(int64_t val) {
     // The RecordId encoding must be able to determine the full length starting from the last
     // byte, without knowing where the first byte is since it is stored at the end of a

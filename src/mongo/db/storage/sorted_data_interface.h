@@ -133,6 +133,10 @@ public:
         return Status::OK();
     }
 
+    virtual Status truncateAll(OperationContext* opCtx) {
+        return Status::OK();
+    }
+
     //
     // Information about the tree
     //

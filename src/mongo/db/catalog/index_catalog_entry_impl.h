@@ -111,9 +111,7 @@ public:
 
     void setIsReady(bool newIsReady) final;
 
-    void setDropped() final {
-        _isDropped.store(true);
-    }
+    void setDropped() final;
 
     bool isDropped() const final {
         return _isDropped.load();
@@ -187,8 +185,6 @@ public:
      */
     void setMinimumVisibleSnapshot(Timestamp newMinimumVisibleSnapshot) final;
 
-    std::shared_ptr<VectorSearchIndex> vectorSearchIndex() const final;
-
 private:
     /**
      * Sets this index to be multikey when we are running inside a multi-document transaction.
@@ -246,8 +242,5 @@ private:
     // Used to improve lookups without having to search for the index name
     // accessing the collection metadata.
     int _indexOffset;
-
-    // VectorSearchIndex
-    std::shared_ptr<VectorSearchIndex> _vectorIndex;
 };
 }  // namespace mongo
