@@ -79,6 +79,7 @@ public:
 
 private:
     std::tuple<std::int64_t, std::int64_t> _getLocksUsedLastPeriod();
+    void _dismissRisk();
 
 private:
     AtomicWord<int> _lastTargetWriteTicketsPermitted{0};

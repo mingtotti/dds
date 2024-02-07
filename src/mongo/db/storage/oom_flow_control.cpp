@@ -104,24 +104,16 @@ void OOMFlowControl::updateNumTickets() {
     auto isLockUsed = _lastPeriodISLocksAcquired.loadRelaxed();
     if (softLimit == 0 ||
         curType == OOMFlowControlOperationType::kNone) {
-        _lastTargetWriteTicketsPermitted.store(FlowControl::kMaxTickets);
-        _lastTargetReadTicketsPermitted.store(FlowControl::kMaxTickets);
+        _dismissRisk();
         return;
     }
     if (!MallocExtension::instance()->GetNumericProperty("generic.heap_size", &usedSizeFromTCMalloc)) {
-        _lastTargetWriteTicketsPermitted.store(FlowControl::kMaxTickets);
-        _lastTargetReadTicketsPermitted.store(FlowControl::kMaxTickets);
+        _dismissRisk();
         return;
     }
     usedSize = usedSizeFromTCMalloc >> 20;
     if (usedSize <= softLimit) {
-        if (_isUnderOOMRisk.load()) {
-            _isUnderOOMRisk.store(false);
-            _isUnderOOMRiskTimeMicros.fetchAndAddRelaxed(1000000);
-            resetTCMallocParameters();
-        }
-        _lastTargetWriteTicketsPermitted.store(FlowControl::kMaxTickets);
-        _lastTargetReadTicketsPermitted.store(FlowControl::kMaxTickets);
+        _dismissRisk();
         return;
     }
     if (!_isUnderOOMRisk.load()) {
@@ -201,6 +193,16 @@ std::tuple<std::int64_t, std::int64_t> OOMFlowControl::_getLocksUsedLastPeriod()
     _lastPeriodIXLocksAcquired.store(ixRet);
     _lastPeriodISLocksAcquired.store(isRet);
     return std::make_tuple(ixRet, isRet);
+}
+
+void OOMFlowControl::_dismissRisk() {
+    if (_isUnderOOMRisk.load()) {
+        _isUnderOOMRisk.store(false);
+        _isUnderOOMRiskTimeMicros.fetchAndAddRelaxed(1000000);
+        resetTCMallocParameters();
+    }
+    _lastTargetWriteTicketsPermitted.store(FlowControl::kMaxTickets);
+    _lastTargetReadTicketsPermitted.store(FlowControl::kMaxTickets);
 }
 
 }  // namespace mongo
