@@ -85,7 +85,6 @@
 #include "mongo/util/fail_point.h"
 #include "mongo/util/represent_as.h"
 #include "mongo/util/str.h"
-#include "mongo/db/query/vector_search/vector_search_common.h"
 
 namespace mongo {
 
@@ -641,11 +640,6 @@ StatusWith<BSONObj> IndexCatalogImpl::createIndexOnEmptyCollection(OperationCont
 
     // sanity check
     invariant(collection->isIndexReady(descriptor->indexName()));
-
-    if (IndexType::INDEX_VECTOR == descriptor->getIndexType()) {
-        createHNSWIndex(opCtx, indexBuildBlock);
-        saveHNSWIndexData(opCtx, descriptor->indexName(), collection->uuid());
-    }
 
     return spec;
 }
@@ -1545,34 +1539,40 @@ Status IndexCatalogImpl::_indexRecords(OperationContext* opCtx,
         return Status::OK();
     }
 
-    const MatchExpression* filter = index->getFilterExpression();
-    if (!filter) {
+    auto retStatus = Status::OK();
+    auto updateVectotSearchIndex = [bsonRecords, index, opCtx] {
         for (auto bsonRecord : bsonRecords) {
             // Build vector index for current record
             auto desc = index->descriptor();
             if (desc && IndexType::INDEX_VECTOR == desc->getIndexType()) {
-                addHNSWIndexRecord(opCtx, *bsonRecord.docPtr,
-                    desc, coll->uuid(), bsonRecord.id);
+                auto idx = index->vectorSearchIndex();
+                auto rs = idx->insert(opCtx, *bsonRecord.docPtr,
+                    desc, bsonRecord.id);
             }
         }
-        return _indexFilteredRecords(opCtx, coll, index, bsonRecords, keysInsertedOut);
+    };
+
+    const MatchExpression* filter = index->getFilterExpression();
+    if (!filter) {
+        auto retStatus = _indexFilteredRecords(opCtx, coll, index, bsonRecords, keysInsertedOut);
+        if (retStatus.isOK()) {
+            updateVectotSearchIndex();
+        }
+        return retStatus;
     }
 
     std::vector<BsonRecord> filteredBsonRecords;
     for (auto bsonRecord : bsonRecords) {
         if (filter->matchesBSON(*(bsonRecord.docPtr))) {
             filteredBsonRecords.push_back(bsonRecord);
-
-            // Build vector index for current record
-            auto desc = index->descriptor();
-            if (desc && IndexType::INDEX_VECTOR == desc->getIndexType()) {
-                addHNSWIndexRecord(opCtx, *bsonRecord.docPtr,
-                    desc, coll->uuid(), bsonRecord.id);
-            }
         }
     }
 
-    return _indexFilteredRecords(opCtx, coll, index, filteredBsonRecords, keysInsertedOut);
+    retStatus = _indexFilteredRecords(opCtx, coll, index, filteredBsonRecords, keysInsertedOut);
+    if (retStatus.isOK()) {
+        updateVectotSearchIndex();
+    }
+    return retStatus;
 }
 
 Status IndexCatalogImpl::_updateRecord(OperationContext* const opCtx,
@@ -1596,6 +1596,16 @@ Status IndexCatalogImpl::_updateRecord(OperationContext* const opCtx,
 
     if (!status.isOK())
         return status;
+
+    auto desc = index->descriptor();
+    if (desc && IndexType::INDEX_VECTOR == desc->getIndexType()) {
+        auto keyPattern = desc->keyPattern();
+        auto path = keyPattern.firstElementFieldName();
+        if (newDoc.hasField(path)) { // Make sure current record include path
+            auto idx = index->vectorSearchIndex();
+            auto rs = idx->update(opCtx, oldDoc, newDoc, desc, recordId);
+        }
+    }
 
     *keysInsertedOut += keysInserted;
     *keysDeletedOut += keysDeleted;
@@ -1635,13 +1645,14 @@ void IndexCatalogImpl::_unindexRecord(OperationContext* opCtx,
                                   options,
                                   keysDeletedOut,
                                   checkRecordId);
-                                  
+
     auto desc = entry->descriptor();
     if (desc && IndexType::INDEX_VECTOR == desc->getIndexType()) {
         auto keyPattern = desc->keyPattern();
         auto path = keyPattern.firstElementFieldName();
         if (obj.hasField(path)) { // Make sure current record include path
-            deleteHNSWIndexRecord(opCtx, collection->uuid(), obj, desc, loc);
+            auto idx = entry->vectorSearchIndex();
+            auto rs = idx->remove(opCtx, obj, desc, loc);
         }
     }
 }

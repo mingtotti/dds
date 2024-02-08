@@ -54,7 +54,6 @@
 #include "mongo/db/service_context.h"
 #include "mongo/logv2/log.h"
 #include "mongo/util/visit_helper.h"
-#include "mongo/db/query/vector_search/vector_search_common.h"
 
 namespace mongo {
 namespace {
@@ -234,6 +233,7 @@ Status dropIndexByDescriptor(OperationContext* opCtx,
         return Status(ErrorCodes::InvalidOptions, "cannot drop _id index");
     }
 
+
     // Support dropping unfinished indexes, but only if the index is 'frozen'. These indexes only
     // exist in standalone mode.
     auto entry = indexCatalog->getEntry(desc);
@@ -326,10 +326,6 @@ void dropReadyIndexes(OperationContext* opCtx,
                                                                              collection->uuid(),
                                                                              desc->indexName(),
                                                                              desc->infoObj());
-                    // Drop HNSW vector indexes in memory and disk
-                    if (IndexType::INDEX_VECTOR == desc->getIndexType()) {
-                        dropHNSWIndexData(opCtx, collection->uuid(), desc->indexName());
-                    }
                 });
 
             reply->setMsg("non-_id indexes and non-shard key indexes dropped for collection"_sd);
@@ -341,10 +337,6 @@ void dropReadyIndexes(OperationContext* opCtx,
                                                                              collection->uuid(),
                                                                              desc->indexName(),
                                                                              desc->infoObj());
-                    // Drop HNSW vector indexes in memory and disk
-                    if (IndexType::INDEX_VECTOR == desc->getIndexType()) {
-                        dropHNSWIndexData(opCtx, collection->uuid(), desc->indexName());
-                    }
                 });
 
             reply->setMsg("non-_id indexes dropped for collection"_sd);
@@ -369,11 +361,6 @@ void dropReadyIndexes(OperationContext* opCtx,
         if (!desc) {
             uasserted(ErrorCodes::IndexNotFound,
                       str::stream() << "index not found with name [" << indexName << "]");
-        }
-
-        // Drop HNSW vector indexes in memory and disk
-        if (IndexType::INDEX_VECTOR == desc->getIndexType()) {
-            dropHNSWIndexData(opCtx, collection->uuid(), desc->indexName());
         }
         uassertStatusOK(dropIndexByDescriptor(opCtx, collection, indexCatalog, desc));
     }

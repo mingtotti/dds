@@ -82,6 +82,22 @@ bool RecoveryUnit::hasRegisteredChangeForCatalogVisibility() {
     return _changeForCatalogVisibility.get();
 }
 
+void RecoveryUnit::registerChangeForVectorSearch(std::unique_ptr<Change> change) {
+    validateInUnitOfWork();
+    invariant(!_vectorSearchIndex);
+    _vectorSearchIndex = std::move(change);
+}
+
+bool RecoveryUnit::hasRegisteredChangeForVectorSearch() {
+    // validateInUnitOfWork();
+    return _vectorSearchIndex.get();
+}
+
+RecoveryUnit::Change* RecoveryUnit::getChangeForVectorSearch() {
+    // validateInUnitOfWork();
+    return _vectorSearchIndex.get();
+}
+
 void RecoveryUnit::commitRegisteredChanges(boost::optional<Timestamp> commitTimestamp) {
     // Getting to this method implies `runPreCommitHooks` completed successfully, resulting in
     // having its contents cleared.
@@ -118,8 +134,24 @@ void RecoveryUnit::_executeCommitHandlers(boost::optional<Timestamp> commitTimes
     } catch (...) {
         std::terminate();
     }
+
+    try {
+        if (_vectorSearchIndex) {
+            // Log at higher level because commits occur far more frequently than rollbacks.
+            LOGV2_DEBUG(6000000,
+                        2,
+                        "CUSTOM COMMIT {demangleName_typeid_change}",
+                        "demangleName_typeid_change"_attr =
+                            redact(demangleName(typeid(*_vectorSearchIndex))));
+            _vectorSearchIndex->commit(commitTimestamp);
+        }
+    } catch (...) {
+        std::terminate();
+    }
+
     _changes.clear();
     _changeForCatalogVisibility.reset();
+    _vectorSearchIndex.reset();
 }
 
 void RecoveryUnit::abortRegisteredChanges() {
@@ -140,6 +172,17 @@ void RecoveryUnit::_executeRollbackHandlers() {
                             redact(demangleName(typeid(*_changeForCatalogVisibility))));
             _changeForCatalogVisibility->rollback();
         }
+
+        if (_vectorSearchIndex) {
+
+            LOGV2_DEBUG(6000001,
+                        2,
+                        "CUSTOM ROLLBACK {demangleName_typeid_change}",
+                        "demangleName_typeid_change"_attr =
+                            redact(demangleName(typeid(*_vectorSearchIndex))));
+            _vectorSearchIndex->rollback();
+        }
+
         for (Changes::const_reverse_iterator it = _changes.rbegin(), end = _changes.rend();
              it != end;
              ++it) {
@@ -151,6 +194,7 @@ void RecoveryUnit::_executeRollbackHandlers() {
             change->rollback();
         }
         _changeForCatalogVisibility.reset();
+        _vectorSearchIndex.reset();
         _changes.clear();
     } catch (...) {
         std::terminate();

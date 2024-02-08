@@ -27,6 +27,7 @@
  *    it in the license file.
  */
 
+#include "mongo/db/query/vector_search/vector_search_index.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kStorage
 
 #include "mongo/platform/basic.h"
@@ -1030,6 +1031,7 @@ Status CollectionImpl::_insertDocuments(OperationContext* opCtx,
         return status;
 
     std::vector<BsonRecord> bsonRecords;
+    std::set<RecordId> recordIDs;
     bsonRecords.reserve(count);
     int recordIndex = 0;
     for (auto it = begin; it != end; it++) {
@@ -1041,6 +1043,7 @@ Status CollectionImpl::_insertDocuments(OperationContext* opCtx,
 
         BsonRecord bsonRecord = {loc, Timestamp(it->oplogSlot.getTimestamp()), &(it->doc)};
         bsonRecords.push_back(bsonRecord);
+        recordIDs.insert(loc);
     }
 
     int64_t keysInserted = 0;

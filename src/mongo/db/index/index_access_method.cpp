@@ -27,6 +27,8 @@
  *    it in the license file.
  */
 
+#include "mongo/db/query/vector_search/vector_search_index.h"
+#include "mongo/db/record_id.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
 
 #include "mongo/platform/basic.h"

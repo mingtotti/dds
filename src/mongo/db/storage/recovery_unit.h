@@ -30,6 +30,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <stdlib.h>
 #include <string>
 
@@ -586,6 +587,11 @@ public:
      */
     bool hasRegisteredChangeForCatalogVisibility();
 
+    void registerChangeForVectorSearch(std::unique_ptr<Change> change);
+
+    bool hasRegisteredChangeForVectorSearch();
+
+    Change* getChangeForVectorSearch();
     /**
      * Registers a callback to be called if the current WriteUnitOfWork rolls back.
      *
@@ -785,6 +791,7 @@ private:
     typedef std::vector<std::unique_ptr<Change>> Changes;
     Changes _changes;
     std::unique_ptr<Change> _changeForCatalogVisibility;
+    std::unique_ptr<Change> _vectorSearchIndex;
     State _state = State::kInactive;
     uint64_t _mySnapshotId;
 };
