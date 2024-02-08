@@ -8,9 +8,9 @@ env.InjectThirdParty(libraries=[
 ])
 
 env.Library(
-    target='vector_search_common',
+    target='vector_search_index',
     source=[
-        'vector_search_common.cpp',
+        'vector_search_index.cpp',
     ]
 )
 
@@ -24,6 +24,6 @@ env.Library(
     ],
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/executor/task_executor_cursor',
-        'vector_search_common'
+        'vector_search_index'
     ],
 )

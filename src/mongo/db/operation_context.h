@@ -30,6 +30,7 @@
 #pragma once
 
 #include <boost/optional.hpp>
+#include <cstddef>
 #include <memory>
 
 #include "mongo/base/status.h"
@@ -55,6 +56,7 @@
 #include "mongo/util/lockable_adapter.h"
 #include "mongo/util/time_support.h"
 #include "mongo/util/timer.h"
+#include <utility>
 
 namespace mongo {
 
@@ -62,6 +64,7 @@ class CurOp;
 class ProgressMeter;
 class ServiceContext;
 class StringData;
+class IndexCatalogEntry;
 
 namespace repl {
 class UnreplicatedWritesBlock;
@@ -600,6 +603,44 @@ public:
         _nested_level--;
     }
 
+    pid_t getChildPid() {
+        return _childPId;
+    }
+
+    void setChildPid(pid_t pid) {
+        _childPId = pid;
+    }
+
+    void addCreatedNodeID(IndexCatalogEntry* entry, size_t label) {
+        if (_createdNodeIDSets.find(entry) == _createdNodeIDSets.end()) {
+            std::set<size_t> tmpSet{label};
+            _createdNodeIDSets.insert(std::make_pair(entry, tmpSet));
+        } else {
+            _createdNodeIDSets.at(entry).insert(label);
+        }
+    }
+
+    void addDeletedNodeID(IndexCatalogEntry* entry, size_t label) {
+        if (_deletedNodeIDSets.find(entry) == _deletedNodeIDSets.end()) {
+            std::set<size_t> tmpSet{label};
+            _deletedNodeIDSets.insert(std::make_pair(entry, tmpSet));
+        } else {
+            _deletedNodeIDSets.at(entry).insert(label);
+        }
+    }
+
+    const std::map<IndexCatalogEntry*, std::set<size_t>>& getCreatedNodeIDSets() {
+        return _createdNodeIDSets;
+    }
+
+    const std::map<IndexCatalogEntry*, std::set<size_t>>& getDeletedNodeIDSets() {
+        return _deletedNodeIDSets;
+    }
+
+    void clearPendingNodeIDSets() {
+        _createdNodeIDSets.clear();
+        _deletedNodeIDSets.clear();
+    }
 private:
     StatusWith<stdx::cv_status> waitForConditionOrInterruptNoAssertUntil(
         stdx::condition_variable& cv, BasicLockableAdapter m, Date_t deadline) noexcept override;
@@ -786,6 +827,11 @@ private:
 
     // handleRequest nested level
     int _nested_level = 0;
+
+    // child process id
+    pid_t _childPId = -1;
+    std::map<IndexCatalogEntry*, std::set<size_t>> _createdNodeIDSets;
+    std::map<IndexCatalogEntry*, std::set<size_t>> _deletedNodeIDSets;
 };
 
 // Gets a TimeZoneDatabase pointer from the ServiceContext.

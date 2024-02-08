@@ -3,12 +3,17 @@
 #include "visited_list_pool.h"
 #include "hnswlib.h"
 #include <atomic>
+#include <bits/types/time_t.h>
+#include <cstddef>
+#include <ctime>
 #include <random>
 #include <cstdlib>
 #include <cassert>
 #include <unordered_set>
+#include <map>
 #include <list>
 #include <memory>
+#include <vector>
 
 namespace hnswlib {
 typedef unsigned int tableint;
@@ -46,6 +51,8 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
 
     size_t size_links_level0_{0};
     size_t offsetData_{0}, offsetLevel0_{0}, label_offset_{ 0 };
+    size_t create_ts_offset_{0}, deleted_ts_offset_{0};
+    tableint prev_node_id_offset_{0};
 
     char *data_level0_memory_{nullptr};
     char **linkLists_{nullptr};
@@ -121,9 +128,13 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         update_probability_generator_.seed(random_seed + 1);
 
         size_links_level0_ = maxM0_ * sizeof(tableint) + sizeof(linklistsizeint);
-        size_data_per_element_ = size_links_level0_ + data_size_ + sizeof(labeltype);
+        // Add create_ts, deleted_ts, previous nodeID into each node
+        size_data_per_element_ = size_links_level0_ + data_size_ + sizeof(labeltype) + 2 * sizeof(time_t) + sizeof(tableint);
         offsetData_ = size_links_level0_;
         label_offset_ = size_links_level0_ + data_size_;
+        create_ts_offset_ = label_offset_ + sizeof(labeltype);
+        deleted_ts_offset_ = create_ts_offset_ + sizeof(time_t);
+        prev_node_id_offset_ = deleted_ts_offset_ + sizeof(time_t);
         offsetLevel0_ = 0;
 
         data_level0_memory_ = (char *) malloc(max_elements_ * size_data_per_element_);
@@ -203,6 +214,57 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         return (labeltype *) (data_level0_memory_ + internal_id * size_data_per_element_ + label_offset_);
     }
 
+    inline tableint getFisrtInternalIdByLabel(labeltype label) const {
+        std::unique_lock <std::mutex> lock_table(label_lookup_lock);
+        auto search = label_lookup_.find(label);
+        if (search == label_lookup_.end()) {
+            throw std::runtime_error("Label not found");
+        }
+        return search->second;
+    }
+
+    inline tableint getInsertedInternalIdByLabel(labeltype label) const {
+        return getFisrtInternalIdByLabel(label);
+    }
+
+    inline tableint getDeletedInternalIdByLabel(labeltype label) const {
+        return getFisrtInternalIdByLabel(label);
+    }
+
+    inline tableint getFisrtNormalInternalIdByLabel(labeltype label) const {
+        std::unique_lock <std::mutex> lock_table(label_lookup_lock);
+        auto search = label_lookup_.find(label);
+        if (search == label_lookup_.end()) {
+            throw std::runtime_error("Label not found");
+        }
+
+        auto internal_id = search->second;
+        auto ret_id = internal_id;
+        tableint *curr_node_id_ptr = &internal_id;
+        do {
+            time_t *created_ts = getCreateTS(*curr_node_id_ptr);
+            time_t *deleted_ts = getDeletedTS(*curr_node_id_ptr);
+            if ((*created_ts) && 0 == (*deleted_ts)) {
+                // For normal records in vector index
+                ret_id = (*curr_node_id_ptr);
+                break;
+            }
+            curr_node_id_ptr = getPrevNodeID(*curr_node_id_ptr);
+        } while (curr_node_id_ptr && (*curr_node_id_ptr));
+        return ret_id;
+    }
+
+    inline time_t *getCreateTS(tableint internal_id) const {
+        return (time_t *) (data_level0_memory_ + internal_id * size_data_per_element_ + create_ts_offset_);
+    }
+
+    inline time_t *getDeletedTS(tableint internal_id) const {
+        return (time_t *) (data_level0_memory_ + internal_id * size_data_per_element_ + deleted_ts_offset_);
+    }
+
+    inline tableint *getPrevNodeID(tableint internal_id) const {
+        return (tableint *) (data_level0_memory_ + internal_id * size_data_per_element_ + prev_node_id_offset_);
+    }
 
     inline char *getDataByInternalId(tableint internal_id) const {
         return (data_level0_memory_ + internal_id * size_data_per_element_ + offsetData_);
@@ -237,7 +299,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> candidateSet;
 
         dist_t lowerBound;
-        if (!isMarkedDeleted(ep_id)) {
+        if (!isDeletedTSSet(ep_id)) {
             dist_t dist = fstdistfunc_(data_point, getDataByInternalId(ep_id), dist_func_param_);
             top_candidates.emplace(dist, ep_id);
             lowerBound = dist;
@@ -293,7 +355,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                     _mm_prefetch(getDataByInternalId(candidateSet.top().second), _MM_HINT_T0);
 #endif
 
-                    if (!isMarkedDeleted(candidate_id))
+                    if (!isDeletedTSSet(candidate_id))
                         top_candidates.emplace(dist1, candidate_id);
 
                     if (top_candidates.size() > ef_construction_)
@@ -309,6 +371,36 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         return top_candidates;
     }
 
+    // Check visiblity for current index item
+    bool isVisible(time_t trans_ts, tableint internal_id,
+                   const std::set<labeltype>& createdNodeIDSet,
+                   const std::set<labeltype>& deletedNodeIDSet) const {
+        time_t *create_ts_ptr = getCreateTS(internal_id);
+        time_t *deleted_ts_ptr = getDeletedTS(internal_id);
+        assert(create_ts_ptr && deleted_ts_ptr);
+
+        // Visibility for index item inserted by current transaction
+        // but not deleted by current transaction
+        if (!createdNodeIDSet.empty() &&
+            createdNodeIDSet.find(internal_id) != createdNodeIDSet.end()) {
+            if (deletedNodeIDSet.empty() ||
+                deletedNodeIDSet.find(internal_id) == deletedNodeIDSet.end()) {
+                return true;
+            }
+        }
+
+        // Visibility for index item deleted by current transaction
+        if ( !deletedNodeIDSet.empty() &&
+             deletedNodeIDSet.find(internal_id) != deletedNodeIDSet.end()) {
+            return false;
+        }
+
+        if ((*create_ts_ptr) > 0 && trans_ts >= (*create_ts_ptr) &&
+            ((*deleted_ts_ptr) == 0 || (trans_ts < (*deleted_ts_ptr)))) {
+            return true;
+        }
+        return false;
+    }
 
     // bare_bone_search means there is no check for deletions and stop condition is ignored in return of extra performance
     template <bool bare_bone_search = true, bool collect_metrics = false>
@@ -317,6 +409,9 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         tableint ep_id,
         const void *data_point,
         size_t ef,
+        const std::set<size_t>& createdNodeIDSet,
+        const std::set<size_t>& deletedNodeIDSet,
+        time_t trans_ts,
         BaseFilterFunctor* isIdAllowed = nullptr,
         BaseSearchStopCondition<dist_t>* stop_condition = nullptr) const {
         VisitedList *vl = visited_list_pool_->getFreeVisitedList();
@@ -327,8 +422,10 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> candidate_set;
 
         dist_t lowerBound;
-        if (bare_bone_search || 
-            (!isMarkedDeleted(ep_id) && ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(ep_id))))) {
+        if ((bare_bone_search ||
+                (!isDeletedTSSet(ep_id) &&
+                    ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(ep_id))))) &&
+            isVisible(trans_ts, ep_id, createdNodeIDSet, deletedNodeIDSet)) { // Check visiblility
             char* ep_data = getDataByInternalId(ep_id);
             dist_t dist = fstdistfunc_(data_point, ep_data, dist_func_param_);
             lowerBound = dist;
@@ -407,9 +504,10 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                                         offsetLevel0_,  ///////////
                                         _MM_HINT_T0);  ////////////////////////
 #endif
-
-                        if (bare_bone_search || 
-                            (!isMarkedDeleted(candidate_id) && ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(candidate_id))))) {
+                        if ((bare_bone_search ||
+                                (!isDeletedTSSet(candidate_id) &&
+                                    ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(candidate_id))))) &&
+                            isVisible(trans_ts, candidate_id, createdNodeIDSet, deletedNodeIDSet)) {
                             top_candidates.emplace(dist, candidate_id);
                             if (!bare_bone_search && stop_condition) {
                                 stop_condition->add_point_to_result(getExternalLabel(candidate_id), currObj1, dist);
@@ -815,7 +913,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         }
 
         for (size_t i = 0; i < cur_element_count; i++) {
-            if (isMarkedDeleted(i)) {
+            if (isDeletedTSSet(i)) {
                 num_deleted_ += 1;
                 if (allow_replace_deleted_) deleted_elements.insert(i);
             }
@@ -834,7 +932,9 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         
         std::unique_lock <std::mutex> lock_table(label_lookup_lock);
         auto search = label_lookup_.find(label);
-        if (search == label_lookup_.end() || isMarkedDeleted(search->second)) {
+        if (search == label_lookup_.end()) {
+        // We use deleted_ts to check visibility instead of deleted mark
+        // if (search == label_lookup_.end() || isDeletedTSSet(search->second)) {
             throw std::runtime_error("Label not found");
         }
         tableint internalId = search->second;
@@ -851,6 +951,35 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         return data;
     }
 
+    /*
+    * Update deleted_ts to specified, does NOT really change the current graph.
+    */
+    void setDeletedTS(tableint internalId, time_t deleted_ts) {
+        assert(internalId < cur_element_count);
+        time_t *ts = getDeletedTS(internalId);
+        if (0 == (*ts)) {
+            // Update deleted timestamp
+            *ts = deleted_ts;
+            num_deleted_ += 1;
+            if (allow_replace_deleted_) {
+                std::unique_lock <std::mutex> lock_deleted_elements(deleted_elements_lock);
+                deleted_elements.insert(internalId);
+            }
+        } else {
+            throw std::runtime_error("The requested to delete element is already deleted");
+        }
+    }
+
+    bool isDeletedTSSet(tableint internalId) const {
+        time_t *ts = getDeletedTS(internalId);
+        return (*ts) > 0;
+    }
+
+    void setCreatedTS(tableint internalId, time_t created_ts) {
+        assert(internalId < cur_element_count);
+        time_t *ts = getCreateTS(internalId);
+        *ts = created_ts;
+    }
 
     /*
     * Marks an element with the given label deleted, does NOT really change the current graph.
@@ -991,11 +1120,11 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
             label_lookup_[label] = internal_id_replaced;
             lock_table.unlock();
 
-            unmarkDeletedInternal(internal_id_replaced);
+            // unmarkDeletedInternal(internal_id_replaced);
+            setDeletedTS(internal_id_replaced, 0);
             updatePoint(data_point, internal_id_replaced, 1.0);
         }
     }
-
 
     void updatePoint(const void *dataPoint, tableint internalId, float updateNeighborProbability) {
         // update the feature vector associated with existing point with new vector
@@ -1131,7 +1260,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
             // Since element_levels_ is being used to get `dataPointLevel`, there could be cases where `topCandidates` could just contains entry point itself.
             // To prevent self loops, the `topCandidates` is filtered and thus can be empty.
             if (filteredTopCandidates.size() > 0) {
-                bool epDeleted = isMarkedDeleted(entryPointInternalId);
+                bool epDeleted = isDeletedTSSet(entryPointInternalId);
                 if (epDeleted) {
                     filteredTopCandidates.emplace(fstdistfunc_(dataPoint, getDataByInternalId(entryPointInternalId), dist_func_param_), entryPointInternalId);
                     if (filteredTopCandidates.size() > ef_construction_)
@@ -1157,26 +1286,32 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
 
     tableint addPoint(const void *data_point, labeltype label, int level) {
         tableint cur_c = 0;
+        tableint prev_node_id= 0;
         {
             // Checking if the element with the same label already exists
             // if so, updating it *instead* of creating a new element.
             std::unique_lock <std::mutex> lock_table(label_lookup_lock);
+            /* do not update already existed point
             auto search = label_lookup_.find(label);
             if (search != label_lookup_.end()) {
+                // Labels get from record for dds, should not be here
+                assert(0);
                 tableint existingInternalId = search->second;
                 if (allow_replace_deleted_) {
-                    if (isMarkedDeleted(existingInternalId)) {
+                    if (isDeletedTSSet(existingInternalId)) {
                         throw std::runtime_error("Can't use addPoint to update deleted elements if replacement of deleted elements is enabled.");
                     }
                 }
                 lock_table.unlock();
 
-                if (isMarkedDeleted(existingInternalId)) {
-                    unmarkDeletedInternal(existingInternalId);
-                }
                 updatePoint(data_point, existingInternalId, 1.0);
-
                 return existingInternalId;
+            }
+            */
+
+            auto search = label_lookup_.find(label);
+            if (search != label_lookup_.end()) {
+                prev_node_id = search->second;
             }
 
             if (cur_element_count >= max_elements_) {
@@ -1207,6 +1342,12 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         // Initialisation of the data and label
         memcpy(getExternalLabeLp(cur_c), &label, sizeof(labeltype));
         memcpy(getDataByInternalId(cur_c), data_point, data_size_);
+
+        // Initialisation of the create_ts and deleted_ts
+        time_t create_ts{0}, deleted_ts{0};
+        memcpy(getCreateTS(cur_c), &create_ts, sizeof(time_t));
+        memcpy(getDeletedTS(cur_c), &deleted_ts, sizeof(time_t));
+        memcpy(getPrevNodeID(cur_c), &prev_node_id, sizeof(tableint));
 
         if (curlevel) {
             linkLists_[cur_c] = (char *) malloc(size_links_per_element_ * curlevel + 1);
@@ -1243,7 +1384,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                 }
             }
 
-            bool epDeleted = isMarkedDeleted(enterpoint_copy);
+            bool epDeleted = isDeletedTSSet(enterpoint_copy);
             for (int level = std::min(curlevel, maxlevelcopy); level >= 0; level--) {
                 if (level > maxlevelcopy || level < 0)  // possible?
                     throw std::runtime_error("Level error");
@@ -1268,12 +1409,21 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
             enterpoint_node_ = cur_c;
             maxlevel_ = curlevel;
         }
+
+        // Update prevoius nodeID, pointer in prev_node_id_offset_ used
+        // to point to previous node
+        tableint *prev_node_id_ptr = getPrevNodeID(cur_c);
+        if (prev_node_id) {
+            *prev_node_id_ptr = prev_node_id;
+        }
         return cur_c;
     }
 
 
     std::priority_queue<std::pair<dist_t, labeltype >>
-    searchKnn(const void *query_data, size_t k, BaseFilterFunctor* isIdAllowed = nullptr) const {
+    searchKnn(const void *query_data, size_t k, const std::set<size_t>& createdNodeIDSet,
+              const std::set<size_t>& deletedNodeIDSet, time_t trans_ts,
+              BaseFilterFunctor* isIdAllowed = nullptr) const {
         std::priority_queue<std::pair<dist_t, labeltype >> result;
         if (cur_element_count == 0) return result;
 
@@ -1311,10 +1461,12 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         bool bare_bone_search = !num_deleted_ && !isIdAllowed;
         if (bare_bone_search) {
             top_candidates = searchBaseLayerST<true>(
-                    currObj, query_data, std::max(ef_, k), isIdAllowed);
+                    currObj, query_data, std::max(ef_, k),
+                    createdNodeIDSet, deletedNodeIDSet, trans_ts, isIdAllowed);
         } else {
             top_candidates = searchBaseLayerST<false>(
-                    currObj, query_data, std::max(ef_, k), isIdAllowed);
+                    currObj, query_data, std::max(ef_, k),
+                    createdNodeIDSet, deletedNodeIDSet, trans_ts, isIdAllowed);
         }
 
         while (top_candidates.size() > k) {
@@ -1333,6 +1485,8 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
     searchStopConditionClosest(
         const void *query_data,
         BaseSearchStopCondition<dist_t>& stop_condition,
+        const std::set<size_t>& createdNodeIDSet,
+        const std::set<size_t>& deletedNodeIDSet,
         BaseFilterFunctor* isIdAllowed = nullptr) const {
         std::vector<std::pair<dist_t, labeltype >> result;
         if (cur_element_count == 0) return result;
@@ -1368,7 +1522,8 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         }
 
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> top_candidates;
-        top_candidates = searchBaseLayerST<false>(currObj, query_data, 0, isIdAllowed, &stop_condition);
+        top_candidates = searchBaseLayerST<false>(currObj, query_data, 0,
+                createdNodeIDSet, deletedNodeIDSet, isIdAllowed, &stop_condition);
 
         size_t sz = top_candidates.size();
         result.resize(sz);

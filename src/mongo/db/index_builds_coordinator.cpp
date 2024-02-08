@@ -2325,9 +2325,27 @@ void IndexBuildsCoordinator::_runIndexBuildInner(
     }
 
     if (status.isOK()) {
+        // Update vector search index create_ts
+        auto collectionSharedPtr = CollectionCatalog::get(opCtx)->lookupCollectionByUUIDForRead(
+            opCtx, replState->collectionUUID);
+        CollectionPtr collection(collectionSharedPtr.get(), CollectionPtr::NoYieldTag{});
+        auto ns = collection->ns();
+        if (!opCtx->getCreatedNodeIDSets().empty() || !opCtx->getDeletedNodeIDSets().empty()) {
+            if (!opCtx->lockState()->inAWriteUnitOfWork()) { // Non-transaction mode
+                Timestamp ts{Date_t::now()};
+                AutoGetCollection coll{opCtx, ns, MODE_S};
+                updateVectorSearchIndexTS(coll.getCollection(), opCtx, ns, ts);
+            } else { // Multi-doc transaction mode
+                opCtx->recoveryUnit()->onCommit([opCtx, ns](boost::optional<Timestamp> ts) {
+                    AutoGetCollection coll{opCtx, ns, MODE_S};
+                    updateVectorSearchIndexTS(coll.getCollection(), opCtx, ns, ts.value());
+                });
+            }
+        }
         return;
     }
 
+    opCtx->clearPendingNodeIDSets();
     if (status.code() == ErrorCodes::IndexBuildAborted) {
         auto replCoord = repl::ReplicationCoordinator::get(opCtx);
         auto& collector = ResourceConsumption::MetricsCollector::get(opCtx);

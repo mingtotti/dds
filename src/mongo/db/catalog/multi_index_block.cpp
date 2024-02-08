@@ -63,7 +63,6 @@
 #include "mongo/util/quick_exit.h"
 #include "mongo/util/scopeguard.h"
 #include "mongo/util/uuid.h"
-#include "mongo/db/query/vector_search/vector_search_common.h"
 
 namespace mongo {
 
@@ -315,12 +314,6 @@ StatusWith<std::vector<BSONObj>> MultiIndexBlock::init(
             if (!status.isOK())
                 return status;
 
-            // Initialize HNSW index
-            if (indexCatalogEntry->descriptor() &&
-                (IndexType::INDEX_VECTOR == indexCatalogEntry->descriptor()->getIndexType())) {
-                createHNSWIndex(opCtx, *index.block);
-            }
-
             index.bulk = index.real->initiateBulk(
                 eachIndexBuildMaxMemoryUsageBytes, stateInfo, collection->ns().db());
 
@@ -485,17 +478,6 @@ Status MultiIndexBlock::insertAllDocumentsInCollection(
                   "readSource"_attr =
                       RecoveryUnit::toString(opCtx->recoveryUnit()->getTimestampReadSource()),
                   "duration"_attr = duration_cast<Milliseconds>(Seconds(timer.seconds())));
-
-            // Save index data for vector index
-            for (auto& index : _indexes) {
-                if (index.block) {
-                    const IndexCatalogEntry* ice = index.block->getEntry(opCtx, collection);
-                    const IndexDescriptor* desc = ice ? ice->descriptor() : nullptr;
-                    if (desc && (IndexType::INDEX_VECTOR == desc->getIndexType())) {
-                        saveHNSWIndexData(opCtx, desc->indexName(), collection->uuid());
-                    }
-                }
-            }
         } catch (DBException& ex) {
             if (ex.code() == ErrorCodes::ReadConcernMajorityNotAvailableYet ||
                 ex.code() == ErrorCodes::CappedPositionLost) {
@@ -732,7 +714,8 @@ Status MultiIndexBlock::_insert(OperationContext* opCtx,
             const IndexCatalogEntry* ice = _indexes[i].block->getEntry(opCtx, collection);
             const IndexDescriptor* desc = ice ? ice->descriptor() : nullptr;
             if (desc && (IndexType::INDEX_VECTOR == desc->getIndexType())) {
-                addHNSWIndexRecord(opCtx, doc, desc, collection->uuid(), loc);
+                auto index = ice->vectorSearchIndex();
+                auto rs = index->insert(opCtx, doc, desc, loc);
             }
         }
 

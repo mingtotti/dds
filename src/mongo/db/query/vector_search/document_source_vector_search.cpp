@@ -40,7 +40,6 @@
 #include "mongo/db/pipeline/skip_and_limit.h"
 #include "mongo/db/query/vector_search/filter_validator.h"
 #include "mongo/db/s/operation_sharding_state.h"
-#include "mongo/db/query/vector_search/vector_search_common.h"
 #include "mongo/db/catalog/collection_catalog.h"
 
 namespace mongo {
@@ -218,7 +217,18 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
 
     // Get RecordIds from vector index
     if (!_results) {
-        _results = mongo::searchKnn(pExpCtx->opCtx, pExpCtx->ns, _request);
+        // Get IndexDescriptor
+        auto catalog = CollectionCatalog::get(pExpCtx->opCtx);
+        auto coll = catalog->lookupCollectionByNamespace(pExpCtx->opCtx, pExpCtx->ns);
+        auto index = _request.getIndex();
+        auto desc = coll->getIndexCatalog()->findIndexByName(pExpCtx->opCtx, *index);
+
+        // execute searchKnn
+        auto vsi = desc->getEntry()->vectorSearchIndex();
+        uassert(ErrorCodes::InternalError,
+            str::stream() << "Index " << *index << " on " 
+                << pExpCtx->ns.toString() << " does not exist in IndexDescriptor", vsi);
+        _results = vsi->searchKnn(pExpCtx->opCtx, pExpCtx->ns, _request);
     }
 
     return getNextAfterSetup();

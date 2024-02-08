@@ -85,7 +85,6 @@
 #include "mongo/s/stale_exception.h"
 #include "mongo/util/fail_point.h"
 #include "mongo/util/string_map.h"
-#include "mongo/db/query/vector_search/vector_search_common.h"
 
 namespace mongo {
 namespace {
@@ -574,18 +573,6 @@ public:
                           std::move(reply),
                           &insertReply);
 
-            AutoGetCollection collection(opCtx, request().getNamespace(), MODE_S);
-            std::vector<const IndexDescriptor*> vectorIndexes;
-            auto collPtr = collection.getCollection().get();
-            if (collPtr) {
-                auto indexCatalog = collPtr->getIndexCatalog();
-                if (indexCatalog) {
-                    indexCatalog->findIndexByType(opCtx, IndexNames::VECTOR, vectorIndexes);
-                    for (auto& index : vectorIndexes) {
-                        saveHNSWIndexData(opCtx, index->indexName(), collPtr->uuid());
-                    }
-                }
-            }
             return insertReply;
         } catch (const DBException& ex) {
             NotPrimaryErrorTracker::get(opCtx->getClient()).recordError(ex.code());
@@ -1689,18 +1676,6 @@ public:
                           std::move(reply),
                           &deleteReply);
 
-            AutoGetCollection collection(opCtx, request().getNamespace(), MODE_S);
-            std::vector<const IndexDescriptor*> vectorIndexes;
-            auto collPtr = collection.getCollection().get();
-            if (collPtr) {
-                auto indexCatalog = collPtr->getIndexCatalog();
-                if (indexCatalog) {
-                    indexCatalog->findIndexByType(opCtx, IndexNames::VECTOR, vectorIndexes);
-                    for (auto& index : vectorIndexes) {
-                        saveHNSWIndexData(opCtx, index->indexName(), collPtr->uuid());
-                    }
-                }
-            }
             return deleteReply;
         } catch (const DBException& ex) {
             NotPrimaryErrorTracker::get(opCtx->getClient()).recordError(ex.code());
