@@ -1,6 +1,9 @@
 # -*- mode: python; -*-
 
 import re
+import os
+import sys
+import subprocess
 
 Import([
     "env",
@@ -12,6 +15,15 @@ Import([
 ])
 
 env = env.Clone()
+
+try:
+    python_dir = subprocess.check_output(['python3.10-config', '--includes']).decode().strip()
+except subprocess.CalledProcessError:
+    print("Error: Failed to get Python headers directory when execution 'python3.10-config --includes'.")
+    sys.exit(1)
+python_include = python_dir.split()[0]
+env.Append(CPPFLAGS=[python_include])
+env.Append(LIBS=['python3.10'])
 
 env.InjectMongoIncludePaths()
 

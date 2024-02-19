@@ -76,7 +76,7 @@ private:
     Value _key;
 };
 
-class AccumulatorJs final : public AccumulatorState {
+class AccumulatorJs : public AccumulatorState {
 public:
     static constexpr auto kName = "$accumulator"_sd;
 
@@ -96,18 +96,18 @@ public:
                                         BSONElement elem,
                                         VariablesParseState vps);
 
-    Value getValue(bool toBeMerged) final;
+    Value getValue(bool toBeMerged);
     void reset() final;
     void processInternal(const Value& input, bool merging) final;
-    void reduceMemoryConsumptionIfAble() final;
+    void reduceMemoryConsumptionIfAble();
 
 
     Document serialize(boost::intrusive_ptr<Expression> initializer,
                        boost::intrusive_ptr<Expression> argument,
-                       bool explain) const final;
-    void startNewGroup(Value const& input) final;
+                       bool explain) const;
+    void startNewGroup(Value const& input);
 
-private:
+public:
     AccumulatorJs(ExpressionContext* const expCtx,
                   std::string init,
                   std::string accumulate,
@@ -120,6 +120,7 @@ private:
           _finalize(std::move(finalize)) {
         resetMemUsageBytes();
     }
+
     void resetMemUsageBytes();
     void incrementMemUsageBytes(size_t bytes);
 

@@ -890,6 +890,13 @@ server_parameters:
         expr: 8 * 1024 * 1024 # 8MB
     default: 0
 
+  internalQueryEmbeddedScriptFileDirectory:
+    description: "Specify the directory for embedded script files."
+    set_at: [ startup, runtime ]
+    cpp_varname: "internalQueryEmbeddedScriptFileDirectory"
+    cpp_vartype: "std::string"
+    default: ""
+
 # Note for adding additional query knobs:
 #
 # When adding a new query knob, you should consider whether or not you need to add an 'on_update'

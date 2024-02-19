@@ -92,18 +92,22 @@ env.Library(
         '$BUILD_DIR/mongo/base',
     ]
 )
+
 env.Library(
     target='expression_context',
     source=[
         'expression.cpp',
         'expression_context.cpp',
         'expression_function.cpp',
+        'expression_eso.cpp',
         'expression_js_emit.cpp',
         'expression_parser.idl',
         'expression_test_api_version.cpp',
         'expression_trigonometric.cpp',
         'javascript_execution.cpp',
+        'python_execution.cpp',
         'make_js_function.cpp',
+        'make_py_function.cpp',
         'monotonic_expression.cpp',
         'variables.cpp',
     ],
@@ -157,6 +161,7 @@ env.Library(
         'accumulator_first.cpp',
         'accumulator_integral.cpp',
         'accumulator_js_reduce.cpp',
+        'accumulator_eso.cpp',
         'accumulator_last.cpp',
         'accumulator_locf.cpp',
         'accumulator_merge_objects.cpp',

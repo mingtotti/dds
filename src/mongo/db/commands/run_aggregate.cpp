@@ -1075,10 +1075,18 @@ Status runAggregate(OperationContext* opCtx,
         }
     } else {
         // Cursor must be specified, if explain is not.
-        const bool keepCursor = handleCursorCommand(
-            opCtx, expCtx, origNss, std::move(cursors), request, cmdObj, result);
-        if (keepCursor) {
-            cursorFreer.dismiss();
+        try {
+            const bool keepCursor = handleCursorCommand(
+                opCtx, expCtx, origNss, std::move(cursors), request, cmdObj, result);
+            if (keepCursor) {
+                cursorFreer.dismiss();
+            }
+        } catch (const AssertionException&) {
+            pid_t childPid = opCtx->getChildPid();
+            if (childPid != -1 && 0 == kill(childPid, 0)) {
+                kill(childPid, SIGKILL);
+            }
+            uassert(400000, "Error when handleCursorCommand, Please refer to the mongod.log for details", 0);
         }
 
         const auto& planExplainer = pins[0].getCursor()->getExecutor()->getPlanExplainer();

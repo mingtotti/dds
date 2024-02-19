@@ -38,7 +38,7 @@ namespace mongo {
  * specifier (currently limited to JavaScript). It returns the return value of the function with
  * the given arguments.
  */
-class ExpressionFunction final : public Expression {
+class ExpressionFunction : public Expression {
 public:
     static boost::intrusive_ptr<Expression> parse(ExpressionContext* expCtx,
                                                   BSONElement expr,
@@ -67,9 +67,9 @@ public:
             expCtx, passedArgs, true, std::move(funcSourceString), std::move(lang)};
     }
 
-    Value evaluate(const Document& root, Variables* variables) const final;
+    Value evaluate(const Document& root, Variables* variables) const;
 
-    Value serialize(bool explain) const final;
+    Value serialize(bool explain) const;
 
     void acceptVisitor(ExpressionMutableVisitor* visitor) final {
         return visitor->visit(this);
@@ -82,7 +82,7 @@ public:
     static constexpr auto kExpressionName = "$function"_sd;
     static constexpr auto kJavaScript = "js";
 
-private:
+public:
     ExpressionFunction(ExpressionContext* expCtx,
                        boost::intrusive_ptr<Expression> passedArgs,
                        bool assignFirstArgToThis,

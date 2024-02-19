@@ -43,6 +43,7 @@
 #include "mongo/db/operation_context.h"
 #include "mongo/db/pipeline/document_source_change_stream_gen.h"
 #include "mongo/db/pipeline/javascript_execution.h"
+#include "mongo/db/pipeline/python_execution.h"
 #include "mongo/db/pipeline/legacy_runtime_constants_gen.h"
 #include "mongo/db/pipeline/process_interface/mongo_process_interface.h"
 #include "mongo/db/pipeline/variables.h"
@@ -355,6 +356,10 @@ public:
             scopeObj = scopeVar.getDocument().toBson();
         }
         return JsExecution::get(opCtx, scopeObj, ns.db(), loadStoredProcedures, jsHeapLimitMB);
+    }
+
+    auto getPyExecWithScope() {
+        return PyExecution::get(opCtx);
     }
 
     /**
