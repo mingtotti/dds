@@ -95,6 +95,11 @@ private:
     std::int64_t _lastIXLockAcquisitions = 0;
     std::int64_t _lastISLockAcquisitions = 0;
     std::uint64_t _lastMemUsed = 0;
+
+    mutable Mutex _sampledMutex = MONGO_MAKE_LATCH("OOMFlowControl::_sampledMutex");
+    // Sample of (IX lock acquisitions, IS lock acquisitions)
+    typedef std::tuple<std::int64_t, std::int64_t> Sample;
+    std::deque<Sample> _samples;
 };
 
 }  // namespace mongo

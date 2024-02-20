@@ -85,12 +85,28 @@ void OOMFlowControl::set(ServiceContext* service,
 
 void OOMFlowControl::updateLockAcquisitions(std::int64_t curIXLockAcquisitions,
                                             std::int64_t curISLockAcquisitions) {
-    std::int64_t ixRet = curIXLockAcquisitions - _lastIXLockAcquisitions;
-    std::int64_t isRet = curISLockAcquisitions - _lastISLockAcquisitions;
-    _lastIXLockAcquisitions = curIXLockAcquisitions;
-    _lastISLockAcquisitions = curISLockAcquisitions;
+    static const std::deque<OOMFlowControl::Sample>::size_type gOOMFlowControlMaxSamples{120};
+    stdx::lock_guard<Latch> lock(_sampledMutex);
+    if (_samples.size() < static_cast<std::deque<Sample>::size_type>(gOOMFlowControlMaxSamples)) {
+        _samples.emplace_back(curIXLockAcquisitions, curISLockAcquisitions);
+    } else {
+        while (_samples.size() >= static_cast<std::deque<Sample>::size_type>(gOOMFlowControlMaxSamples)) {
+            _samples.pop_front();
+        }
+        _samples.emplace_back(curIXLockAcquisitions, curISLockAcquisitions);
+    }
+    std::int64_t ixRet = 0, isRet = 0;
+    if (_samples.size() < 2) {
+        ixRet = curIXLockAcquisitions - _lastIXLockAcquisitions;
+        isRet = curISLockAcquisitions - _lastISLockAcquisitions;
+    } else {
+        ixRet = (curIXLockAcquisitions - std::get<0>(_samples.front())) / _samples.size();
+        isRet = (curISLockAcquisitions - std::get<1>(_samples.front())) / _samples.size();
+    }
     _lastPeriodIXLocksAcquired.store(ixRet);
     _lastPeriodISLocksAcquired.store(isRet);
+    _lastIXLockAcquisitions = curIXLockAcquisitions;
+    _lastISLockAcquisitions = curISLockAcquisitions;
 }
 
 void OOMFlowControl::updateNumTickets() {
@@ -102,6 +118,8 @@ void OOMFlowControl::updateNumTickets() {
     int readRet = FlowControl::kMaxTickets;
     auto ixLockUsed = _lastPeriodIXLocksAcquired.loadRelaxed();
     auto isLockUsed = _lastPeriodISLocksAcquired.loadRelaxed();
+    auto ixLockTickets = _lastTargetWriteTicketsPermitted.loadRelaxed();
+    auto isLockTickets = _lastTargetReadTicketsPermitted.loadRelaxed();
     if (softLimit == 0 ||
         curType == OOMFlowControlOperationType::kNone) {
         _dismissRisk();
@@ -112,10 +130,12 @@ void OOMFlowControl::updateNumTickets() {
         return;
     }
     usedSize = usedSizeFromTCMalloc >> 20;
+    // check whether is under oom risk
     if (usedSize <= softLimit) {
         _dismissRisk();
         return;
     }
+    // check if triggers oom risk
     if (!_isUnderOOMRisk.load()) {
         lastUsedSize = softLimit;
         _isUnderOOMRisk.store(true);
@@ -126,16 +146,70 @@ void OOMFlowControl::updateNumTickets() {
         _isUnderOOMRiskTimeMicros.fetchAndAddRelaxed(1000000);
     }
     _lastMemUsed = usedSize;
-    double ratio = static_cast<double>(usedSize) /static_cast<double>(lastUsedSize) ;
-    if (ixLockUsed > 0) {
-        writeRet = static_cast<int>(static_cast<double>(ixLockUsed) / ratio);
-    } else {
-        writeRet = static_cast<int>(static_cast<double>(FlowControl::kMaxTickets) / ratio);
+    // calculate ratio of used memory
+    double origRatio = 1.0;
+    if (usedSize > 0 && lastUsedSize > 0) {
+        origRatio = static_cast<double>(usedSize) / static_cast<double>(lastUsedSize);
     }
-    if (isLockUsed > 0) {
-        readRet = static_cast<int>(static_cast<double>(isLockUsed) / ratio);
+    double ratio = origRatio;
+    // adjust ratio avoid increasing tickets when begin to reduce memory in a slow rate
+    if (ratio < 1.0 && (ratio > gFlowControlFudgeFactor.load() || gFlowControlFudgeFactor.load() > 1.0)) {
+        ratio = 1.0;
+    }
+    // check if memory usage is not changed, keep the last tickets
+    if (ratio == 1.0) {
+        if (ixLockTickets > 0 && ixLockTickets < FlowControl::kMaxTickets) {
+            writeRet = ixLockTickets;
+        } else if (ixLockUsed > 0) {
+            writeRet = ixLockUsed;
+        } else {
+            writeRet = FlowControl::kMaxTickets;
+        }
+        if (isLockTickets > 0 && isLockTickets < FlowControl::kMaxTickets) {
+            readRet = isLockTickets;
+        } else if (isLockUsed > 0) {
+            readRet = isLockUsed;
+        } else {
+            readRet = FlowControl::kMaxTickets;
+        }
     } else {
-        readRet = static_cast<int>(static_cast<double>(FlowControl::kMaxTickets) / ratio);
+        // calculate write tickets
+        if ((ixLockTickets > 0 && ixLockTickets < FlowControl::kMaxTickets) &&
+            (ixLockUsed > 0)) {
+            if (ratio > 1.0) {
+                // If the ratio is greater than 1.0, we want to reduce the number of tickets
+                writeRet = std::min(static_cast<int>(static_cast<double>(ixLockUsed) / ratio),
+                                    static_cast<int>(static_cast<double>(ixLockTickets) / ratio));
+            } else {
+                // If the ratio is less than 1.0, we want to increase the number of tickets
+                writeRet = std::max(writeRet, static_cast<int>(static_cast<double>(ixLockTickets) / ratio));
+            }
+        } else if (ixLockTickets > 0 && ixLockTickets < FlowControl::kMaxTickets) {
+            writeRet = static_cast<int>(static_cast<double>(ixLockTickets) / ratio);
+        } else if (ixLockUsed > 0) {
+            writeRet = static_cast<int>(static_cast<double>(ixLockUsed) / ratio);
+        } else {
+            writeRet = static_cast<int>(static_cast<double>(FlowControl::kMaxTickets) / ratio);
+        }
+        // calculate read tickets
+        if ((isLockTickets > 0 && isLockTickets < FlowControl::kMaxTickets) &&
+            (isLockUsed > 0)) {
+            if (ratio > 1.0) {
+                // If the ratio is greater than 1.0, we want to reduce the number of tickets
+                readRet = std::min(static_cast<int>(static_cast<double>(isLockUsed) / ratio),
+                                   static_cast<int>(static_cast<double>(isLockTickets) / ratio));
+            } else {
+                // If the ratio is less than 1.0, we want to increase the number of tickets
+                readRet = std::max(static_cast<int>(static_cast<double>(isLockUsed) / ratio),
+                                   static_cast<int>(static_cast<double>(isLockTickets) / ratio));
+            }
+        } else if (isLockTickets > 0 && isLockTickets < FlowControl::kMaxTickets) {
+            readRet = static_cast<int>(static_cast<double>(isLockTickets) / ratio);
+        } else if (isLockUsed > 0) {
+            readRet = static_cast<int>(static_cast<double>(isLockUsed) / ratio);
+        } else {
+            readRet = static_cast<int>(static_cast<double>(FlowControl::kMaxTickets) / ratio);
+        }
     }
     writeRet = std::max(writeRet, gFlowControlMinTicketsPerSecond.load());
     readRet = std::max(readRet, gFlowControlMinTicketsPerSecond.load());
@@ -146,9 +220,13 @@ void OOMFlowControl::updateNumTickets() {
                 "readRet"_attr = readRet,
                 "usedSize"_attr = usedSize,
                 "softLimit"_attr = softLimit,
-                "ratio"_attr = ratio,
+                "adjusted ratio"_attr = ratio,
+                "original ratio"_attr = origRatio,
                 "ixLockUsed"_attr = ixLockUsed,
-                "isLockUsed"_attr = isLockUsed);
+                "isLockUsed"_attr = isLockUsed,
+                "lastIXLockTickets"_attr = ixLockTickets,
+                "lastISLockTickets"_attr = isLockTickets);
+    // save tickets
     if (curType == OOMFlowControlOperationType::kWriteAndRead ||
         curType == OOMFlowControlOperationType::kWriteOnly) {
         _lastTargetWriteTicketsPermitted.store(writeRet);
