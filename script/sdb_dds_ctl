@@ -708,7 +708,7 @@ function print_list_fields(){
         printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" \
                 $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH
     else
-        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-10s %-10s %s\n" \
+        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %s\n" \
                 $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH $LIST_CPU $LIST_MEMORY $LIST_LOG_TYPE $LIST_LOG_PATH
     fi
 }
@@ -856,7 +856,7 @@ function list_one(){
         printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath
     else
         load_limit ${port}
-        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-10s %-10s %s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} $logtype $logpath
+        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} $logtype $logpath
     fi
 }
 
