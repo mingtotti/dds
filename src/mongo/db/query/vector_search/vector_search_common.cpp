@@ -87,6 +87,8 @@ static std::shared_ptr<hnswlib::SpaceInterface<float>> getSpace(
     std::shared_ptr<hnswlib::SpaceInterface<float>> space;
     if (VectorSimilarityEnum::EUCLIDEAN == similarity) {
         space = std::make_shared<hnswlib::L2Space>(dim);
+    } else if (VectorSimilarityEnum::COSINE == similarity) {
+        space = std::make_shared<hnswlib::CosineSpace>(dim);
     } else if (VectorSimilarityEnum::DOT_PRODUCT == similarity) {
         space = std::make_shared<hnswlib::InnerProductSpace>(dim);
     } else {
