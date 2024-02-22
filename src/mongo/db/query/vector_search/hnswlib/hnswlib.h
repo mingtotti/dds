@@ -49,9 +49,11 @@ static uint64_t xgetbv(unsigned int index) {
 #endif
 
 #if defined(__GNUC__)
+#define PORTABLE_ALIGN16 __attribute__((aligned(16)))
 #define PORTABLE_ALIGN32 __attribute__((aligned(32)))
 #define PORTABLE_ALIGN64 __attribute__((aligned(64)))
 #else
+#define PORTABLE_ALIGN16 __declspec(align(16))
 #define PORTABLE_ALIGN32 __declspec(align(32))
 #define PORTABLE_ALIGN64 __declspec(align(64))
 #endif
@@ -120,6 +122,7 @@ static bool AVX512Capable() {
 #include <vector>
 #include <iostream>
 #include <cstring>
+#include <limits>
 
 namespace hnswlib {
 typedef size_t labeltype;
@@ -225,6 +228,7 @@ AlgorithmInterface<dist_t>::searchKnnCloserFirst(const void* query_data, size_t 
 
 #include "space_l2.h"
 #include "space_ip.h"
+#include "space_cos.h"
 #include "stop_condition.h"
 #include "bruteforce.h"
 #include "hnswalg.h"
