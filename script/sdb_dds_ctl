@@ -1870,7 +1870,7 @@ function show_help(){
     echo "Usage:"
     echo "sdb_dds_ctl start <--port=<PORT>|--all>"
     echo "sdb_dds_ctl stop <--port=<PORT>|--all> [--force]"
-    echo "sdb_dds_ctl list [--port=<PORT>]"
+    echo "sdb_dds_ctl list [--port=<PORT>] [-l|--long]"
     echo "sdb_dds_ctl init <--configfile=<FILE>>"
     echo "sdb_dds_ctl initdb <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--replname=<NAME> [--shardsvr|--configsvr]]"
     echo "sdb_dds_ctl initrt <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--configdb=<\"REPLNAME/HOST:PORT[,HOST:PORT,...]\">]"
