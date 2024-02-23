@@ -1694,7 +1694,7 @@ function check_cgroup_value(){
         echo "[WARNING] The value ${name} of cgroup is empty"
         return 1
     fi
-    if [ `echo "${value}" | grep -E '^[0-9]+$'` == "" ]; then
+    if [ "`echo \"${value}\" | grep -E '^[0-9]+$'`" == "" ]; then
         echo "[WARNING] The value ${name} of cgroup can only contain integer numbers"
         return 1
     fi
