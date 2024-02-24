@@ -30,12 +30,12 @@ NormScalarProduct(const void *pVect1v, const void *pVect2v, const void *qty_ptr)
      * Sometimes due to rounding errors, we get values > 1 or < -1.
      * This throws off other functions that use scalar product, e.g., acos
      */
-    return std::max(-1.0, std::min(1.0, sum / sqrt(norm1) / sqrt(norm2)));
+    return std::max<float>(-1.0, std::min<float>(1.0, sum / sqrt(norm1) / sqrt(norm2)));
 }
 
 static float
 CosineSimilarity(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
-    return std::max(0.0, 1.0 - NormScalarProduct(pVect1v, pVect2v, qty_ptr));
+    return std::max<float>(0.0, 1.0 - NormScalarProduct(pVect1v, pVect2v, qty_ptr));
 }
 
 #if defined(USE_SSE)
@@ -121,12 +121,12 @@ NormScalarProductSIMD(const void *pVect1v, const void *pVect2v, const void *qty_
      * Sometimes due to rounding errors, we get values > 1 or < -1.
      * This throws off other functions that use scalar product, e.g., acos
      */
-    return std::max(-1.0, std::min(1.0, sum / sqrt(norm1) / sqrt(norm2)));
+    return std::max<float>(-1.0, std::min<float>(1.0, sum / sqrt(norm1) / sqrt(norm2)));
 }
 
 static float
 CosineSimilaritySIMD(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
-    return std::max(0.0, 1.0 - NormScalarProductSIMD(pVect1v, pVect2v, qty_ptr));
+    return std::max<float>(0.0, 1.0 - NormScalarProductSIMD(pVect1v, pVect2v, qty_ptr));
 }
 
 #endif
@@ -204,12 +204,12 @@ NormScalarProductAVX(const void *pVect1v, const void *pVect2v, const void *qty_p
      * Sometimes due to rounding errors, we get values > 1 or < -1.
      * This throws off other functions that use scalar product, e.g., acos
      */
-    return std::max(-1.0, std::min(1.0, sum / sqrt(norm1) / sqrt(norm2)));
+    return std::max<float>(-1.0, std::min<float>(1.0, sum / sqrt(norm1) / sqrt(norm2)));
 }
 
 static float
 CosineSimilarityAVX(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
-    return std::max(0.0, 1.0 - NormScalarProductAVX(pVect1v, pVect2v, qty_ptr));
+    return std::max<float>(0.0, 1.0 - NormScalarProductAVX(pVect1v, pVect2v, qty_ptr));
 }
 
 #endif
@@ -277,12 +277,12 @@ NormScalarProductAVX512(const void *pVect1v, const void *pVect2v, const void *qt
      * Sometimes due to rounding errors, we get values > 1 or < -1.
      * This throws off other functions that use scalar product, e.g., acos
      */
-    return std::max(-1.0, std::min(1.0, sum / sqrt(norm1) / sqrt(norm2)));
+    return std::max<float>(-1.0, std::min<float>(1.0, sum / sqrt(norm1) / sqrt(norm2)));
 }
 
 static float
 CosineSimilarityAVX512(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
-    return std::max(0.0, 1.0 - NormScalarProductAVX512(pVect1v, pVect2v, qty_ptr));
+    return std::max<float>(0.0, 1.0 - NormScalarProductAVX512(pVect1v, pVect2v, qty_ptr));
 }
 
 #endif
