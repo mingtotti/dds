@@ -35,6 +35,10 @@ extern AtomicWord<double> gTcmallocReleaseRatio;
 extern AtomicWord<size_t> gMaxTotalThreadCacheBytes;
 extern AtomicWord<size_t> gAggressiveMemoryDecommit;
 
+extern AtomicWord<bool> gIsUnderOOMRisk;
+extern AtomicWord<int> gIsUnderOOMRiskCount;
+extern AtomicWord<std::int64_t> gIsUnderOOMRiskTimeMicros;
+
 void syncTCMallocParameters();
 void resetTCMallocParameters();
 void setTCMallocParametersUnderOOMRisk();

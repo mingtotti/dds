@@ -44,6 +44,7 @@
 #include "mongo/db/storage/oom_flow_control_parameters.h"
 #include "mongo/transport/service_entry_point.h"
 #include "mongo/util/tcmalloc_parameters_gen.h"
+#include "mongo/util/tcmalloc_set_parameter.h"
 
 namespace mongo {
 
@@ -92,6 +93,9 @@ public:
             appendNumericPropertyIfAvailable(sub, "heap_size", "generic.heap_size");
             sub.appendNumber("soft_limit_bytes",
                              static_cast<long long>(gSoftMemoryLimitMB.load()) * 1024 * 1024);
+            sub.append("is_under_oom_risk", gIsUnderOOMRisk.load());
+            sub.append("is_under_oom_risk_count", gIsUnderOOMRiskCount.load());
+            sub.append("is_under_oom_time_micros", gIsUnderOOMRiskTimeMicros.load());
         }
         {
             BSONObjBuilder sub(builder.subobjStart("tcmalloc"));

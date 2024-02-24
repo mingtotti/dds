@@ -120,8 +120,7 @@ void OOMFlowControl::updateNumTickets() {
     auto isLockUsed = _lastPeriodISLocksAcquired.loadRelaxed();
     auto ixLockTickets = _lastTargetWriteTicketsPermitted.loadRelaxed();
     auto isLockTickets = _lastTargetReadTicketsPermitted.loadRelaxed();
-    if (softLimit == 0 ||
-        curType == OOMFlowControlOperationType::kNone) {
+    if (softLimit == 0) {
         _dismissRisk();
         return;
     }
@@ -136,16 +135,22 @@ void OOMFlowControl::updateNumTickets() {
         return;
     }
     // check if triggers oom risk
-    if (!_isUnderOOMRisk.load()) {
+    if (!gIsUnderOOMRisk.load()) {
         lastUsedSize = softLimit;
-        _isUnderOOMRisk.store(true);
-        _isUnderOOMRiskCount.fetchAndAddRelaxed(1);
+        gIsUnderOOMRisk.store(true);
+        gIsUnderOOMRiskCount.fetchAndAddRelaxed(1);
         setTCMallocParametersUnderOOMRisk();
     } else {
         lastUsedSize = _lastMemUsed;
-        _isUnderOOMRiskTimeMicros.fetchAndAddRelaxed(1000000);
+        gIsUnderOOMRiskTimeMicros.fetchAndAddRelaxed(1000000);
     }
     _lastMemUsed = usedSize;
+    if (curType == OOMFlowControlOperationType::kNone) {
+        // no flow control
+        _lastTargetWriteTicketsPermitted.store(FlowControl::kMaxTickets);
+        _lastTargetReadTicketsPermitted.store(FlowControl::kMaxTickets);
+        return;
+    }
     // calculate ratio of used memory
     double origRatio = 1.0;
     if (usedSize > 0 && lastUsedSize > 0) {
@@ -252,9 +257,6 @@ BSONObj OOMFlowControl::generateSection(OperationContext* opCtx,
     bob.append("targetReadRateLimit", _lastTargetReadTicketsPermitted.load());
     bob.append("lastIXLockAcquired", _lastPeriodIXLocksAcquired.load());
     bob.append("lastISLockAcquired", _lastPeriodISLocksAcquired.load());
-    bob.append("isUnderOOMRisk", _isUnderOOMRisk.load());
-    bob.append("isUnderOOMRiskCount", _isUnderOOMRiskCount.load());
-    bob.append("isUnderOOMTimeMicros", _isUnderOOMRiskTimeMicros.load());
 
     return bob.obj();
 }
@@ -274,9 +276,9 @@ std::tuple<std::int64_t, std::int64_t> OOMFlowControl::_getLocksUsedLastPeriod()
 }
 
 void OOMFlowControl::_dismissRisk() {
-    if (_isUnderOOMRisk.load()) {
-        _isUnderOOMRisk.store(false);
-        _isUnderOOMRiskTimeMicros.fetchAndAddRelaxed(1000000);
+    if (gIsUnderOOMRisk.load()) {
+        gIsUnderOOMRisk.store(false);
+        gIsUnderOOMRiskTimeMicros.fetchAndAddRelaxed(1000000);
         resetTCMallocParameters();
     }
     _lastTargetWriteTicketsPermitted.store(FlowControl::kMaxTickets);

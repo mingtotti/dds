@@ -87,11 +87,6 @@ private:
     AtomicWord<std::int64_t> _lastPeriodIXLocksAcquired{0};
     AtomicWord<std::int64_t> _lastPeriodISLocksAcquired{0};
 
-    AtomicWord<bool> _isUnderOOMRisk{false};
-    AtomicWord<int> _isUnderOOMRiskCount{0};
-    AtomicWord<std::int64_t> _isUnderOOMRiskTimeMicros{0};
-    std::uint64_t _startWaitTime = 0;
-
     std::int64_t _lastIXLockAcquisitions = 0;
     std::int64_t _lastISLockAcquisitions = 0;
     std::uint64_t _lastMemUsed = 0;

@@ -54,6 +54,10 @@ AtomicWord<double> gTcmallocReleaseRatio{1.0};
 AtomicWord<size_t> gMaxTotalThreadCacheBytes{0};
 AtomicWord<size_t> gAggressiveMemoryDecommit{0};
 
+AtomicWord<bool> gIsUnderOOMRisk{false};
+AtomicWord<int> gIsUnderOOMRiskCount{0};
+AtomicWord<std::int64_t> gIsUnderOOMRiskTimeMicros{0};
+
 namespace {
 constexpr auto kMaxTotalThreadCacheBytesPropertyName = "tcmalloc.max_total_thread_cache_bytes"_sd;
 constexpr auto kAggressiveMemoryDecommitPropertyName = "tcmalloc.aggressive_memory_decommit"_sd;
