@@ -1782,12 +1782,6 @@ function limit_one(){
     if [ "${CGROUP_MEMORY_MB}" != "" ]; then
         CGROUP_CURRENT_MEMORY_MB=${CGROUP_MEMORY_MB}
     fi
-    # save new settings to limit file
-    save_limit ${port} ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB}
-    if [ $? -ne 0 ]; then
-        echo "[ERROR] Failed to save limit for node \"${port}\"" >&2
-        return 1
-    fi
     # update limits on cgroup
     create_cgroup "${cgroup_name}" ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB}
     if [ $? -ne 0 ]; then
@@ -1803,6 +1797,12 @@ function limit_one(){
             echo "[ERROR] Failed to classify limit for node \"${port}\"" >&2
             return 1
         fi
+    fi
+    # save new settings to limit file
+    save_limit ${port} ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB}
+    if [ $? -ne 0 ]; then
+        echo "[ERROR] Failed to save limit for node \"${port}\"" >&2
+        return 1
     fi
     echo "[INFO] Limit node \"${port}\" successfully"
     return 0
