@@ -17,13 +17,15 @@ Import([
 env = env.Clone()
 
 try:
-    python_dir = subprocess.check_output(['python3.10-config', '--includes']).decode().strip()
+    python_version = subprocess.check_output(['python3', '-c', 'import sys; print(sys.version)']).decode().strip()
+    version_prefix = '.'.join(python_version.split('.')[:2])
+    python_includes = subprocess.check_output([f'python{version_prefix}-config', '--includes']).decode().strip()
 except subprocess.CalledProcessError:
-    print("Error: Failed to get Python headers directory when execution 'python3.10-config --includes'.")
+    print(f"Error: Failed to get Python headers directory when execution 'python{version_prefix}-config --includes'.")
     sys.exit(1)
-python_include = python_dir.split()[0]
+python_include = python_includes.split()[0]
 env.Append(CPPFLAGS=[python_include])
-env.Append(LIBS=['python3.10'])
+env.Append(LIBS=['python' + version_prefix])
 
 env.InjectMongoIncludePaths()
 
