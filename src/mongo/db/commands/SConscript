@@ -6,6 +6,8 @@ Import("get_option")
 
 env = env.Clone()
 
+env.Append(SYSLIBDEPS=["cgroup"])
+
 env.Library(
     target="test_commands_enabled",
     source=[
@@ -142,6 +144,7 @@ env.Library(
         'rotate_certificates_command.cpp',
         'generic_servers.cpp',
         'generic_servers.idl',
+        'hard_limit_server_status_section.cpp',
         'internal_transactions_test_command.idl',
         'isself.cpp',
         'logical_session_server_status_section.cpp',

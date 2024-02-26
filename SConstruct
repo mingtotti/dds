@@ -4475,6 +4475,30 @@ def doConfigure(myenv):
         if not conf.CheckLib("execinfo"):
             myenv.ConfError("Cannot find libexecinfo, please install devel/libexecinfo.")
 
+    # requires ligcgroup > 3.0.0
+    def CheckLibcgroup(context):
+        compile_test_body = textwrap.dedent("""
+        #include <libcgroup.h>
+
+        #if CGROUP_VER_MAJOR < 3
+        #error
+        #endif
+        int main() {
+            cgroup_init();
+            return 0;
+        }
+        """)
+
+        context.Message("Checking libcgroup is 3.0.0 or newer... ")
+        ret = context.TryCompile(compile_test_body, ".c")
+        context.Result(ret)
+        return ret
+
+    conf.AddTest("CheckLibcgroup", CheckLibcgroup)
+
+    if not conf.CheckLibcgroup():
+        conf.env.ConfError("libcgroup 3.0.0 or newer is required to build MongoDB")
+
     # 'tcmalloc' needs to be the last library linked. Please, add new libraries before this
     # point.
     if myenv['MONGO_ALLOCATOR'] == 'tcmalloc':
