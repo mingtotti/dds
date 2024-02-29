@@ -26,6 +26,7 @@
  *    exception statement from all source files in the program, then also delete
  *    it in the license file.
  */
+#include "mongo/bson/bsonobjbuilder.h"
 #include "mongo/db/operation_context.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kDefault
 
@@ -301,6 +302,29 @@ Status HNSWVectorSearchIndexImpl::remove(OperationContext* opCtx, const BSONObj&
         // Ignore mark delete exception
     }
     return Status::OK();
+}
+
+BSONObj HNSWVectorSearchIndexImpl::getStats() {
+    BSONObj stats;
+    invariant(!_path.empty() && !_uuid.empty());
+    invariant(_dim > 0 && _vectorIndex);
+
+    try {
+        BSONObjBuilder builder;
+        builder.append("totalRecords",
+                       (long long) _vectorIndex->getCurrentElementCount());
+        builder.append("markedDeletedRecords",
+                       (long long) _vectorIndex->getDeletedCount());
+        builder.append("maxLevel", (long long)_vectorIndex->getMaxLevel());
+        builder.append("recordSize", (long long)_vectorIndex->getElementMemorySize());
+        builder.append("level0RecordsSize", (long long)_vectorIndex->getLevel0MemorySize());
+        stats = builder.obj();
+    } catch (std::exception &e) {
+        LOGV2_ERROR(5000003,
+            "Failed to get HNSW index stats, unexpected error: {exception}",
+            "exception"_attr = e.what());
+    }
+    return stats;
 }
 
 void HNSWVectorSearchIndexImpl::updateCreatedTS(OperationContext* opCtx,

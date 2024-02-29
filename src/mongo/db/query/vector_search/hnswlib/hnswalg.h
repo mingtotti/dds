@@ -289,6 +289,18 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         return num_deleted_;
     }
 
+    size_t getMaxLevel() {
+        return maxlevel_;
+    }
+
+    size_t getElementMemorySize() {
+        return size_data_per_element_;
+    }
+
+    size_t getLevel0MemorySize() {
+        return max_elements_ * size_data_per_element_;
+    }
+
     std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst>
     searchBaseLayer(tableint ep_id, const void *data_point, int layer) {
         VisitedList *vl = visited_list_pool_->getFreeVisitedList();
