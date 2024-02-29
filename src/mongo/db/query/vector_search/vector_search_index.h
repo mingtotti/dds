@@ -106,6 +106,17 @@ public:
     VectorSearchResults searchKnn(OperationContext* opCtx,
         const NamespaceString& nss, const VectorSearchSpec& vss) override;
 
+    size_t getCurrentElementCount() {
+        return _vectorIndex->getCurrentElementCount();
+    }
+
+    size_t getDeletedCount() {
+        return _vectorIndex->getDeletedCount();
+    }
+
+    // Get hnsw index stats
+    BSONObj getStats();
+
 private:
     // Memory structure of HNSW algorithm
     std::shared_ptr<HNSWVectorSearchIndex> _vectorIndex;
