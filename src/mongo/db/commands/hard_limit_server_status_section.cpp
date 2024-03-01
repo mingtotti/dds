@@ -38,6 +38,27 @@ class HardLimitServerStatusSection : public ServerStatusSection {
 private:
     static constexpr StringData kUnlimited = "unlimited"_sd;
 
+    class CgroupGuard {
+    public:
+        CgroupGuard() = default;
+        CgroupGuard(cgroup* ptr) : _ptr(ptr) {}
+        CgroupGuard(const CgroupGuard&) = delete;
+        CgroupGuard& operator=(const CgroupGuard&) = delete;
+        CgroupGuard(CgroupGuard&& o) {
+            std::swap(_ptr, o._ptr);
+        }
+        CgroupGuard& operator=(CgroupGuard&& o) {
+            std::swap(_ptr, o._ptr);
+            return *this;
+        }
+        ~CgroupGuard() {
+            cgroup_free(&_ptr);
+        }
+
+    private:
+        cgroup* _ptr = nullptr;
+    };
+
 public:
     HardLimitServerStatusSection() : ServerStatusSection("hardLimit") {
         cgroup_init();
@@ -148,16 +169,22 @@ private:
         return ret;
     }
 
-    cgroup_controller* _getController(const char* name) const {
+    std::pair<CgroupGuard, cgroup_controller*> _getController(const char* name) const {
+        cgroup* c = nullptr;
         cgroup_controller* controller = nullptr;
         char* path = nullptr;
+        CgroupGuard cguard;
         if (_getCurrentControllerPath(ProcessId::getCurrent().toNative(), name, &path)) {
             controller = nullptr;
             goto done;
         }
 
         {
-            cgroup* c = cgroup_new_cgroup(path);
+            c = cgroup_new_cgroup(path);
+            if (!c) {
+                goto done;
+            }
+            cguard = CgroupGuard(c);
             if (cgroup_get_cgroup(c)) {
                 controller = nullptr;
                 goto done;
@@ -169,11 +196,11 @@ private:
         if (path) {
             free(path);
         }
-        return controller;
+        return std::make_pair(std::move(cguard), controller);
     }
 
     void _appendCpu(BSONObjBuilder& builder) const {
-        auto controller = _getController("cpu");
+        auto [cguard, controller] = _getController("cpu");
         if (!controller) {
             return;
         }
@@ -225,7 +252,7 @@ private:
     }
 
     void _appendMemory(BSONObjBuilder& builder) const {
-        auto controller = _getController("memory");
+        auto [cguard, controller] = _getController("memory");
         if (!controller) {
             return;
         }
