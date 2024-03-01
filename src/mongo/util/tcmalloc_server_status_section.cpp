@@ -91,8 +91,12 @@ public:
             appendNumericPropertyIfAvailable(
                 sub, "current_allocated_bytes", "generic.current_allocated_bytes");
             appendNumericPropertyIfAvailable(sub, "heap_size", "generic.heap_size");
-            sub.appendNumber("soft_limit_bytes",
-                             static_cast<long long>(gSoftMemoryLimitMB.load()) * 1024 * 1024);
+            long long softLimit = static_cast<long long>(gSoftMemoryLimitMB.load());
+            if (softLimit > 0) {
+               sub.appendNumber("soft_limit_bytes", softLimit * 1024 * 1024);
+            } else {
+               sub.append("soft_limit_bytes", "unlimited");
+            }
             sub.append("is_under_oom_risk", gIsUnderOOMRisk.load());
             sub.append("is_under_oom_risk_count", gIsUnderOOMRiskCount.load());
             sub.append("is_under_oom_time_micros", gIsUnderOOMRiskTimeMicros.load());
