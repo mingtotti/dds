@@ -239,7 +239,12 @@ private:
             case CGROUP_V1: {
                 int64_t bytes = 0;
                 if (!cgroup_get_value_int64(controller, "memory.limit_in_bytes", &bytes)) {
-                    builder.append("memory", bytes);
+                    static constexpr int64_t max_bytes_on_v1 = 9223372036854771712;
+                    if (bytes >= max_bytes_on_v1) {
+                        builder.append("memory", kUnlimited);
+                    } else {
+                        builder.append("memory", bytes);
+                    }
                 }
                 break;
             }
