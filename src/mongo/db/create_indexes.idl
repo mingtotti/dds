@@ -87,12 +87,12 @@ structs:
                 description: "The similarity of vectorSearch."
                 type: VectorSimilarity
                 default: EUCLIDEAN
-            M:
+            m:
                 description: "Tightly connected with internal dimensionality of the data strongly affects the memory consumption."
                 type: int
                 default: 16
                 unstable: true
-            ef_construction:
+            efConstruction:
                 description: "Controls index search speed/build speed tradeoff."
                 type: int
                 default: 200
