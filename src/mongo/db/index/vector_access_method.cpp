@@ -160,20 +160,26 @@ Status VectorAccessMethod::onRecovery(OperationContext* opCtx,
                       "status"_attr = res);
         needRebuild = true;
     } else {
-        Timestamp startPoint(_index->getLoadedTimestamp());
+        Timestamp savedPoint(_index->getLoadedTimestamp());
         auto storageInterface = repl::StorageInterface::get(opCtx->getServiceContext());
-        auto endPoint = storageInterface->getRecoveryTimestamp(opCtx->getServiceContext());
+        auto recoveryPoint = storageInterface->getRecoveryTimestamp(opCtx->getServiceContext());
         LOGV2_INFO(7000052,
                    "Check rebuld index by timestamp",
                    "namespace"_attr = ns,
                    "index"_attr = indexName,
-                   "saved oplog timestamp"_attr = startPoint,
-                   "current oplog timestamp"_attr = endPoint);
-        if (!endPoint) {
+                   "saved oplog timestamp"_attr = savedPoint,
+                   "current oplog timestamp"_attr = recoveryPoint);
+        if (!recoveryPoint) {
             // no recovery timestamp
             needRebuild = fromUnclean;
-        } else if (startPoint != endPoint) {
-            needRebuild = true;
+        } else if (savedPoint != recoveryPoint) {
+            // will replay from recovery point, so if save point >= recovery
+            // point, the index is valid
+            if (savedPoint < recoveryPoint) {
+                needRebuild = true;
+            } else if (savedPoint > recoveryPoint) {
+                needRebuild = fromUnclean;
+            }
         }
     }
     if (!needRebuild) {
