@@ -195,7 +195,7 @@ HNSWVectorSearchIndexImpl::HNSWVectorSearchIndexImpl(OperationContext* opCtx,
         // Maximum number of elements, should be known beforehand
         int max_elements = 1000000;
         _vectorIndex = std::make_shared<HNSWVectorSearchIndex>(space.get(), max_elements,
-            vsd.getM(), vsd.getEf_construction());
+            vsd.getM(), vsd.getEfConstruction());
     }
     _desc = desc;
 }
