@@ -63,6 +63,9 @@ public:
     void visit(tree_walker::MaybeConstPtr<true, DocumentSourceLookupStats> stats) override final {
         accumulate(stats->planSummaryStats);
     }
+    void visit(tree_walker::MaybeConstPtr<true, DocumentSourceVectorSearchStats> stats) override final {
+        accumulate(stats->planSummaryStats);
+    }
     void visit(tree_walker::MaybeConstPtr<true, UnionWithStats> stats) override final {
         accumulate(stats->planSummaryStats);
     }

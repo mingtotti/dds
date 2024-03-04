@@ -44,6 +44,7 @@
 #include "mongo/db/create_indexes_gen.h"
 #include "mongo/db/db_raii.h"
 #include "mongo/db/pipeline/skip_and_limit.h"
+#include "mongo/db/query/collection_query_info.h"
 #include "mongo/db/query/vector_search/filter_validator.h"
 #include "mongo/db/s/operation_sharding_state.h"
 
@@ -72,9 +73,6 @@ DocumentSourceVectorSearch::DocumentSourceVectorSearch(
     if (_filterExpr) {
         validateVectorSearchFilter(_filterExpr.get());
     }
-
-    // add stats
-    _stats.planSummaryStats.indexesUsed.insert(_request.getIndex()->toString());
 }
 
 Value DocumentSourceVectorSearch::serialize(boost::optional<ExplainOptions::Verbosity> explain) const {
@@ -212,6 +210,10 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
                               << pExpCtx->ns.toString() << " is not a vector index", vectorAccessMethod);
         _results = vectorAccessMethod->searchKnn(pExpCtx->opCtx, _request);
         _collCursor = coll->getCursor(pExpCtx->opCtx);
+
+        // add stats
+        _stats.planSummaryStats.indexesUsed.insert(desc->indexName());
+        CollectionQueryInfo::get(coll.getCollection()).notifyOfQuery(pExpCtx->opCtx, coll.getCollection(), _stats.planSummaryStats);
     }
 
     return getNextAfterSetup();

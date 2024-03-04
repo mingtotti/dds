@@ -39,7 +39,6 @@
 #include "mongo/db/pipeline/plan_executor_pipeline.h"
 #include "mongo/db/query/explain.h"
 #include "mongo/db/query/plan_summary_stats_visitor.h"
-#include "mongo/db/query/vector_search/document_source_vector_search.h"
 
 namespace mongo {
 /**
@@ -94,9 +93,6 @@ void PlanExplainerPipeline::getSummaryStats(PlanSummaryStats* statsOut) const {
         } else if (auto docSourceFacet = dynamic_cast<DocumentSourceFacet*>(source.get())) {
             collectPlanSummaryStats<DocumentSourceFacet, DocumentSourceFacetStats>(*docSourceFacet,
                                                                                    statsOut);
-        } else if (auto docSourceVectorSearch = dynamic_cast<DocumentSourceVectorSearch*>(source.get())) {
-            collectPlanSummaryStats<DocumentSourceVectorSearch, DocumentSourceVectorSearchStats>(
-                *docSourceVectorSearch, statsOut);
         }
     }
 
