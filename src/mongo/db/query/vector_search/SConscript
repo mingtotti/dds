@@ -16,6 +16,7 @@ env.Library(
         'filter_validator.cpp'
     ],
     LIBDEPS_PRIVATE=[
+        '$BUILD_DIR/mongo/db/catalog/collection_query_info',
         '$BUILD_DIR/mongo/db/db_raii',
         '$BUILD_DIR/mongo/executor/task_executor_cursor',
     ],
