@@ -54,6 +54,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
     char *data_level0_memory_{nullptr};
     char **linkLists_{nullptr};
     std::vector<int> element_levels_;  // keeps level of each element
+    std::vector<size_t> level_counts_;
 
     size_t data_size_{0};
 
@@ -268,6 +269,17 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
 
     size_t getLevel0MemorySize() {
         return max_elements_ * size_data_per_element_;
+    }
+
+    size_t getLevelCounts(size_t level) {
+        std::unique_lock<std::mutex> lock(global);
+        if (level_counts_.empty())
+            return 0;
+        size_t res = 0;
+        for (int i = level_counts_.size() - 1; i >= (int)level; --i) {
+            res += level_counts_[i];
+        }
+        return res;
     }
 
     std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst>
@@ -854,13 +866,22 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         if (0 == size) {
             element_levels_[i] = 0;
             linkLists_[i] = nullptr;
+            if (level_counts_.empty()) {
+                level_counts_.emplace_back(0);
+            }
+            level_counts_[0]++;
         } else {
-            element_levels_[i] = size / size_links_per_element_;
+            size_t curlevel = size / size_links_per_element_;
+            element_levels_[i] = curlevel;
             linkLists_[i] = (char *) malloc(size);
             if (linkLists_[i] == nullptr) {
                 throw std::runtime_error("Not enough memory: loadIndex failed to allocate linklist");
             }
             memcpy(linkLists_[i], data, size);
+            while (level_counts_.size() <= curlevel) {
+                level_counts_.emplace_back(0);
+            }
+            level_counts_[curlevel] ++;
         }
     }
 
@@ -1409,8 +1430,13 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
 
         std::unique_lock <std::mutex> templock(global);
         int maxlevelcopy = maxlevel_;
-        if (curlevel <= maxlevelcopy)
+        while (level_counts_.size() <= (size_t)curlevel) {
+            level_counts_.emplace_back(0);
+        }
+        level_counts_[curlevel] ++;
+        if (curlevel <= maxlevelcopy) {
             templock.unlock();
+        }
         tableint currObj = enterpoint_node_;
         tableint enterpoint_copy = enterpoint_node_;
 

@@ -413,9 +413,18 @@ void VectorIndexHNSW::getStats(OperationContext* opCtx, MutableDocument& res) {
                        (long long) _index->getCurrentElementCount());
         builder.append("markedDeletedRecords",
                        (long long) _index->getDeletedCount());
-        builder.append("maxLevel", (long long)_index->getMaxLevel());
+        size_t maxLevel = _index->getMaxLevel();
+        builder.append("maxLevel", (long long)maxLevel);
         builder.append("recordSize", (long long)_index->getElementMemorySize());
-        builder.append("level0RecordsSize", (long long)_index->getLevel0MemorySize());
+        builder.append("maxLevel0RecordsSize", (long long)_index->getLevel0MemorySize());
+        BSONArrayBuilder levelBuilder(builder.subarrayStart("levels"));
+        for (size_t i = 0; i <= maxLevel; ++i) {
+            BSONObjBuilder levelObjBuilder(levelBuilder.subobjStart());
+            levelObjBuilder.append("level", (long long)i);
+            levelObjBuilder.append("records", (long long)_index->getLevelCounts(i));
+            levelObjBuilder.doneFast();
+        }
+        levelBuilder.doneFast();
         res["hnswStats"] = Value(builder.obj());
     } catch (std::exception &e) {
         LOGV2_ERROR(5000003,
