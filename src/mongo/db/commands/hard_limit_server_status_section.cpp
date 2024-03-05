@@ -266,7 +266,7 @@ private:
             case CGROUP_V1: {
                 int64_t bytes = 0;
                 if (!cgroup_get_value_int64(controller, "memory.limit_in_bytes", &bytes)) {
-                    static constexpr int64_t max_bytes_on_v1 = 9223372036854771712;
+                    static constexpr int64_t max_bytes_on_v1 = 9000000000000000000;
                     if (bytes >= max_bytes_on_v1) {
                         builder.append("memory", kUnlimited);
                     } else {
