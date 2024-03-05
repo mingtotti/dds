@@ -79,7 +79,16 @@ public:
 
 private:
     std::tuple<std::int64_t, std::int64_t> _getLocksUsedLastPeriod();
-    void _dismissRisk();
+
+    enum DismissReason {
+        kUnlimited,
+        kFailedToGetHeapSize,
+        kMemoryUsageBelowSoftLimit,
+    };
+
+    void _dismissRisk(DismissReason reason,
+                      uint64_t usedSize = 0,
+                      uint64_t softLimit = 0);
 
 private:
     AtomicWord<int> _lastTargetWriteTicketsPermitted{0};

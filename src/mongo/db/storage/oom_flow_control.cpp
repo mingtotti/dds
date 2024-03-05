@@ -121,17 +121,17 @@ void OOMFlowControl::updateNumTickets() {
     auto ixLockTickets = _lastTargetWriteTicketsPermitted.loadRelaxed();
     auto isLockTickets = _lastTargetReadTicketsPermitted.loadRelaxed();
     if (softLimit == 0) {
-        _dismissRisk();
+        _dismissRisk(kUnlimited);
         return;
     }
     if (!MallocExtension::instance()->GetNumericProperty("generic.heap_size", &usedSizeFromTCMalloc)) {
-        _dismissRisk();
+        _dismissRisk(kFailedToGetHeapSize);
         return;
     }
     usedSize = usedSizeFromTCMalloc >> 20;
     // check whether is under oom risk
     if (usedSize <= softLimit) {
-        _dismissRisk();
+        _dismissRisk(kMemoryUsageBelowSoftLimit, usedSize, softLimit);
         return;
     }
     // check if triggers oom risk
@@ -140,6 +140,10 @@ void OOMFlowControl::updateNumTickets() {
         gIsUnderOOMRisk.store(true);
         gIsUnderOOMRiskCount.fetchAndAddRelaxed(1);
         setTCMallocParametersUnderOOMRisk();
+        LOGV2_WARNING(7000048,
+                      "Start to enter OOM risk by memory usage above soft limit.",
+                      "usedSizeMB"_attr = usedSize,
+                      "softLimitMB"_attr = softLimit);
     } else {
         lastUsedSize = _lastMemUsed;
         gIsUnderOOMRiskTimeMicros.fetchAndAddRelaxed(1000000);
@@ -275,11 +279,28 @@ std::tuple<std::int64_t, std::int64_t> OOMFlowControl::_getLocksUsedLastPeriod()
     return std::make_tuple(ixRet, isRet);
 }
 
-void OOMFlowControl::_dismissRisk() {
+void OOMFlowControl::_dismissRisk(OOMFlowControl::DismissReason reason,
+                                  uint64_t usedSize,
+                                  uint64_t softLimit) {
     if (gIsUnderOOMRisk.load()) {
         gIsUnderOOMRisk.store(false);
         gIsUnderOOMRiskTimeMicros.fetchAndAddRelaxed(1000000);
         resetTCMallocParameters();
+        // print log
+        switch (reason) {
+        case kUnlimited:
+            LOGV2_INFO(7000045, "Dismiss OOM risk by setting softMemoryLimit to unlimited.");
+            break;
+        case kFailedToGetHeapSize:
+            LOGV2_INFO(7000046, "Dismiss OOM risk by failed to get heap size.");
+            break;
+        case kMemoryUsageBelowSoftLimit:
+            LOGV2_INFO(7000047,
+                       "Dismiss OOM risk by memory usage below soft limit.",
+                       "usedSizeMB"_attr = usedSize,
+                       "softLimitMB"_attr = softLimit);
+            break;
+        }
     }
     _lastTargetWriteTicketsPermitted.store(FlowControl::kMaxTickets);
     _lastTargetReadTicketsPermitted.store(FlowControl::kMaxTickets);
