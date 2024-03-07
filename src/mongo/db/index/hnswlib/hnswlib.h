@@ -9,12 +9,16 @@
 #endif
 
 #ifndef NO_MANUAL_VECTORIZATION
-#if (defined(__SSE__) || _M_IX86_FP > 0 || defined(_M_AMD64) || defined(_M_X64))
+#if (defined(__SSE__) || _M_IX86_FP > 0 || defined(_M_AMD64) || defined(_M_X64) || defined(__aarch64__))
+#if defined(__aarch64__)
+#define USE_AVX512
+#else
 #define USE_SSE
 #ifdef __AVX__
 #define USE_AVX
 #ifdef __AVX512F__
 #define USE_AVX512
+#endif
 #endif
 #endif
 #endif
@@ -30,6 +34,13 @@ static void cpuid(int32_t out[4], int32_t eax, int32_t ecx) {
 static __int64 xgetbv(unsigned int x) {
     return _xgetbv(x);
 }
+
+#if defined(USE_AVX512)
+#include <immintrin.h>
+#endif
+
+#elif defined(__aarch64__)
+#include "avx2neon.h"
 #else
 #include <x86intrin.h>
 #include <cpuid.h>
@@ -42,10 +53,11 @@ static uint64_t xgetbv(unsigned int index) {
     __asm__ __volatile__("xgetbv" : "=a"(eax), "=d"(edx) : "c"(index));
     return ((uint64_t)edx << 32) | eax;
 }
-#endif
 
 #if defined(USE_AVX512)
 #include <immintrin.h>
+#endif
+
 #endif
 
 #if defined(__GNUC__)
@@ -248,6 +260,6 @@ AlgorithmInterface<dist_t>::searchKnnCloserFirst(const void* query_data, size_t 
 #include "space_l2.h"
 #include "space_ip.h"
 #include "space_cos.h"
-#include "stop_condition.h"
+//#include "stop_condition.h"
 #include "bruteforce.h"
 #include "hnswalg.h"

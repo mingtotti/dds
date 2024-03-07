@@ -1,6 +1,10 @@
 #pragma once
 #include "hnswlib.h"
 
+#if defined(__aarch64__)
+#include "avx2neon.h"
+#endif
+
 namespace hnswlib {
 
 static float
@@ -286,7 +290,9 @@ class CosineSpace : public SpaceInterface<float> {
     CosineSpace(size_t dim) {
         fstdistfunc_ = CosineSimilarityFunc;
         if (dim > 16) {
-            #if defined(USE_AVX512)
+            #if defined(__aarch64__)
+                fstdistfunc_ = CosineSimilarityAVX512;
+            #elif defined(USE_AVX512)
             if (AVX512Capable())
                 fstdistfunc_ = CosineSimilarityAVX512;
             else if (AVXCapable())
