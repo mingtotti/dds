@@ -1,6 +1,10 @@
 #pragma once
 #include "hnswlib.h"
 
+#if defined(__aarch64__)
+#include "avx2neon.h"
+#endif
+
 namespace hnswlib {
 
 static float
@@ -193,7 +197,16 @@ InnerProductSIMD16ExtAVX512(const void *pVect1v, const void *pVect2v, const void
         sum512 = _mm512_fmadd_ps(v1, v2, sum512);
     }
 
+#if defined(__aarch64__)
+    float TmpRes[16];
+    _mm512_store_ps(TmpRes, sum512);
+    float sum = TmpRes[0] + TmpRes[1] + TmpRes[2] + TmpRes[3] +
+                TmpRes[4] + TmpRes[5] + TmpRes[6] + TmpRes[7] +
+                TmpRes[8] + TmpRes[9] + TmpRes[10] + TmpRes[11] +
+                TmpRes[12] + TmpRes[13] + TmpRes[14] + TmpRes[15];
+#else
     float sum = _mm512_reduce_add_ps(sum512);
+#endif
     return sum;
 }
 
@@ -304,10 +317,17 @@ InnerProductDistanceSIMD16ExtSSE(const void *pVect1v, const void *pVect2v, const
 #endif
 
 #if defined(USE_SSE) || defined(USE_AVX) || defined(USE_AVX512)
+#if defined(__aarch64__)
+static DISTFUNC<float> InnerProductSIMD16Ext = InnerProductSIMD16ExtAVX512;
+static DISTFUNC<float> InnerProductSIMD4Ext = InnerProductDistance;
+static DISTFUNC<float> InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtAVX512;
+static DISTFUNC<float> InnerProductDistanceSIMD4Ext = InnerProductDistance;
+#else
 static DISTFUNC<float> InnerProductSIMD16Ext = InnerProductSIMD16ExtSSE;
 static DISTFUNC<float> InnerProductSIMD4Ext = InnerProductSIMD4ExtSSE;
 static DISTFUNC<float> InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtSSE;
 static DISTFUNC<float> InnerProductDistanceSIMD4Ext = InnerProductDistanceSIMD4ExtSSE;
+#endif
 
 static float
 InnerProductDistanceSIMD16ExtResiduals(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
@@ -347,7 +367,10 @@ class InnerProductSpace : public SpaceInterface<float> {
     InnerProductSpace(size_t dim) {
         fstdistfunc_ = InnerProductDistance;
 #if defined(USE_AVX) || defined(USE_SSE) || defined(USE_AVX512)
-    #if defined(USE_AVX512)
+    #if defined(__aarch64__)
+        InnerProductSIMD16Ext = InnerProductSIMD16ExtAVX512;
+	    InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtAVX512;
+    #elif defined(USE_AVX512)
         if (AVX512Capable()) {
             InnerProductSIMD16Ext = InnerProductSIMD16ExtAVX512;
             InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtAVX512;
@@ -368,6 +391,12 @@ class InnerProductSpace : public SpaceInterface<float> {
         }
     #endif
 
+    #if defined(__aarch64__)
+        if (dim % 16 == 0)
+            fstdistfunc_ = InnerProductDistanceSIMD16Ext;
+        else if (dim > 16)
+            fstdistfunc_ = InnerProductDistanceSIMD16ExtResiduals;
+    #else
         if (dim % 16 == 0)
             fstdistfunc_ = InnerProductDistanceSIMD16Ext;
         else if (dim % 4 == 0)
@@ -376,6 +405,7 @@ class InnerProductSpace : public SpaceInterface<float> {
             fstdistfunc_ = InnerProductDistanceSIMD16ExtResiduals;
         else if (dim > 4)
             fstdistfunc_ = InnerProductDistanceSIMD4ExtResiduals;
+    #endif
 #endif
         dim_ = dim;
         data_size_ = dim * sizeof(float);

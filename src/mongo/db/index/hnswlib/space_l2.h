@@ -1,6 +1,10 @@
 #pragma once
 #include "hnswlib.h"
 
+#if defined(__aarch64__)
+#include "avx2neon.h"
+#endif
+
 namespace hnswlib {
 
 static float
@@ -138,7 +142,11 @@ L2SqrSIMD16ExtSSE(const void *pVect1v, const void *pVect2v, const void *qty_ptr)
 #endif
 
 #if defined(USE_SSE) || defined(USE_AVX) || defined(USE_AVX512)
+#if defined(__aarch64__)
+static DISTFUNC<float> L2SqrSIMD16Ext = L2SqrSIMD16ExtAVX512;
+#else
 static DISTFUNC<float> L2SqrSIMD16Ext = L2SqrSIMD16ExtSSE;
+#endif
 
 static float
 L2SqrSIMD16ExtResiduals(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
@@ -208,7 +216,9 @@ class L2Space : public SpaceInterface<float> {
     L2Space(size_t dim) {
         fstdistfunc_ = L2Sqr;
 #if defined(USE_SSE) || defined(USE_AVX) || defined(USE_AVX512)
-    #if defined(USE_AVX512)
+    #if defined(__aarch64__)
+        L2SqrSIMD16Ext = L2SqrSIMD16ExtAVX512;
+    #elif defined(USE_AVX512)
         if (AVX512Capable())
             L2SqrSIMD16Ext = L2SqrSIMD16ExtAVX512;
         else if (AVXCapable())
@@ -218,6 +228,12 @@ class L2Space : public SpaceInterface<float> {
             L2SqrSIMD16Ext = L2SqrSIMD16ExtAVX;
     #endif
 
+    #if defined(__aarch64__)
+        if (dim % 16 == 0)
+            fstdistfunc_ = L2SqrSIMD16Ext;
+        else if (dim > 16)
+            fstdistfunc_ = L2SqrSIMD16ExtResiduals;
+    #else
         if (dim % 16 == 0)
             fstdistfunc_ = L2SqrSIMD16Ext;
         else if (dim % 4 == 0)
@@ -226,6 +242,7 @@ class L2Space : public SpaceInterface<float> {
             fstdistfunc_ = L2SqrSIMD16ExtResiduals;
         else if (dim > 4)
             fstdistfunc_ = L2SqrSIMD4ExtResiduals;
+    #endif
 #endif
         dim_ = dim;
         data_size_ = dim * sizeof(float);
