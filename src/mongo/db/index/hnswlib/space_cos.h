@@ -238,25 +238,9 @@ NormScalarProductAVX512(const void *pVect1v, const void *pVect2v, const void *qt
         sum_square2  = _mm512_add_ps(sum_square2, _mm512_mul_ps(v2, v2));
     }
 
-    float PORTABLE_ALIGN64 TmpResProd[16];
-    float PORTABLE_ALIGN64 TmpResSquare1[16];
-    float PORTABLE_ALIGN64 TmpResSquare2[16];
-
-    _mm512_store_ps(TmpResProd, sum_prod);
-    float sum = TmpResProd[0] + TmpResProd[1] + TmpResProd[2] + TmpResProd[3] +
-                TmpResProd[4] + TmpResProd[5] + TmpResProd[6] + TmpResProd[7] +
-                TmpResProd[8] + TmpResProd[9] + TmpResProd[10] + TmpResProd[11] +
-                TmpResProd[12] + TmpResProd[13] + TmpResProd[14] + TmpResProd[15];
-    _mm512_store_ps(TmpResSquare1, sum_square1);
-    float norm1 = TmpResSquare1[0] + TmpResSquare1[1] + TmpResSquare1[2] + TmpResSquare1[3] +
-                  TmpResSquare1[4] + TmpResSquare1[5] + TmpResSquare1[6] + TmpResSquare1[7] +
-                  TmpResSquare1[8] + TmpResSquare1[9] + TmpResSquare1[10] + TmpResSquare1[11] +
-                  TmpResSquare1[12] + TmpResSquare1[13] + TmpResSquare1[14] + TmpResSquare1[15];
-    _mm512_store_ps(TmpResSquare2, sum_square2);
-    float norm2 = TmpResSquare2[0] + TmpResSquare2[1] + TmpResSquare2[2] + TmpResSquare2[3] +
-                  TmpResSquare2[4] + TmpResSquare2[5] + TmpResSquare2[6] + TmpResSquare2[7] +
-                  TmpResSquare2[8] + TmpResSquare2[9] + TmpResSquare2[10] + TmpResSquare2[11] +
-                  TmpResSquare2[12] + TmpResSquare2[13] + TmpResSquare2[14] + TmpResSquare2[15];
+    float sum = _mm512_reduce_add_ps(sum_prod);
+    float norm1 = _mm512_reduce_add_ps(sum_square1);
+    float norm2 = _mm512_reduce_add_ps(sum_square2);
 
     while (pVect1 < pEnd2) {
         sum += (*pVect1) * (*pVect2);
