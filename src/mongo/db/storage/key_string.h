@@ -566,7 +566,10 @@ public:
         } else {
             BufBuilder newBuf(_buffer().len());
             newBuf.appendBuf(_buffer().buf(), _buffer().len());
-            return {version, _ksSize, SharedBufferFragment(newBuf.release(), newBuf.len())};
+            // Note: this variable is needed to make sure that no method is called on 'newBuf'
+            // after a call on its 'release' method.
+            const size_t newBufLen = newBuf.len();
+            return {version, _ksSize, SharedBufferFragment(newBuf.release(), newBufLen)};
         }
     }
 
