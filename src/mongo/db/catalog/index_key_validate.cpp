@@ -531,14 +531,6 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                             << "The field '" << indexSpecElemFieldName
                             << "' must be an object, but got " << typeName(indexSpecElem.type())};
             }
-            // Index type must be a vector
-            if (indexType != IndexNames::VECTOR) {
-                return {ErrorCodes::CannotCreateIndex,
-                        str::stream() << "Invalid index specification "
-                              << indexSpec << "; the field '"
-                              << IndexDescriptor::kVectorSearchDefinitionFieldName
-                              << "' can only be specified with vector indexes"};
-            }
             // Vector definition must be an object
             if (indexSpecElem.type() != BSONType::Object) {
                 return {ErrorCodes::TypeMismatch,
@@ -687,6 +679,14 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
     }
 
     if (hasVectorSearchDefinitionField) {
+        // Index type must be a vector
+        if (indexType != IndexNames::VECTOR) {
+            return {ErrorCodes::CannotCreateIndex,
+                    str::stream() << "Invalid index specification "
+                                  << indexSpec << "; the field '"
+                                  << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                  << "' can only be specified with vector indexes"};
+        }
         modifiedSpec = modifiedSpec.removeField(IndexDescriptor::kVectorSearchDefinitionFieldName);
         BSONObjBuilder builder;
         builder.append(IndexDescriptor::kVectorSearchDefinitionFieldName, vsd.toBSON());
