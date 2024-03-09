@@ -122,38 +122,29 @@ Value DocumentSourceVectorSearch::serialize(boost::optional<ExplainOptions::Verb
 boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
     try {
         boost::optional<BSONObj> obj;
-        if (_results && !_results->empty() && _collCursor) {
+        while (_results && !_results->empty() && _collCursor) {
             auto res = _results.value().top();
             double score = res.first;
             RecordId rid = res.second;
             // Get one record by RecordID
             boost::optional<Record> rec = _collCursor->seekExact(rid);
-            obj = rec.value().data.toBson();
+            auto resObj = rec.value().data.toBson();
+
+            if (_filterExpr) {
+                if (!_filterExpr->matchesBSON(resObj)) {
+                    _results.value().pop();
+                    continue;
+                }
+            }
 
             // Set '_id' BSONElement
-            BSONElement idElem = obj->getField("_id");
+            BSONElement idElem = resObj.getField("_id");
             BSONObjBuilder builder;
             builder.append(idElem);
-
-            // Calculate and set vectorSearchScore field
-            BSONElement pathElem = obj->getField(_request.getPath());
-            uassert(ErrorCodes::BadValue,
-                str::stream() << "Vector index field in the record with '_id': "
-                              << idElem.value() << " is not of array type",
-                BSONType::Array == pathElem.type());
-
-            auto v1 = pathElem.Array();
-            auto v2 = _request.getQueryVector();
-            uassert(ErrorCodes::InternalError,
-                str::stream() << "'queryVector' dimension " << v2.size()
-                              << " is equal to dimension of "
-                              << pathElem.fieldName() << " with '_id': "
-                              << idElem.value(),
-                v1.size() == v2.size());
-
             builder.append("$vectorSearchScore", score);
             obj = builder.obj();
             _results.value().pop();
+            break;
         }
         return obj;
     } catch (DBException& ex) {
