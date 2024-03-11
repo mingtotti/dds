@@ -4,6 +4,8 @@ RUN set-eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         curl \
+        python3 \
+        python-dev-is-python3 \
         ca-certificates \
         gnupg \
         jq \

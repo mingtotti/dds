@@ -332,7 +332,11 @@ void PyImplScope::childProcess() {
                 BSONElement next = it.next();   
                 pArgs = getPyObjFromBSONElement(next);
                 // set arguments to python context
-                PyModule_AddObjectRef(_mainModule, next.fieldName(), pArgs);
+                if(PyModule_AddObject(_mainModule, next.fieldName(), pArgs) < 0) {
+                    errMsg = "Failed to add object to module __main__";
+                    Py_XDECREF(pArgs);
+                    goto error;
+                }
             }
         }
         codeObj = readPipe(_fdPipe1[0], exit);
@@ -364,8 +368,6 @@ void PyImplScope::childProcess() {
         }
         extractToBson(returnValue, pResult, "");
         writePipe(_fdPipe2[1], returnValue.obj());
-
-        Py_XDECREF(pArgs);
     }
 
 child_exist:

@@ -30,6 +30,7 @@
 #pragma once
 
 #include <Python.h>
+#include <filesystem>
 #include "mongo/base/string_data.h"
 #include "mongo/db/client.h"
 #include "mongo/db/exec/document_value/value.h"
