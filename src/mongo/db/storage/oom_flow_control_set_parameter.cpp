@@ -41,7 +41,7 @@
 namespace mongo {
 
 AtomicWord<std::uint64_t> gSoftMemoryLimitMB{0};
-AtomicWord<OOMFlowControlOperationType> gOOMFlowControlOperationType{OOMFlowControlOperationType::kWriteOnly};
+AtomicWord<OOMFlowControlOperationType> gOOMFlowControlOperationType{OOMFlowControlOperationType::kNone};
 
 void SoftMemoryLimitMBServerParameter::append(OperationContext* txn,
                                               BSONObjBuilder& b,
