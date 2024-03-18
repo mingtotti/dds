@@ -6,3 +6,4 @@ ENV={
     "PATH": os.environ["PATH"]
 }
 LINKFLAGS="-static-libstdc++"
+LIBS="stdc++fs"
