@@ -71,7 +71,7 @@ def get_dds_version(argv):
 def main():
     dds_version = get_dds_version(sys.argv)
     generate_version_file(sys.argv, dds_version)
-    build_process = subprocess.run("python3 buildscripts/scons.py --variables-files=env.py --disable-warnings-as-errors " + f"DDS_VERSION={dds_version} " + " ".join(sys.argv[1:]), shell=True )
+    build_process = subprocess.run("python3 buildscripts/scons.py --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --variables-files=env.py --disable-warnings-as-errors " + f"DDS_VERSION={dds_version} " + " ".join(sys.argv[1:]), shell=True )
     if build_process.returncode:
         sys.exit(build_process.returncode)
 
