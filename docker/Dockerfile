@@ -1,5 +1,7 @@
 FROM sequoiadb/ubuntu:jammy-dds-builder-base as builder
 
+SHELL ["/bin/bash", "-c"]
+
 ARG JOBS=20
 
 COPY . /usr/src/dds
@@ -10,8 +12,10 @@ RUN set -eux; \
     rm -rf dds-tools-archive && mkdir dds-tools-archive; \
     curl -o dds-tools-archive/dds-tools-linux_${ARCH}.tar.gz http://gitlab.sequoiadb.com/sequoiadb/dds-tools-archive/-/raw/main/dds-tools-linux_${ARCH}.tar.gz
 
-RUN python3 build.py install-devcore -j ${JOBS} --separate-debug
-RUN python3 package.py --tools-path dds-tools-archive --output-path pkg
+RUN . /opt/mongodbtoolchain/pyv3venv/bin/activate; \
+    python3 build.py install-devcore -j ${JOBS} --separate-debug
+RUN . /opt/mongodbtoolchain/pyv3venv/bin/activate; \
+    python3 package.py --tools-path dds-tools-archive --output-path pkg
 
 
 FROM sequoiadb/ubuntu:jammy-dds-base
