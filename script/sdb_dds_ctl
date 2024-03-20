@@ -162,7 +162,10 @@ function start(){
             start_with_cgroup ${PORT} "${command}" "false"
         else
             if [ -f "${CONF_LIMITS_PATH}/${PORT}.yaml" ]; then
-                echo "[ERROR] Failed to start node \"${PORT}\" with limits, cgroup tools are not installed" >&2 && exit 7
+                load_limit ${PORT}
+                if [ ${CGROUP_CURRENT_CPU} -ne 0 ] || [ ${CGROUP_CURRENT_MEMORY_MB} -ne 0 ]; then
+                    echo "[ERROR] Failed to start node \"${PORT}\" with limits, cgroup tools are not installed" >&2 && exit 7
+                fi
             fi
             exec_cmd_with_pid "${command} &"
         fi
@@ -360,7 +363,12 @@ function start_one(){
         start_with_cgroup ${port} "${command}" "true"
     else
         if [ -f "${CONF_LIMITS_PATH}/${port}.yaml" ]; then
-            echo "[ERROR] Failed to start node \"${port}\" with limits, cgroup tools are not installed" >&2 && return 7
+            load_limit ${port}
+            if [ ${CGROUP_CURRENT_CPU} -ne 0 ] || [ ${CGROUP_CURRENT_MEMORY_MB} -ne 0 ]; then
+                JOB_PIDS[$JOB_COUNT]=""
+                JOB_COUNT=$((JOB_COUNT + 1))
+                echo "[ERROR] Failed to start node \"${port}\" with limits, cgroup tools are not installed" >&2 && return 7
+            fi
         fi
         exec_cmd_with_pid "${command} 1>/dev/null 2>&1 &"
     fi
@@ -1710,18 +1718,27 @@ function start_with_cgroup() {
     local command=${2}
     local silent=${3}
     load_limit ${port}
-    # make sure cgroup exists
-    local cgroup_name="sdb_dds/dds_${port}"
-    create_cgroup ${cgroup_name} ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB}
-    if [ $? -ne 0 ]; then
-        echo "[ERROR] Failed to create cgroup for node \"${port}\"" >&2
-        return 1
-    fi
-    # launch command with cgroup
-    if [ "${silent}" == "true" ]; then
-        exec_cmd_with_pid "cgexec -g cpu:${cgroup_name} -g memory:${cgroup_name} ${command} 1>/dev/null 2>&1 &"
+    if [ ${CGROUP_CURRENT_CPU} -eq 0 ] && [ ${CGROUP_CURRENT_MEMORY_MB} -eq 0 ]; then
+        # no limit
+        if [ "${silent}" == "true" ]; then
+            exec_cmd_with_pid "${command} 1>/dev/null 2>&1 &"
+        else
+            exec_cmd_with_pid "${command} &"
+        fi
     else
-        exec_cmd_with_pid "cgexec -g cpu:${cgroup_name} -g memory:${cgroup_name} ${command} &"
+        # make sure cgroup exists
+        local cgroup_name="sdb_dds/dds_${port}"
+        create_cgroup ${cgroup_name} ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB}
+        if [ $? -ne 0 ]; then
+            echo "[ERROR] Failed to create cgroup for node \"${port}\"" >&2
+            return 1
+        fi
+        # launch command with cgroup
+        if [ "${silent}" == "true" ]; then
+            exec_cmd_with_pid "cgexec -g cpu:${cgroup_name} -g memory:${cgroup_name} ${command} 1>/dev/null 2>&1 &"
+        else
+            exec_cmd_with_pid "cgexec -g cpu:${cgroup_name} -g memory:${cgroup_name} ${command} &"
+        fi
     fi
     return $?
 }
