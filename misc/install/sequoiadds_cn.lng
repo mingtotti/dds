@@ -45,5 +45,5 @@ Installer.Promptmsg.checkinfo=存在检查不通过的项目
 Installer.Promptmsg.skipinfo=存在跳过的项目
 Installer.Promptmsg.installreport=安装成功，安装报告可查看：
 Installer.Errmsg.installreport=安装中断，安装报告可查看：
-Installer.Parameter.force.description=是否强制停止？
-Installer.Parameter.force.explanation=强制停止已有的节点进程。
+Installer.Parameter.force.description=是否使用强制停止方式？
+Installer.Parameter.force.explanation=升级动作会停止所有数据库进程。
