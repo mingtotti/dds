@@ -1631,9 +1631,14 @@ function create_cgroup(){
     local cgroup_name=$1
     local cpu_input=$2
     local memory_input=$3
-    exec_cmd "cgcreate -t \"${DDS_USER}:${DDS_USER_GROUP}\" -a \"${DDS_USER}:${DDS_USER_GROUP}\" -s 1664 -g cpu:${cgroup_name} -g memory:${cgroup_name} 1>/dev/null 2>&1"
+    exec_cmd "cgcreate -t \"${DDS_USER}:${DDS_USER_GROUP}\" -a \"${DDS_USER}:${DDS_USER_GROUP}\" -s 1664 -g cpu:${cgroup_name} 1>/dev/null 2>&1"
     if [ $? -ne 0 ]; then
-        echo "[WARNING] Failed to create cgroup ${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
+        echo "[WARNING] Failed to create cgroup cpu:${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
+        return 1
+    fi
+    exec_cmd "cgcreate -t \"${DDS_USER}:${DDS_USER_GROUP}\" -a \"${DDS_USER}:${DDS_USER_GROUP}\" -s 1664 -g memory:${cgroup_name} 1>/dev/null 2>&1"
+    if [ $? -ne 0 ]; then
+        echo "[WARNING] Failed to create cgroup memory:${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
         return 1
     fi
     set_cgroup ${cgroup_name} ${cpu_input} ${memory_input}
@@ -1730,6 +1735,8 @@ function start_with_cgroup() {
         local cgroup_name="sdb_dds/dds_${port}"
         create_cgroup ${cgroup_name} ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB}
         if [ $? -ne 0 ]; then
+            JOB_PIDS[$JOB_COUNT]=""
+            JOB_COUNT=$((JOB_COUNT + 1))
             echo "[ERROR] Failed to create cgroup for node \"${port}\"" >&2
             return 1
         fi
