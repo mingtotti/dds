@@ -27,6 +27,7 @@
  *    it in the license file.
  */
 
+#include "mongo/platform/compiler_gcc.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
 
 #include "mongo/db/index/vector_index_hnsw.h"
@@ -44,6 +45,11 @@
 namespace mongo {
 
 namespace {
+// Define failpoint for HNSWIndex insert, remove and update operations
+MONGO_FAIL_POINT_DEFINE(afterInsertHNSWVectorIndex);
+MONGO_FAIL_POINT_DEFINE(afterRemoveHNSWVectorIndex);
+MONGO_FAIL_POINT_DEFINE(afterUpdateHNSWVectorIndex);
+
 struct ChangeForOneIndex {
     VectorIndexHNSW::HNSWNodeIDSet _createdNodeIDSet;
     VectorIndexHNSW::HNSWNodeIDSet _deletedNodeIDSet;
@@ -177,6 +183,11 @@ Status VectorIndexHNSW::insert(OperationContext* opCtx,
     } else {
         _index->setCreatedTS(nodeID, hnswlib::kMinTimestamp);
     }
+
+    if (MONGO_unlikely(afterInsertHNSWVectorIndex.shouldFail())) {
+        return Status(ErrorCodes::InternalError,
+                      "FailPoint on afterInsertHNSWVectorIndex");
+    }
     return Status::OK();
 }
 
@@ -205,6 +216,10 @@ void VectorIndexHNSW::remove(OperationContext* opCtx,
         _index->setDeletedTS(nodeID, hnswlib::kMinTimestamp);
     }
     _innerVersion.fetch_add(1);
+    if (MONGO_unlikely(afterRemoveHNSWVectorIndex.shouldFail())) {
+        uassert(ErrorCodes::InternalError,
+                "FailPoint on afterRemoveHNSWVectorIndex", false);
+    }
 }
 
 Status VectorIndexHNSW::update(OperationContext* opCtx,
@@ -249,6 +264,10 @@ Status VectorIndexHNSW::update(OperationContext* opCtx,
         }
     }
     _innerVersion.fetch_add(1);
+    if (MONGO_unlikely(afterUpdateHNSWVectorIndex.shouldFail())) {
+        return Status(ErrorCodes::InternalError,
+                      "FailPoint on afterUpdateHNSWVectorIndex");
+    }
     return Status::OK();
 }
 

@@ -27,6 +27,7 @@
  *    it in the license file.
  */
 
+#include "mongo/platform/compiler_gcc.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
 
 #include "mongo/db/index/vector_access_method.h"
@@ -52,6 +53,7 @@
 namespace mongo {
 
 namespace {
+MONGO_FAIL_POINT_DEFINE(buildingVectorIndex);
 // Build vector from array in BSONElement
 static std::unique_ptr<float[]> getVector(const std::vector<BSONElement>& array) {
     std::unique_ptr<float[]> vec(new float[array.size()]);
@@ -466,6 +468,12 @@ Status VectorAccessMethod::BulkBuilderImpl::insert(OperationContext* opCtx,
             }
         }
     });
+
+    if (MONGO_unlikely(buildingVectorIndex.shouldFail())) {
+        return Status(ErrorCodes::CannotCreateIndex,
+                      "FailPoint on buildingVectorIndex");
+    }
+
     if (!_builderStatus.isOK()) {
         return _builderStatus;
     }
