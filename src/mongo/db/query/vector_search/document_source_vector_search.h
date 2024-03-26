@@ -133,6 +133,7 @@ private:
     // The limit that we send to mongot is received and stored on the '_request' object above.
     long long _limit;
 
-    DocumentSourceLookupStats _stats;
+    // statistics of vector search
+    DocumentSourceVectorSearchStats _stats;
 };
 }  // namespace mongo
