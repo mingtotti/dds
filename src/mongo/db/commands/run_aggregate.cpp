@@ -1086,7 +1086,7 @@ Status runAggregate(OperationContext* opCtx,
             if (childPid != -1 && 0 == kill(childPid, 0)) {
                 kill(childPid, SIGKILL);
             }
-            uassert(400000, "Error when handleCursorCommand, Please refer to the mongod.log for details", 0);
+            throw;
         }
 
         const auto& planExplainer = pins[0].getCursor()->getExecutor()->getPlanExplainer();
