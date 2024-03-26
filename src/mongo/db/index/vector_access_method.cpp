@@ -27,6 +27,7 @@
  *    it in the license file.
  */
 
+#include "mongo/db/pipeline/document_source_densify.h"
 #include "mongo/platform/compiler_gcc.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
 
@@ -55,22 +56,31 @@ namespace mongo {
 namespace {
 MONGO_FAIL_POINT_DEFINE(buildingVectorIndex);
 // Build vector from array in BSONElement
-static std::unique_ptr<float[]> getVector(const std::vector<BSONElement>& array) {
-    std::unique_ptr<float[]> vec(new float[array.size()]);
+static std::unique_ptr<float[]> getVector(const std::vector<BSONElement>& array,
+                                          size_t requestDimensions) {
+    std::unique_ptr<float[]> vec(new float[requestDimensions]);
     uassert(ErrorCodes::InternalError,
             str::stream() << "Out of memory while getting vector from BSON array", vec);
-
-    auto i = 0;
+    size_t pos = 0;
     for (auto elem : array) {
         if (BSONType::NumberInt == elem.type()) {
-            vec[i++] = elem.numberInt();
+            vec[pos++] = elem.numberInt();
         } else if (BSONType::NumberDouble == elem.type()) {
-            vec[i++] = elem.Double();
+            vec[pos++] = elem.Double();
         } else if (BSONType::NumberLong == elem.type()) {
-            vec[i++] = elem.numberLong();
+            vec[pos++] = elem.numberLong();
         } else {
-            return nullptr;
+            uassert(ErrorCodes::InternalError,
+                    str::stream() << elem << " is not a number", false);
         }
+        if (pos == requestDimensions) {
+            break;
+        }
+    }
+
+    // Fill zero for remaining dimensions
+    while (pos < requestDimensions) {
+        vec[pos++] = 0;
     }
     return vec;
 }
@@ -316,16 +326,13 @@ std::unique_ptr<float[]> VectorAccessMethod::_generateVector(const BSONObj& doc)
     uassert(ErrorCodes::InternalError,
             str::stream() << "Field " << elePath << " not found in record",
             !ele.eoo());
-    if (ele.type() != BSONType::Array) {
-        // Ignore non-array field
-        return nullptr;
-    }
+
+    uassert(ErrorCodes::InternalError,
+            str::stream() << "Field " << elePath << " is not an array",
+            ele.type() == BSONType::Array);
+
     auto vect = ele.Array();
-    if (static_cast<std::int32_t>(vect.size()) != _definition.getNumDimensions()) {
-        // Ignore vector with wrong dimension
-        return nullptr;
-    }
-    auto data = getVector(vect);
+    auto data = getVector(vect, _definition.getNumDimensions());
     uassert(ErrorCodes::InternalError,
             str::stream() << "Out of memory while inserting vector", data);
     return data;
