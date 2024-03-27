@@ -648,6 +648,15 @@ StatusWith<BSONObj> IndexCatalogImpl::createIndexOnEmptyCollection(OperationCont
     IndexDescriptor* descriptor = entry->descriptor();
     invariant(descriptor);
 
+    // Vector index is not allowed to create on timeseries or clustered collection
+    boost::optional<TimeseriesOptions> options = collection->getTimeseriesOptions();
+    if (IndexType::INDEX_VECTOR == descriptor->getIndexType() &&
+        (options || collection->isClustered())) {
+        return {
+            ErrorCodes::InternalErrorNotSupported,
+            "Cannot build vector index on timeseries or clustered collection"};
+    }
+
     status = entry->accessMethod()->initializeAsEmpty(opCtx);
     if (!status.isOK())
         return status;
