@@ -29,6 +29,7 @@
 
 #pragma once
 
+#include "mongo/base/status_with.h"
 #include "mongo/db/index/vector_index_interface.h"
 #include "mongo/db/storage/sorted_data_interface.h"
 #include "mongo/util/shared_buffer_fragment.h"
@@ -101,7 +102,7 @@ private:
                              const RecordId& loc,
                              const InsertDeleteOptions& options) override;
 
-    std::unique_ptr<float[]> _generateVector(const BSONObj& doc);
+    StatusWith<std::unique_ptr<float[]>> _generateVector(const BSONObj& doc);
 
     Status _rebuild(OperationContext* opCtx,
                     const Collection* collection);
