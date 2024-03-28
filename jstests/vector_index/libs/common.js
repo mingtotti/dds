@@ -20,3 +20,21 @@ function testSearchKnn(coll, vec, path, index, expected_data) {
         }]).toArray();
     assert(arrayEq(res, expected_data));
 }
+
+function testSearchKnnWithOutSortedID(coll, vec, path, index, expected_data) {
+    var res = coll.aggregate([
+        {
+            $vectorSearch: {
+                queryVector: vec,
+                path: path,
+                numCandidates: expected_data.length*10,
+                index: index,
+                limit: expected_data.length
+            }
+        },
+        {
+            $project: {_id:1}
+        }
+    ]).toArray();
+    assert(orderedArrayEq(res, expected_data));
+}
