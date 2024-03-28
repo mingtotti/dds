@@ -27,6 +27,8 @@
  *    it in the license file.
  */
 
+#include "mongo/base/error_codes.h"
+#include "mongo/base/status_with.h"
 #include "mongo/db/pipeline/document_source_densify.h"
 #include "mongo/platform/compiler_gcc.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
@@ -56,11 +58,16 @@ namespace mongo {
 namespace {
 MONGO_FAIL_POINT_DEFINE(buildingVectorIndex);
 // Build vector from array in BSONElement
-static std::unique_ptr<float[]> getVector(const std::vector<BSONElement>& array,
-                                          size_t requestDimensions) {
+static StatusWith<std::unique_ptr<float[]>> getVector(
+    const std::vector<BSONElement>& array, size_t requestDimensions) {
     std::unique_ptr<float[]> vec(new float[requestDimensions]);
-    uassert(ErrorCodes::InternalError,
-            str::stream() << "Out of memory while getting vector from BSON array", vec);
+    if (!vec) {
+        return {
+            ErrorCodes::InternalError,
+            "Out of memory while getting vector from BSON array"
+        };
+    }
+
     size_t pos = 0;
     for (auto elem : array) {
         if (BSONType::NumberInt == elem.type()) {
@@ -70,8 +77,10 @@ static std::unique_ptr<float[]> getVector(const std::vector<BSONElement>& array,
         } else if (BSONType::NumberLong == elem.type()) {
             vec[pos++] = elem.numberLong();
         } else {
-            uassert(ErrorCodes::InternalError,
-                    str::stream() << elem << " is not a number", false);
+            return {
+                ErrorCodes::InternalError,
+                str::stream() << elem << " is not a number"
+            };
         }
         if (pos == requestDimensions) {
             break;
@@ -291,10 +300,10 @@ Status VectorAccessMethod::_onInsert(OperationContext* opCtx,
                                      const RecordId& loc,
                                      const InsertDeleteOptions& options) {
     auto data = _generateVector(doc);
-    if (!data) {
-        return Status::OK();
+    if (!data.isOK()) {
+        return data.getStatus();
     }
-    return _index->insert(opCtx, collection, data, loc, options);
+    return _index->insert(opCtx, collection, data.getValue(), loc, options);
 }
 
 void VectorAccessMethod::_onRemove(OperationContext* opCtx,
@@ -312,30 +321,33 @@ Status VectorAccessMethod::_onUpdate(OperationContext* opCtx,
                                      const RecordId& loc,
                                      const InsertDeleteOptions& options) {
     auto data = _generateVector(newDoc);
-    if (!data) {
-        return Status::OK();
+    if (!data.isOK()) {
+        return data.getStatus();
     }
-    return _index->update(opCtx, collection, data, loc, options);
+    return _index->update(opCtx, collection, data.getValue(), loc, options);
 }
 
-std::unique_ptr<float[]> VectorAccessMethod::_generateVector(const BSONObj& doc) {
+StatusWith<std::unique_ptr<float[]>> VectorAccessMethod::_generateVector(const BSONObj& doc) {
     // Get path from keyPattern
     auto keyPattern = _descriptor->keyPattern();
     StringData elePath = keyPattern.firstElementFieldName();
     BSONElement ele = doc.getField(elePath);
-    uassert(ErrorCodes::InternalError,
-            str::stream() << "Field " << elePath << " not found in record",
-            !ele.eoo());
+    if (ele.eoo()) {
+        return {
+            ErrorCodes::InternalError,
+            str::stream() << "Field " << elePath << " not found in record"
+        };
+    }
 
-    uassert(ErrorCodes::InternalError,
-            str::stream() << "Field " << elePath << " is not an array",
-            ele.type() == BSONType::Array);
+    if (ele.type() != BSONType::Array) {
+        return {
+            ErrorCodes::InternalError,
+            str::stream() << "Field " << elePath << " is not an array"
+        };
+    }
 
     auto vect = ele.Array();
-    auto data = getVector(vect, _definition.getNumDimensions());
-    uassert(ErrorCodes::InternalError,
-            str::stream() << "Out of memory while inserting vector", data);
-    return data;
+    return getVector(vect, _definition.getNumDimensions());
 }
 
 Status VectorAccessMethod::_rebuild(OperationContext* opCtx,
@@ -359,10 +371,13 @@ Status VectorAccessMethod::insertForRebuild(OperationContext* opCtx,
                                             const BSONObj& obj,
                                             const RecordId& loc) {
     auto data = _generateVector(obj);
-    if (!data) {
-        return Status::OK();
+    if (!data.isOK()) {  // Change report error code for create index operation
+        return {
+            ErrorCodes::CannotCreateIndex,
+            data.getStatus().reason()
+        };
     }
-    return _index->insertForRebuild(opCtx, data, loc);
+    return _index->insertForRebuild(opCtx, data.getValue(), loc);
 }
 
 std::unique_ptr<IndexAccessMethod::BulkBuilder> VectorAccessMethod::initiateBulk(
