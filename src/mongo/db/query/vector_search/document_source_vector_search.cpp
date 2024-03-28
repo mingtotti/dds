@@ -30,7 +30,6 @@
 
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kQuery
 
-#include "mongo/db/query/vector_search/document_source_internal_search_id_lookup.h"
 #include "mongo/db/query/vector_search/document_source_vector_search.h"
 #include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
 
@@ -137,10 +136,8 @@ boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
                 }
             }
 
-            // Set '_id' BSONElement
-            BSONElement idElem = resObj.getField("_id");
             BSONObjBuilder builder;
-            builder.append(idElem);
+            builder.appendElements(resObj);
             builder.append("$vectorSearchScore", score);
             obj = builder.obj();
             _results.value().pop();
@@ -226,15 +223,6 @@ std::list<intrusive_ptr<DocumentSource>> DocumentSourceVectorSearch::createFromB
     std::list<intrusive_ptr<DocumentSource>> desugaredPipeline = {
         make_intrusive<DocumentSourceVectorSearch>(std::move(spec), expCtx, nullptr)};
 
-    // Only add an idLookup stage once, when we reach the mongod that will execute the pipeline.
-    // Ignore the case where we have a stub 'mongoProcessInterface' because this only occurs during
-    // validation/analysis, e.g. for QE and pipeline-style updates.
-    if ((// expCtx->mongoProcessInterface->isExpectedToExecuteQueries() &&
-         !expCtx->mongoProcessInterface->inShardedEnvironment(expCtx->opCtx)) ||
-        OperationShardingState::isComingFromRouter(expCtx->opCtx)) {
-        desugaredPipeline.insert(std::next(desugaredPipeline.begin()),
-                                 make_intrusive<DocumentSourceInternalSearchIdLookUp>(expCtx));
-    }
     return desugaredPipeline;
 }
 
@@ -243,11 +231,6 @@ Pipeline::SourceContainer::iterator DocumentSourceVectorSearch::doOptimizeAt(
     auto stageItr = std::next(itr);
     // Only attempt to get the limit from the query if there are further stages in the pipeline.
     if (stageItr != container->end()) {
-        // Move past the $internalSearchIdLookup stage, if it is next.
-        auto nextIdLookup = dynamic_cast<DocumentSourceInternalSearchIdLookUp*>(stageItr->get());
-        if (nextIdLookup) {
-            ++stageItr;
-        }
         // Calculate the extracted limit without modifying the rest of the pipeline.
         if (auto userLimit = getUserLimit(stageItr, container)) {
             _limit = std::min(_limit, *userLimit);
