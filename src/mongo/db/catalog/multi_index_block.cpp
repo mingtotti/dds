@@ -27,7 +27,6 @@
  *    it in the license file.
  */
 
-#include "mongo/db/index/index_descriptor.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
 
 #include "mongo/platform/basic.h"
@@ -319,15 +318,6 @@ StatusWith<std::vector<BSONObj>> MultiIndexBlock::init(
                 eachIndexBuildMaxMemoryUsageBytes, stateInfo, collection->ns().db());
 
             const IndexDescriptor* descriptor = indexCatalogEntry->descriptor();
-
-            // Vector index is not allowed to create on timeseries or clustered collection
-            invariant(descriptor);
-            if (IndexType::INDEX_VECTOR == descriptor->getIndexType() &&
-                (options || collection->isClustered())) {
-                return {
-                    ErrorCodes::InternalErrorNotSupported,
-                    "Cannot build vector index on timeseries or clustered collection"};
-            }
 
             collection->getIndexCatalog()->prepareInsertDeleteOptions(
                 opCtx, collection->ns(), descriptor, &index.options);

@@ -603,14 +603,6 @@ public:
         _nested_level--;
     }
 
-    pid_t getChildPid() {
-        return _childPId;
-    }
-
-    void setChildPid(pid_t pid) {
-        _childPId = pid;
-    }
-
 private:
     StatusWith<stdx::cv_status> waitForConditionOrInterruptNoAssertUntil(
         stdx::condition_variable& cv, BasicLockableAdapter m, Date_t deadline) noexcept override;
@@ -797,9 +789,6 @@ private:
 
     // handleRequest nested level
     int _nested_level = 0;
-
-    // child process id
-    pid_t _childPId = -1;
 };
 
 // Gets a TimeZoneDatabase pointer from the ServiceContext.

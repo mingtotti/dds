@@ -45,7 +45,7 @@ db.runCommand( {
 });
 /// create vector index on empty collection is not allowed
 res = createVectorIndex(collName);
-assert.eq(res.code, ErrorCodes.InternalErrorNotSupported);
+assert.eq(res.code, ErrorCodes.CannotCreateIndex);
 /// create vector index on non-empty collection is not allowed
 db.clustered_coll.insertMany([
     {_id: 1, embeddings: [0.01, 0.02, 0.03]},
@@ -54,7 +54,7 @@ db.clustered_coll.insertMany([
     {_id: 4, embeddings: [0.06, 0.02, 0.03]}
 ]);
 res = createVectorIndex(collName);
-assert.eq(res.code, ErrorCodes.InternalErrorNotSupported);
+assert.eq(res.code, ErrorCodes.CannotCreateIndex);
 
 
 // Create vector index on timeries collection is not allowed
