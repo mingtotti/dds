@@ -30,7 +30,6 @@
 #pragma once
 
 #include <boost/optional.hpp>
-#include <cstddef>
 #include <memory>
 
 #include "mongo/base/status.h"
@@ -56,7 +55,6 @@
 #include "mongo/util/lockable_adapter.h"
 #include "mongo/util/time_support.h"
 #include "mongo/util/timer.h"
-#include <utility>
 
 namespace mongo {
 
@@ -64,7 +62,6 @@ class CurOp;
 class ProgressMeter;
 class ServiceContext;
 class StringData;
-class IndexCatalogEntry;
 
 namespace repl {
 class UnreplicatedWritesBlock;

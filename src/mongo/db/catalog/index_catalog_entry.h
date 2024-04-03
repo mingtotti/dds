@@ -31,7 +31,6 @@
 
 #include <boost/optional.hpp>
 #include <functional>
-#include <memory>
 #include <string>
 
 #include "mongo/bson/ordering.h"
