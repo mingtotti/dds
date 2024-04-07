@@ -253,13 +253,20 @@ function check_cgroup(){
         return 1
     fi
     # test cgroup version
-    local version_test=`stat -fc %T /sys/fs/cgroup`
+    local version_test=`stat -fc %T /sys/fs/cgroup 2>/dev/null`
     if [ "${version_test}" == "tmpfs" ]; then
         CGROUP_VERSION="v1"
     elif [ "${version_test}" == "cgroup2fs" ]; then
         CGROUP_VERSION="v2"
     else
-        print_log "WARNING" "cgroup version is undefined with ${version_test}"
+        # test failed, may mount cgroup manually
+        if [ "`cgget -g cpu / | grep 'cpu.cfs_quota_us'`" != "" ]; then
+            CGROUP_VERSION="v1"
+        elif [ "`cgget -g cpu / | grep 'cpu.max'`" != "" ]; then
+            CGROUP_VERSION="v2"
+        else
+            print_log "WARNING" "cgroup version is undefined with ${version_test}"
+        fi
         return 1
     fi
     print_log "INFO" "Got cgroup version ${CGROUP_VERSION}"

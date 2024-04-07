@@ -1534,7 +1534,7 @@ function get_value_of_second_key_from_yaml(){
 
 function check_cgroup(){
     # test if already created
-    if [ "${CGROUP_CREATED}" == "true" ]; then
+    if [ "${CGROUP_TOOLS}" == "true" ]; then
         return 0
     fi
     # test if cgroup tools are installed
@@ -1544,15 +1544,21 @@ function check_cgroup(){
     fi
     CGROUP_TOOLS="true"
     # test cgroup version
-    local version_test=`stat -fc %T /sys/fs/cgroup`
+    local version_test=`stat -fc %T /sys/fs/cgroup 2>/dev/null`
     if [ "${version_test}" == "tmpfs" ]; then
         CGROUP_VERSION="v1"
     elif [ "${version_test}" == "cgroup2fs" ]; then
         CGROUP_VERSION="v2"
-        return 1
     else
-        echo "[WARNING] cgroup version is undefined with ${version_test}"
-        return 1
+        # test failed, may mount cgroup manually
+        if [ "`cgget -g cpu / | grep 'cpu.cfs_quota_us'`" != "" ]; then
+            CGROUP_VERSION="v1"
+        elif [ "`cgget -g cpu / | grep 'cpu.max'`" != "" ]; then
+            CGROUP_VERSION="v2"
+        else
+            echo "[WARNING] cgroup version is undefined" >&2
+            return 1
+        fi
     fi
     # make sure conf/limits exists
     exec_cmd "mkdir -p ${CONF_LIMITS_PATH}"
@@ -1835,16 +1841,16 @@ function limit_one(){
 function unlimit(){
     # check cgroup tools
     if [ "${CGROUP_TOOLS}" == "false" ]; then
-        echo "[ERROR] Failed to unlimit, cgroup tools are not installed" >&2 && exit 17
+        echo "[ERROR] Failed to unlimit, cgroup tools are not installed" >&2 && exit 18
     fi
     # check limit file path
     exec_cmd "test -w ${CONF_LIMITS_PATH}"
-    test $? -ne 0 && echo "[ERROR] There is no write permission for \"${CONF_LIMITS_PATH}\"" && exit 17
+    test $? -ne 0 && echo "[ERROR] There is no write permission for \"${CONF_LIMITS_PATH}\"" && exit 18
     if [ "${PORT}" != "" ]; then
         # unlimit one node
         local yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"
         check_port_is_equal "${yaml}"
-        test $? -ne 0 && echo "[ERROR] Failed to check \"${yaml}\"" >&2 && exit 17
+        test $? -ne 0 && echo "[ERROR] Failed to check \"${yaml}\"" >&2 && exit 18
         unlimit_one ${PORT}
         test $? -ne 0 && echo "[ERROR] Failed to unlimit node \"${PORT}\"" >&2 && exit 18
         return 0
@@ -2088,7 +2094,6 @@ fi
 
 check_user
 check_path
-check_cgroup
 
 #process other argument
 MODE="${1}"
@@ -2106,18 +2111,23 @@ case "${MODE}" in
                 shift 1
                 ;;
     remove )    check_remove
+                check_cgroup
                 shift 1
                 ;;
     start )     check_port_or_all
+                check_cgroup
                 shift 1
                 ;;
     stop )      check_port_or_all
+                check_cgroup
                 shift 1
                 ;;
     limit )     check_port_or_all
+                check_cgroup
                 shift 1
                 ;;
     unlimit )   check_port_or_all
+                check_cgroup
                 shift 1
                 ;;
     rotatelog ) check_rotatelog
