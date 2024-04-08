@@ -128,7 +128,7 @@ function keep_node_alive(){
         if [ $? -ne 0 ]; then
             is_alive="false"
         else
-            local is_dds=`readlink -f /proc/$pid/exe | grep "${INSTALL_PATH}" | grep "bin/mongo"`
+            local is_dds=`readlink -f /proc/$pid/exe | grep "${INSTALL_PATH}" | grep -E "bin[.0-9]*\/mongo"`
             test $? -ne 0 && is_alive="false"
             local is_this_node=`ps -f -p $pid | grep "${guardfile}"`
 

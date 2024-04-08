@@ -19,6 +19,7 @@
 #   16    config file yaml format error
 #   17    failed to limit node
 #   18    failed to unlimit node
+#   19    failed to switch version for node
 
 ME=$(basename "$0")
 CONFIG_FILE=
@@ -63,6 +64,13 @@ CGROUP_CPU=
 CGROUP_MEMORY_MB=
 CGROUP_CURRENT_CPU=
 CGROUP_CURRENT_MEMORY_MB=
+
+CONF_DEPLOYS_PATH=
+CONF_COMP_PATH=
+INSTALL_VERSION=
+DEPLOY_VERSION=
+CURRENT_DEPLOY_VERSION=
+CURRENT_RUN_VERSION=
 
 function check_user()
 {
@@ -143,6 +151,132 @@ function check_port_or_all(){
     fi
 }
 
+function load_current_version()
+{
+    local port=${1}
+    local yaml="${CONF_DEPLOYS_PATH}/${port}.yaml"
+    if [ ! -f "${yaml}" ]; then
+        CURRENT_DEPLOY_VERSION=${INSTALL_VERSION}
+    else
+        local version=`grep -E '^ *version *: *' ${yaml} | sed 's/ *version *: *//g'`
+        if [ "${version}" == "" ]; then
+            CURRENT_DEPLOY_VERSION=${INSTALL_VERSION}
+        else
+            CURRENT_DEPLOY_VERSION=${version}
+        fi
+    fi
+    return 0
+}
+
+function load_deploy()
+{
+    local port=${1}
+    local yaml="${CONF_DEPLOYS_PATH}/${port}.yaml"
+    if [ ! -f "${yaml}" ]; then
+        CURRENT_DEPLOY_VERSION=${INSTALL_VERSION}
+    else
+        local version=`grep -E '^ *version *: *' ${yaml} | sed 's/ *version *: *//g'`
+        if [ "${version}" == "" ]; then
+            CURRENT_DEPLOY_VERSION=${INSTALL_VERSION}
+        else
+            CURRENT_DEPLOY_VERSION=${version}
+        fi
+    fi
+    return 0
+}
+
+function save_deploy()
+{
+    local port=${1}
+    local deploy_version=${2}
+    local deploy_yaml="${CONF_DEPLOYS_PATH}/${port}.yaml"
+    exec_cmd "touch ${deploy_yaml}"
+    if [ $? -ne 0 ]; then
+        echo "[ERROR] Failed to create file \"${deploy_yaml}\""
+        return 1
+    fi
+    # file format
+    # version: <version>
+    exec_cmd "echo 'version: ${deploy_version}' > ${deploy_yaml}"
+    return 0
+}
+
+function check_version_format()
+{
+   local vsn="$1"
+   local vsnArr=(`tr "." " " <<< "$vsn"`)
+   local len=${#vsnArr[@]}
+
+   #can't be null
+   if [ "X$vsn" == "X" ]
+   then
+      echo "error format of version : $vsn (null value)"
+      exit 1
+   fi
+
+   #can't be more than 3, eg 1.12.5.1
+   if [ $len -gt 3 ]
+      then
+         echo "error format of version : $vsn"
+         exit 1
+   fi
+
+   #make sure number value
+   for v in ${vsnArr[@]}
+   do
+      n=`echo "$v" | grep "[^0-9]" | wc -l`
+      if [ $n -gt 0 ];
+      then
+         echo "error format of version : $vsn"
+         exit 1
+      fi
+   done
+}
+
+function check_deploy_version_binary()
+{
+    local binary=$1
+    if [ "${DEPLOY_VERSION}" != "${INSTALL_VERSION}" ]; then
+        local binary_path="${INSTALL_PATH}/bin.${DEPLOY_VERSION}/${binary}"
+        if [ ! -f "${binary_path}" ]; then
+            echo "[ERROR] Binary ${binary_path} is missing"
+            return 1
+        fi
+    fi
+    return 0
+}
+
+function check_deploy_version_with_binary()
+{
+    local binary=$1
+    if [ "${DEPLOY_VERSION}" == "" ]; then
+        # use the installed version as deploy version
+        DEPLOY_VERSION=${INSTALL_VERSION}
+    else
+        check_version_format ${DEPLOY_VERSION}
+        if [ $? -ne 0 ]; then
+            echo "[ERROR] Failed to check version format ${DEPLOY_VERSION}"
+            return 1
+        fi
+        check_deploy_version_binary ${binary}
+        return $?
+    fi
+    return 0
+}
+
+function check_deploy_version()
+{
+    if [ "${DEPLOY_VERSION}" == "" ]; then
+        echo "[ERROR] \"${MODE}\" needs to be used with \"--deploy-version\"" >&2
+        exit 3
+    fi
+    check_version_format ${DEPLOY_VERSION}
+    if [ $? -ne 0 ]; then
+        echo "[ERROR] Failed to check version format ${DEPLOY_VERSION}" >&2
+        exit 3
+    fi
+}
+
 function start(){
     local rc=0
     if [ "${PORT}" != "" ]; then
@@ -153,10 +287,16 @@ function start(){
         test "${pid}" != "" && echo "[INFO] \"${PORT}\" is already running" && return 0
         local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
         local command=""
+        load_current_version "${PORT}"
+        test $? -ne 0 && echo "[ERROR] Failed to load current version for node \"${port}\"" && exit 7
+        local binary_path="${INSTALL_PATH}/bin"
+        if [ "${CURRENT_DEPLOY_VERSION}" != "${INSTALL_VERSION}" ]; then
+            binary_path="${INSTALL_PATH}/bin.${CURRENT_DEPLOY_VERSION}"
+        fi
         if [ "${mongo_type}" == "" ]; then
-            command="${INSTALL_PATH}/bin/mongod --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${PORT}"
+            command="${binary_path}/mongod --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${PORT}"
         else
-            command="${INSTALL_PATH}/bin/mongos --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${PORT}"
+            command="${binary_path}/mongos --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${PORT}"
         fi
         if [ "${CGROUP_TOOLS}" == "true" ]; then
             start_with_cgroup ${PORT} "${command}" "false"
@@ -354,10 +494,16 @@ function start_one(){
     local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
     local port=`grep -E "^ *port *: *" "${yaml}" | sed 's/ *port *: *\([0-9]*\) *$/\1/'`
     local command=""
+    load_current_version "${port}"
+    test $? -ne 0 && echo "[ERROR] Failed to load current version for node \"${port}\"" && return 7
+    local binary_path="${INSTALL_PATH}/bin"
+    if [ "${CURRENT_DEPLOY_VERSION}" != "${INSTALL_VERSION}" ]; then
+        binary_path="${INSTALL_PATH}/bin.${CURRENT_DEPLOY_VERSION}"
+    fi
     if [ "${mongo_type}" == "" ]; then
-        command="${INSTALL_PATH}/bin/mongod --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${port}"
+        command="${binary_path}/mongod --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${port}"
     else
-        command="${INSTALL_PATH}/bin/mongos --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${port}"
+        command="${binary_path}/mongos --config ${yaml} --fork --pidfilepath ${INSTALL_PATH}/conf/guard/${port}"
     fi
     if [ "${CGROUP_TOOLS}" == "true" ]; then
         start_with_cgroup ${port} "${command}" "true"
@@ -442,7 +588,13 @@ function stop(){
 
         local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
         if [[ "${mongo_type}" == "" && "${is_uninit}" == "false" ]]; then
-            exec_cmd "${INSTALL_PATH}/bin/mongod --config ${yaml} --shutdown &"
+            load_current_version "${PORT}"
+            test $? -ne 0 && echo "[ERROR] Failed to load current version for node \"${PORT}\"" && return 8
+            local binary_path="${INSTALL_PATH}/bin"
+            if [ "${CURRENT_DEPLOY_VERSION}" != "${INSTALL_VERSION}" ]; then
+                binary_path="${INSTALL_PATH}/bin.${CURRENT_DEPLOY_VERSION}"
+            fi
+            exec_cmd "${binary_path}/mongod --config ${yaml} --shutdown &"
         else
             exec_cmd "kill -15 $pid &"
         fi
@@ -660,12 +812,12 @@ function stop(){
 function stop_one(){
     local yaml="${1}"
     local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
+    local port=`grep -E '^ *port *: *[0-9]+ *$' "${yaml}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
     local rc=0
     local pid=`ps -ef | grep "\-\-config ${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
     test `echo "${pid}" | wc -l` -gt 1 && pid=`echo $pid`
 
     if [ "${STOP_BY_FORCE}" == "true" ]; then
-        local port=`grep -E '^ *port *: *[0-9]+ *$' "${yaml}" | sed 's/^ *port *: *\(.*\) *$/\1/'`
         exec_cmd "kill -9 $pid > /dev/null 2>&1"
         test $? -ne 0 && echo "[ERROR] Failed to stop node \"${port}\"" >&2 && restore_guard "${yaml}" && return 8
         remove_guard "${yaml}"
@@ -674,7 +826,13 @@ function stop_one(){
     fi
 
     if [ "${mongo_type}" == "" ]; then
-        exec_cmd_with_pid  "${INSTALL_PATH}/bin/mongod --config ${yaml} --shutdown >/dev/null 2>&1 &"
+        load_current_version "${port}"
+        test $? -ne 0 && echo "[ERROR] Failed to load current version for node \"${port}\"" && return 8
+        local binary_path="${INSTALL_PATH}/bin"
+        if [ "${CURRENT_DEPLOY_VERSION}" != "${INSTALL_VERSION}" ]; then
+            binary_path="${INSTALL_PATH}/bin.${CURRENT_DEPLOY_VERSION}"
+        fi
+        exec_cmd_with_pid  "${binary_path}/mongod --config ${yaml} --shutdown >/dev/null 2>&1 &"
     else
         # uninit mongos/d will have more than one process
         exec_cmd_with_pid "kill -15 $pid >/dev/null 2>&1 &"
@@ -815,7 +973,7 @@ function list_one(){
             start_time=""
         fi
     else
-        pid=`ps -ef | grep "${yaml}" | grep "${INSTALL_PATH}/bin/mongo" | grep -v "\-\-shutdown" | awk '{print $2}'`
+        pid=`ps -ef | grep "${yaml}" | grep -E "${INSTALL_PATH}\/bin[.0-9]*\/mongo" | grep -v "\-\-shutdown" | awk '{print $2}'`
         if [ `echo "${pid}" | wc -l` -ne 1 ]; then
             pid=""
             start_time=""
@@ -899,7 +1057,7 @@ function check_remove_one(){
             echo "[ERROR] \"${port}\" is running" && return 6
         fi
     else
-        local is_alive=`ps -ef | grep "${yaml}" | grep "${INSTALL_PATH}/bin/mongo" | grep -v "\-\-shutdown"`
+        local is_alive=`ps -ef | grep "${yaml}" | grep -E "${INSTALL_PATH}\/bin[.0-9]*\/mongo" | grep -v "\-\-shutdown"`
         test "${is_alive}" != "" && echo "[ERROR] \"${port}\" is running" && return 6
     fi
 
@@ -993,6 +1151,11 @@ function remove_one(){
         rc=$?
         test $rc -ne 0 && echo "[ERROR] Failed to remove node with cgroup" >&2 && return 6
     fi
+
+    local deploy_file="${CONF_DEPLOYS_PATH}/${port}.yaml"
+    exec_cmd "rm -f ${deploy_file}"
+    rc=$?
+    test $rc -ne 0 && echo "[ERROR] Failed to remove node with \"${deploy_file}\"" >&2 && return 6
 
     return $rc
 }
@@ -1215,6 +1378,9 @@ function init_log(){
 function check_initdb(){
     test "${PASSED_INIT_DBPATH}" == "" && echo "[ERROR] \"initdb\" needs to be used with \"--dbpath\"" >&2 && exit 1
 
+    check_deploy_version_with_binary "mongod"
+    test $? -ne 0 && echo "[ERROR] Failed to check deploy version" && exit 10
+
     INIT_DBPATH=$(realpath -m $PASSED_INIT_DBPATH)
     test $? -ne 0 && echo "[ERROR] Failed to get dbpath \"${PASSED_INIT_DBPATH}\" full name" >&2 && exit 10
 
@@ -1248,20 +1414,27 @@ function check_initdb(){
 
     exec_cmd "test -w ${CONF_LOCAL_PATH}"
     test $? -ne 0 && echo "[ERROR] There is no write permission for \"${CONF_LOCAL_PATH}\"" && exit 10
+
+    exec_cmd "test -w ${CONF_DEPLOYS_PATH}"
+    test $? -ne 0 && echo "[ERROR] There is no write permission for \"${CONF_DEPLOYS_PATH}\"" && exit 10
 }
 
 function initdb(){
     local yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"
+    local deploy_yaml="${CONF_DEPLOYS_PATH}/${PORT}.yaml"
     local logpath="${INIT_DBPATH}/mongod.log"
-    
+
     exec_cmd "touch ${yaml}"
     test $? -ne 0 && echo "[ERROR] Failed to touch file \"${yaml}\"" >&2 && exit 10
 
+    exec_cmd "touch ${deploy_yaml}"
+    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${deploy_yaml}\"" >&2 && exec_cmd "rm -f ${yaml}" && exit 10
+
     exec_cmd "mkdir -p ${INIT_DBPATH}"
-    test $? -ne 0 && echo "[ERROR] Failed to mkdir path \"${INIT_DBPATH}\"" >&2 && exec_cmd "rm -f ${yaml}" && exit 10
+    test $? -ne 0 && echo "[ERROR] Failed to mkdir path \"${INIT_DBPATH}\"" >&2 && exec_cmd "rm -f ${yaml} ${deploy_yaml}" && exit 10
 
     exec_cmd "touch ${INIT_DBPATH}/mongod.log"
-    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${INIT_DBPATH}/mongod.log\"" >&2 && exec_cmd "rm -rf ${yaml} ${INIT_DBPATH}" && exit 10
+    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${INIT_DBPATH}/mongod.log\"" >&2 && exec_cmd "rm -rf ${yaml} ${deploy_yaml} ${INIT_DBPATH}" && exit 10
 
     exec_cmd "echo 'systemLog:' >> ${yaml}"
     exec_cmd "echo '  destination: file' >> ${yaml}"
@@ -1286,12 +1459,17 @@ function initdb(){
         exec_cmd "echo '  clusterRole: shardsvr' >> ${yaml}"
     fi
 
+    exec_cmd "echo 'version: ${DEPLOY_VERSION}' > ${deploy_yaml}"
+
     echo "[INFO] Initialized port \"${PORT}\" successfully"
 }
 
 function check_initrt(){
     test "${PASSED_INIT_DBPATH}" == "" && echo "[ERROR] \"initrt\" needs to be used with \"--dbpath\"" >&2 && exit 1
     test "${INIT_CONFIGDB}" == "" && echo "[ERROR] \"initrt\" needs to be used with \"--configdb\"" >&2 && exit 1
+
+    check_deploy_version_with_binary "mongos"
+    test $? -ne 0 && echo "[ERROR] Failed to check deploy version" && exit 10
 
     INIT_DBPATH=$(realpath -m $PASSED_INIT_DBPATH)
     test $? -ne 0 && echo "[ERROR] Failed to get dbpath \"${PASSED_INIT_DBPATH}\" full name" >&2 && exit 10
@@ -1321,15 +1499,19 @@ function check_initrt(){
 
 function initrt(){
     local yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"
-    
+    local deploy_yaml="${CONF_DEPLOYS_PATH}/${PORT}.yaml"
+
     exec_cmd "touch ${yaml}"
     test $? -ne 0 && echo "[ERROR] Failed to touch file \"${yaml}\"" >&2 && exit 10
 
+    exec_cmd "touch ${deploy_yaml}"
+    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${deploy_yaml}\"" >&2 && exec_cmd "rm -f ${yaml}" && exit 10
+
     exec_cmd "mkdir -p ${INIT_DBPATH}"
-    test $? -ne 0 && echo "[ERROR] Failed to mkdir path \"${INIT_DBPATH}\"" >&2 && exec_cmd "rm -f ${yaml}" && exit 10
+    test $? -ne 0 && echo "[ERROR] Failed to mkdir path \"${INIT_DBPATH}\"" >&2 && exec_cmd "rm -f ${yaml} ${deploy_yaml}" && exit 10
 
     exec_cmd "touch ${INIT_DBPATH}/mongos.log"
-    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${INIT_DBPATH}/mongos.log\"" >&2 && exec_cmd "rm -rf ${yaml} ${INIT_DBPATH}" && exit 10
+    test $? -ne 0 && echo "[ERROR] Failed to touch file \"${INIT_DBPATH}/mongos.log\"" >&2 && exec_cmd "rm -rf ${yaml} ${deploy_yaml} ${INIT_DBPATH}" && exit 10
 
     exec_cmd "echo 'systemLog:' >> ${yaml}"
     exec_cmd "echo '  destination: file' >> ${yaml}"
@@ -1340,6 +1522,8 @@ function initrt(){
     exec_cmd "echo '  port: ${PORT}' >> ${yaml}"
     exec_cmd "echo 'sharding:' >> ${yaml}"
     exec_cmd "echo '  configDB: \"${INIT_CONFIGDB}\"' >> ${yaml}"
+
+    exec_cmd "echo 'version: ${DEPLOY_VERSION}' > ${deploy_yaml}"
 
     echo "[INFO] Initialized port \"${PORT}\" successfully"
 }
@@ -1892,6 +2076,75 @@ function unlimit_one(){
     return 0
 }
 
+function switch(){
+    if [ "${PORT}" != "" ]; then
+        # switch one node
+        local yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"
+        check_port_is_equal "${yaml}"
+        test $? -ne 0 && echo "[ERROR] Failed to check \"${yaml}\"" >&2 && exit 19
+        switch_one ${PORT}
+        test $? -ne 0 && echo "[ERROR] Failed to switch version for node \"${PORT}\"" >&2 && exit 19
+        return 0
+    fi
+
+    # switch all nodes
+    local nodes=()
+    if [ "${IS_ALL_PORT}" == "true" ]; then
+        nodes=(`grep -rlE '^ *port *:.*' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
+    fi
+    local fname
+    for fname in "${nodes[@]}"
+    do
+        local port=`basename "${fname}" ".yaml"`
+        switch_one ${port}
+        test $? -ne 0 && echo "[ERROR] Failed to switch version for node \"${port}\"" >&2 && exit 19
+    done
+    return 0
+}
+
+function switch_one(){
+    local port=${1}
+
+    # check pidfile
+    ls "${CONF_GUARD_PATH}/${port}" > /dev/null 2>&1
+    if [ $? -eq 0 ]; then
+        local pid=`cat ${CONF_GUARD_PATH}/${port}`
+        local is_alive
+        is_alive=`ps -f --pid "${pid}" | grep "${yaml}"`
+        if [[ $? -eq 0 || "${is_alive}" != "" ]]; then
+            echo "[ERROR] \"${port}\" is running" && return 1
+        fi
+    else
+        local is_alive=`ps -ef | grep "${yaml}" | grep -E "${INSTALL_PATH}\/bin[.0-9]*\/mongo" | grep -v "\-\-shutdown"`
+        test "${is_alive}" != "" && echo "[ERROR] \"${port}\" is running" && return 1
+    fi
+
+    # check binary
+    local yaml="${CONF_LOCAL_PATH}/${port}.yaml"
+    local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
+    local binary="mongod"
+    if [ "${mongo_type}" != "" ]; then
+        binary="mongos"
+    fi
+    check_deploy_version_binary ${binary}
+    test $? -ne 0 && echo "[ERROR] Failed to check binary \"${binary}\"" >&2 && return 1
+
+    # load current version
+    load_deploy ${port}
+    test $? -ne 0 && echo "[ERROR] Failed to load deploy version for node \"${port}\"" && return 1
+
+    # skip checking compatibility
+    if [ "${CURRENT_DEPLOY_VERSION}" != "${DEPLOY_VERSION}" ]; then
+        save_deploy "${port}" "${DEPLOY_VERSION}"
+        test $? -ne 0 && echo "[ERROR] Failed to save deploy version for node \"${port}\"" && return 1
+        echo "[INFO] switch version for node \"${port}\" to ${DEPLOY_VERSION} successfully"
+    else
+        echo "[INFO] node \"${port}\" is already deployed in version ${DEPLOY_VERSION}"
+    fi
+
+    return 0
+}
+
 function show_version(){
     cat "${INSTALL_PATH}/VERSION"
 }
@@ -1959,6 +2212,7 @@ cpu_first_use="true"
 memory_mb_first_use="true"
 logszlimitmb_first_use="true"
 lognumlimit_first_use="true"
+deploy_version_first_use="true"
 
 function check_first_use(){
     local is_first=`eval echo \$\{${1}_first_use\}`
@@ -1980,7 +2234,7 @@ function check_first_use(){
 PARAMETER_COUNT=$#
 test $# -eq 0 && { show_help && exit 1; }
 
-ARGS=`getopt -o hvl --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,logszlimitmb:,lognumlimit:,cpu:,memory-mb:,help,version,long -n "${ME}" -- "$@"`
+ARGS=`getopt -o hvl --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,logszlimitmb:,lognumlimit:,cpu:,memory-mb:,deploy-version:,help,version,long -n "${ME}" -- "$@"`
 rc=$?
 test $rc -ne 0 && exit $rc
 
@@ -2000,6 +2254,8 @@ test $rc -ne 0 && exit $rc
 CONF_LOCAL_PATH="${INSTALL_PATH}/conf/local"
 CONF_GUARD_PATH="${INSTALL_PATH}/conf/guard"
 CONF_LIMITS_PATH="${INSTALL_PATH}/conf/limits"
+CONF_DEPLOYS_PATH="${INSTALL_PATH}/conf/deploys"
+INSTALL_VERSION=`cat "${INSTALL_PATH}/VERSION" | grep "^SequoiaDB(DDS) version: " | sed "s/SequoiaDB(DDS) version: //g"`
 
 eval set -- "${ARGS}"
 while true
@@ -2068,6 +2324,10 @@ do
                                             check_first_use "lognumlimit"
                                             shift 2
                                             ;;
+        --deploy-version )                  DEPLOY_VERSION="${2}"
+                                            check_first_use "deploy_version"
+                                            shift 2
+                                            ;;
         -h | --help )                       show_help
                                             exit 0
                                             ;;
@@ -2131,6 +2391,10 @@ case "${MODE}" in
                 shift 1
                 ;;
     rotatelog ) check_rotatelog
+                shift 1
+                ;;
+    switch )    check_port_or_all
+                check_deploy_version
                 shift 1
                 ;;
     * )         echo "[ERROR] ${ME}: unrecognized operation mode \"$1\"" >&2
