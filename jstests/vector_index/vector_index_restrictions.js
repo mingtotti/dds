@@ -122,6 +122,30 @@ try {
 }
 assert.eq(res.errmsg, expectedErrmsg);
 
+/// Create vector index without 'vector' index plugin is not allowed
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: 1},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine"
+        }
+    }]
+});
+assert.eq(res.code, ErrorCodes.CannotCreateIndex);
+
+/// Create vector index without 'vectorSearchDefinition' field is not allowed
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index"
+    }]
+});
+assert.eq(res.code, ErrorCodes.CannotCreateIndex);
+
 coll.insertOne({_id: 10, embeddings: [0.06, 0.02, 0.03]});
 coll.insertOne({_id: 11, embeddings: [0.06, 0.02, 0.03, 0.07]});
 }());

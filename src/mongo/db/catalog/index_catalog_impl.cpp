@@ -27,6 +27,7 @@
  *    it in the license file.
  */
 
+#include "mongo/util/assert_util_core.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
 
 #include "mongo/platform/basic.h"
@@ -946,11 +947,18 @@ Status IndexCatalogImpl::_isSpecOk(OperationContext* opCtx,
     }
 
     // Vector index is not allowed to create on clustered collection
-    if (spec.hasField(IndexDescriptor::kVectorSearchDefinitionFieldName) &&
-        collection->isClustered()) {
+    if (spec.hasField(IndexDescriptor::kVectorSearchDefinitionFieldName)) {
+        if (collection->isClustered()) {
+            return {
+                ErrorCodes::CannotCreateIndex,
+                "Cannot build vector index on clustered collection"};
+        }
+        // Plugin name is check in validateIndexSpec
+        invariant(pluginName == IndexNames::VECTOR);
+    } else if (pluginName == IndexNames::VECTOR) {
         return {
             ErrorCodes::CannotCreateIndex,
-            "Cannot build vector index on clustered collection"};
+            "Missing definition of vector index"};
     }
 
     if (IndexDescriptor::isIdIndexPattern(key)) {
