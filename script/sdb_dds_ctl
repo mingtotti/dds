@@ -21,6 +21,7 @@
 #   18    failed to unlimit node
 #   19    failed to switch version for node
 #   20    failed to tag for node
+#   21    failed to prune deploy version binaries
 
 ME=$(basename "$0")
 CONFIG_FILE=
@@ -317,6 +318,17 @@ function check_deploy_version()
     if [ $? -ne 0 ]; then
         echo "[ERROR] Failed to check version format ${DEPLOY_VERSION}" >&2
         exit 3
+    fi
+}
+
+function check_optional_deploy_version()
+{
+    if [ "${DEPLOY_VERSION}" != "" ]; then
+        check_version_format ${DEPLOY_VERSION}
+        if [ $? -ne 0 ]; then
+            echo "[ERROR] Failed to check version format ${DEPLOY_VERSION}" >&2
+            exit 3
+        fi
     fi
 }
 
@@ -2254,6 +2266,66 @@ function tag(){
     fi
 }
 
+function prune_one(){
+    local prune_version=${1}
+
+    if [ "${prune_version}" == "${INSTALL_VERSION}" ]; then
+        echo "[ERROR] Can not prune current installed version ${INSTALL_VERSION}" >&2
+        return 21
+    fi
+
+    local binary_path="${INSTALL_PATH}/bin.${prune_version}"
+    if [ ! -d "${binary_path}" ]; then
+        echo "[ERROR] Binary directory ${binary_path} does not exist" >&2
+        return 21
+    fi
+
+    local nodes=(`grep -rlE '^ *port *:.*' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
+    for node in "${nodes[@]}"
+    do
+        local port=`basename "${node}" ".yaml"`
+
+        # check deploy version
+        load_current_version ${port}
+        test $? -ne 0 && echo "[ERROR] Failed to load deploy file for node \"${port}\"" && return 21
+        if [ "${CURRENT_DEPLOY_VERSION}" == "${prune_version}" ]; then
+            echo "[ERROR] Version ${prune_version} is deployed by node ${port}, cannot be pruned" >&2
+            return 21
+        fi
+
+        # check running version
+        local pid=`ps -ef | grep "${node}" | grep "${INSTALL_PATH}/bin.${prune_version}/mongo" | awk '{print $2}'`
+        if [ "${pid}" != "" ]; then
+            echo "[ERROR] Version ${prune_version} is running by node ${port}, cannot be pruned" >&2
+            return 21
+        fi
+    done
+
+    exec_cmd "rm -rf ${binary_path}"
+    test $? -ne 0 && echo "[ERROR] Failed to remove path ${binary_path}" >&2 && return 21
+
+    echo "[INFO] Pruned version ${prune_version} successfully"
+}
+
+function prune(){
+    if [ "${DEPLOY_VERSION}" != "" ]; then
+        prune_one ${DEPLOY_VERSION}
+        test $? -ne 0 && echo "[ERROR] Failed to prune version ${DEPLOY_VERSION}" >&2 && exit 21
+        exit 0
+    fi
+
+    local versions=(`ls -d ${INSTALL_PATH}/bin.* 2>/dev/null | grep -E 'bin\.[0-9]+\.[0-9]+\.[0-9]+' | awk -F '.' '{print $2"."$3"."$4}'`)
+    if [ "${versions}" != "" ]; then
+        for version in "${versions[@]}"
+        do
+            prune_one ${version}
+            test $? -ne 0 && echo "[ERROR] Failed to prune version ${version}" >&2
+        done
+    else
+        echo "[INFO] No version to prune"
+    fi
+}
+
 function show_version(){
     cat "${INSTALL_PATH}/VERSION"
 }
@@ -2274,6 +2346,7 @@ function show_help(){
     echo "sdb_dds_ctl rotatelog [--logszlimitmb=<LOGSIZE>] [--lognumlimit=<LOGNUM>]"
     echo "sdb_dds_ctl switch <--port=<PORT>|--all> <--deploy-version=<VERSION>>"
     echo "sdb_dds_ctl tag <--port=<PORT>> <--deploy-tag=<TAG>>"
+    echo "sdb_dds_ctl prune [--deploy-version=<VERSION>]"
     echo ""
     echo "Action"
     echo "   [ start ]                              start node"
@@ -2288,6 +2361,7 @@ function show_help(){
     echo "   [ rotatelog ]                          rotate log files of running nodes"
     echo "   [ switch ]                             switch deploy version of node"
     echo "   [ tag ]                                give a deploy tag to node"
+    echo "   [ prune ]                              prune the unused version"
     echo ""
     echo "Command options"
     echo "-h [ --help ]                             help"
@@ -2310,7 +2384,7 @@ function show_help(){
     echo "   [ --memory-mb ]                        used in \"limit\", declare the memory limit used by node"
     echo "   [ --logszlimitmb ]                     used in \"rotatelog\", log files that exceed the size limit will be rotated, default 256MB"
     echo "   [ --lognumlimit  ]                     used in \"rotatelog\", the oldest log files will be removed if the number of rotated log files exceeds the limit"
-    echo "   [ --deploy-version ]                   used in \"switch|init|initdb|initrt\", specify the version to switch"
+    echo "   [ --deploy-version ]                   used in \"switch|init|initdb|initrt|prune\", specify the version to switch, deploy or prune"
     echo "   [ --deploy-tag ]                       used in \"tag|init|initdb|initrt\", give a deploy tag to node, supports letters, numbers, \"_\", \"-\" and \"@\", "
     echo "                                          empty string means untag the node"
 }
@@ -2522,6 +2596,9 @@ case "${MODE}" in
                 ;;
     tag )       check_port_only
                 check_deploy_tag_format
+                shift 1
+                ;;
+    prune )     check_optional_deploy_version
                 shift 1
                 ;;
     * )         echo "[ERROR] ${ME}: unrecognized operation mode \"$1\"" >&2
