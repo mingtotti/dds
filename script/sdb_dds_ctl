@@ -20,6 +20,7 @@
 #   17    failed to limit node
 #   18    failed to unlimit node
 #   19    failed to switch version for node
+#   20    failed to tag for node
 
 ME=$(basename "$0")
 CONFIG_FILE=
@@ -71,6 +72,8 @@ INSTALL_VERSION=
 DEPLOY_VERSION=
 CURRENT_DEPLOY_VERSION=
 CURRENT_RUN_VERSION=
+DEPLOY_TAG=
+CURRENT_DEPLOY_TAG=
 
 function check_user()
 {
@@ -151,6 +154,21 @@ function check_port_or_all(){
     fi
 }
 
+function check_port_only()
+{
+    if [ "${PORT}" == "" ]; then
+        echo "[ERROR] \"${MODE}\" needs to be used with \"--port\"" >&2
+        exit 3
+    fi
+    if [ "${IS_ALL_PORT}" == "true" ]; then
+        echo "[ERROR] \"--all\" is not supported in ${MODE}" >&2
+        exit 3
+    fi
+    test "`echo "${PORT}" | grep -E '^[0-9]+$'`" == "" && echo "[ERROR] The PORT can only contain numbers" >&2 && exit 3
+    ls "${CONF_LOCAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
+    test $? -ne 0 && echo "[ERROR] Failed to find port \"${PORT}\" yaml file" >&2 && exit 9
+}
+
 function load_current_version()
 {
     local port=${1}
@@ -174,12 +192,19 @@ function load_deploy()
     local yaml="${CONF_DEPLOYS_PATH}/${port}.yaml"
     if [ ! -f "${yaml}" ]; then
         CURRENT_DEPLOY_VERSION=${INSTALL_VERSION}
+        CURRENT_DEPLOY_TAG=""
     else
-        local version=`grep -E '^ *version *: *' ${yaml} | sed 's/ *version *: *//g'`
-        if [ "${version}" == "" ]; then
+        local deploy_version=`grep -E '^ *version *: *' ${yaml} | sed 's/ *version *: *//g'`
+        if [ "${deploy_version}" == "" ]; then
             CURRENT_DEPLOY_VERSION=${INSTALL_VERSION}
         else
-            CURRENT_DEPLOY_VERSION=${version}
+            CURRENT_DEPLOY_VERSION=${deploy_version}
+        fi
+        local deploy_tag=`grep -E '^ *tag *: *' ${yaml} | sed 's/ *tag *: *//g'`
+        if [ "${deploy_tag}" == "" ]; then
+            CURRENT_DEPLOY_TAG=""
+        else
+            CURRENT_DEPLOY_TAG="${deploy_tag}"
         fi
     fi
     return 0
@@ -189,6 +214,7 @@ function save_deploy()
 {
     local port=${1}
     local deploy_version=${2}
+    local deploy_tag=${3}
     local deploy_yaml="${CONF_DEPLOYS_PATH}/${port}.yaml"
     exec_cmd "touch ${deploy_yaml}"
     if [ $? -ne 0 ]; then
@@ -198,6 +224,9 @@ function save_deploy()
     # file format
     # version: <version>
     exec_cmd "echo 'version: ${deploy_version}' > ${deploy_yaml}"
+    if [ "${deploy_tag}" != "" ]; then
+        exec_cmd "echo 'tag: "${deploy_tag}"' >> ${deploy_yaml}"
+    fi
     return 0
 }
 
@@ -274,6 +303,16 @@ function check_deploy_version()
     if [ $? -ne 0 ]; then
         echo "[ERROR] Failed to check version format ${DEPLOY_VERSION}" >&2
         exit 3
+    fi
+}
+
+function check_deploy_tag_format()
+{
+    if [ "${DEPLOY_TAG}" != "" ]; then
+        if ! [[ "${DEPLOY_TAG}" =~ ^[A-Za-z0-9_@\-]*$ ]]; then
+            echo "[ERROR] The \"--deploy-tag\" value can only contain numbers, letters, \"_\", \"-\" or \"@\"" >&2
+            exit 3
+        fi
     fi
 }
 
@@ -1303,6 +1342,14 @@ function check_init(){
         echo "[ERROR] Unable to find dbpath in file \"${CONFIG_FILE}\"" >&2 && exit 10
     fi
 
+    if [ "${is_mongos}" == "" ]; then
+        check_deploy_version_with_binary "mongod"
+        test $? -ne 0 && echo "[ERROR] Failed to check deploy version" && exit 10
+    else
+        check_deploy_version_with_binary "mongos"
+        test $? -ne 0 && echo "[ERROR] Failed to check deploy version" && exit 10
+    fi
+
     check_init_logpath_from_yaml "${CONFIG_FILE}" "systemLog"
     rc=$?
     test $rc -ne 0 && exit $rc
@@ -1351,6 +1398,8 @@ function init(){
         exit $rc
     fi
 
+    save_deploy ${port} ${DEPLOY_VERSION} ${DEPLOY_TAG}
+
     echo "[INFO] Initialized port \"${port}\" successfully"
     return $rc
 }
@@ -1380,6 +1429,9 @@ function check_initdb(){
 
     check_deploy_version_with_binary "mongod"
     test $? -ne 0 && echo "[ERROR] Failed to check deploy version" && exit 10
+
+    check_deploy_tag_format
+    test $? -ne 0 && echo "[ERROR] Failed to check deploy tag format" && exit 10
 
     INIT_DBPATH=$(realpath -m $PASSED_INIT_DBPATH)
     test $? -ne 0 && echo "[ERROR] Failed to get dbpath \"${PASSED_INIT_DBPATH}\" full name" >&2 && exit 10
@@ -1459,7 +1511,7 @@ function initdb(){
         exec_cmd "echo '  clusterRole: shardsvr' >> ${yaml}"
     fi
 
-    exec_cmd "echo 'version: ${DEPLOY_VERSION}' > ${deploy_yaml}"
+    save_deploy ${PORT} ${DEPLOY_VERSION} ${DEPLOY_TAG}
 
     echo "[INFO] Initialized port \"${PORT}\" successfully"
 }
@@ -1470,6 +1522,9 @@ function check_initrt(){
 
     check_deploy_version_with_binary "mongos"
     test $? -ne 0 && echo "[ERROR] Failed to check deploy version" && exit 10
+
+    check_deploy_tag_format
+    test $? -ne 0 && echo "[ERROR] Failed to check deploy tag format" && exit 10
 
     INIT_DBPATH=$(realpath -m $PASSED_INIT_DBPATH)
     test $? -ne 0 && echo "[ERROR] Failed to get dbpath \"${PASSED_INIT_DBPATH}\" full name" >&2 && exit 10
@@ -1523,7 +1578,7 @@ function initrt(){
     exec_cmd "echo 'sharding:' >> ${yaml}"
     exec_cmd "echo '  configDB: \"${INIT_CONFIGDB}\"' >> ${yaml}"
 
-    exec_cmd "echo 'version: ${DEPLOY_VERSION}' > ${deploy_yaml}"
+    save_deploy ${PORT} ${DEPLOY_VERSION} ${DEPLOY_TAG}
 
     echo "[INFO] Initialized port \"${PORT}\" successfully"
 }
@@ -2131,18 +2186,36 @@ function switch_one(){
 
     # load current version
     load_deploy ${port}
-    test $? -ne 0 && echo "[ERROR] Failed to load deploy version for node \"${port}\"" && return 1
+    test $? -ne 0 && echo "[ERROR] Failed to load deploy file for node \"${port}\"" && return 1
 
     # skip checking compatibility
     if [ "${CURRENT_DEPLOY_VERSION}" != "${DEPLOY_VERSION}" ]; then
-        save_deploy "${port}" "${DEPLOY_VERSION}"
-        test $? -ne 0 && echo "[ERROR] Failed to save deploy version for node \"${port}\"" && return 1
+        save_deploy "${port}" "${DEPLOY_VERSION}" "${CURRENT_DEPLOY_TAG}"
+        test $? -ne 0 && echo "[ERROR] Failed to save deploy file for node \"${port}\"" && return 1
         echo "[INFO] switch version for node \"${port}\" to ${DEPLOY_VERSION} successfully"
     else
         echo "[INFO] node \"${port}\" is already deployed in version ${DEPLOY_VERSION}"
     fi
 
     return 0
+}
+
+function tag(){
+    local yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"
+    check_port_is_equal "${yaml}"
+    test $? -ne 0 && echo "[ERROR] Failed to check \"${yaml}\"" >&2 && exit 20
+
+    load_deploy ${PORT}
+    test $? -ne 0 && echo "[ERROR] Failed to load deploy file for node \"${PORT}\"" && exit 20
+
+    save_deploy "${PORT}" "${CURRENT_DEPLOY_VERSION}" "${DEPLOY_TAG}"
+    test $? -ne 0 && echo "[ERROR] Failed to save deploy file for node \"${PORT}\"" && exit 20
+
+    if [ "${DEPLOY_TAG}" == "" ]; then
+        echo "[INFO] Untag node \"${PORT}\" successfully"
+    else
+        echo "[INFO] Tag node \"${PORT}\" successfully"
+    fi
 }
 
 function show_version(){
@@ -2213,6 +2286,7 @@ memory_mb_first_use="true"
 logszlimitmb_first_use="true"
 lognumlimit_first_use="true"
 deploy_version_first_use="true"
+deploy_tag_first_use="true"
 
 function check_first_use(){
     local is_first=`eval echo \$\{${1}_first_use\}`
@@ -2234,7 +2308,7 @@ function check_first_use(){
 PARAMETER_COUNT=$#
 test $# -eq 0 && { show_help && exit 1; }
 
-ARGS=`getopt -o hvl --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,logszlimitmb:,lognumlimit:,cpu:,memory-mb:,deploy-version:,help,version,long -n "${ME}" -- "$@"`
+ARGS=`getopt -o hvl --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,logszlimitmb:,lognumlimit:,cpu:,memory-mb:,deploy-version:,deploy-tag:,help,version,long -n "${ME}" -- "$@"`
 rc=$?
 test $rc -ne 0 && exit $rc
 
@@ -2328,6 +2402,10 @@ do
                                             check_first_use "deploy_version"
                                             shift 2
                                             ;;
+        --deploy-tag )                      DEPLOY_TAG="${2}"
+                                            check_first_use "deploy_tag"
+                                            shift 2
+                                            ;;
         -h | --help )                       show_help
                                             exit 0
                                             ;;
@@ -2395,6 +2473,10 @@ case "${MODE}" in
                 ;;
     switch )    check_port_or_all
                 check_deploy_version
+                shift 1
+                ;;
+    tag )       check_port_only
+                check_deploy_tag_format
                 shift 1
                 ;;
     * )         echo "[ERROR] ${ME}: unrecognized operation mode \"$1\"" >&2
