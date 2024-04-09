@@ -71,7 +71,6 @@ CONF_COMP_PATH=
 INSTALL_VERSION=
 DEPLOY_VERSION=
 CURRENT_DEPLOY_VERSION=
-CURRENT_RUN_VERSION=
 DEPLOY_TAG=
 CURRENT_DEPLOY_TAG=
 
@@ -907,14 +906,16 @@ readonly LIST_LOG_TYPE="logtype"
 readonly LIST_LOG_PATH="logpath"
 readonly LIST_CPU="cpu_limit"
 readonly LIST_MEMORY="memory_limit"
+readonly LIST_DEPLOY_VERSION="version"
+readonly LIST_DEPLOY_TAG="tag"
 
 function print_list_fields(){
     if [ "$LIST_DETAILS" == "false" ]; then
-        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" \
-                $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH
+        printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-10s\n" \
+                $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH $LIST_DEPLOY_VERSION $LIST_DEPLOY_TAG
     else
-        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %s\n" \
-                $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH $LIST_CPU $LIST_MEMORY $LIST_LOG_TYPE $LIST_LOG_PATH
+        printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %-30s %-10s %-10s\n" \
+                $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH $LIST_CPU $LIST_MEMORY $LIST_LOG_TYPE $LIST_LOG_PATH $LIST_DEPLOY_VERSION $LIST_DEPLOY_TAG
     fi
 }
 
@@ -981,6 +982,8 @@ function list_one(){
     local pid
     local err_msg
     local logtype
+    local deploy_version
+    local deploy_tag
 
     err_msg=`check_port_is_equal "${yaml}" 2>&1`
     if [ "${err_msg}" != "" ]; then
@@ -1057,11 +1060,15 @@ function list_one(){
     test "${dbpath}" == "" && dbpath="-"
     test "${logpath}" == "" && logpath="-"
 
+    load_deploy ${port}
+    deploy_version=${CURRENT_DEPLOY_VERSION}
+    deploy_tag=${CURRENT_DEPLOY_TAG}
+
     if [ "$LIST_DETAILS" == "false" ]; then
-        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath
+        printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath $deploy_version $deploy_tag
     else
         load_limit ${port}
-        printf "%-10s %-10s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} $logtype $logpath
+        printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %-30s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} $logtype $logpath $deploy_version $deploy_tag
     fi
 }
 
