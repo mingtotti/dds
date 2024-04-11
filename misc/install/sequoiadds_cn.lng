@@ -47,3 +47,5 @@ Installer.Promptmsg.installreport=安装成功，安装报告可查看：
 Installer.Errmsg.installreport=安装中断，安装报告可查看：
 Installer.Parameter.force.description=是否使用强制停止方式？
 Installer.Parameter.force.explanation=升级动作会停止所有数据库进程。
+Upgrade.Infomsg.installation.exist.title=升级安装
+Upgrade.Infomsg.installation.exist.text=检测到 ${installdir} 下已有安装版本 ${perv_product_version}，将在该版本上进行升级

@@ -1,19 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component>
     <name>normal_component</name>
-    <parameterList>
-        <booleanParameter name="force">
-            <insertAfter>password</insertAfter>
-            <description>${msg(Installer.Parameter.force.description)}</description>
-            <explanation>${msg(Installer.Parameter.force.explanation)}</explanation>
-            <value>false</value>
-            <default>false</default>
-            <ruleEvaluationLogic>and</ruleEvaluationLogic>
-            <ruleList>
-                <compareText text="${installmode}" logic="does_not_equal" value="" />
-            </ruleList>
-        </booleanParameter>
-    </parameterList>
     <readyToInstallActionList>
         <setInstallerVariable name="project.enableRollback" value="0" />
         <logMessage text="enter normal readyToInstallActionList" />

@@ -1073,7 +1073,6 @@
                         <setInstallerVariable name="filenamePrefix" value=".${origin_sys_conf_file}" />
                     </actionList>
                 </while>
-                <!--指定installmode时不需要other选项-->
                 <setInstallerVariable name="fileds" value="" />
                 <setInstallerVariable name="show_text" value="other option" />
                 <setInstallerVariable name="${optionText}" value="${text}&#xA;${fileds}=${show_text}" />
@@ -1486,6 +1485,7 @@
         <setInstallerVariable name="add_service_done" value="false" persist="1" />
         <setInstallerVariable name="add_group_done" value="false" />
         <setInstallerVariable name="add_sysconf_done" value="false" />
+        <setInstallerVariable name="upgrade_copy_started" value="false" />
         <setInstallerVariable name="old_installation_num" value="0" />
         <setInstallerVariable name="service_name" value="" persist="1" />
         <setInstallerVariable name="sys_conf_file" value="" persist="1" />
@@ -1668,11 +1668,6 @@
                 <isTrue value="${exist_installation}" />
             </ruleList>
         </actionGroup>
-        <setInstallerVariable name="parameter(installmode).ask" value="0">
-            <ruleList>
-                <compareText text="${installer_command_line_arguments}" value="--installmode" logic="contains" />
-            </ruleList>
-        </setInstallerVariable>
         <setInstallerVariable name="parameter(privileged).ask" value="0">
             <ruleList>
                 <compareText text="${installer_command_line_arguments}" value="--privileged" logic="contains" />
@@ -1780,44 +1775,8 @@
                 </setInstallerVariable>
             </postShowPageActionList>
         </directoryParameter>
-        <choiceParameter name="installmode">
-            <insertAfter>installdir</insertAfter>
-            <value />
-            <default />
-            <cliOptionText>${msg(Upgrader.Parameter.upgrade.explanation)}</cliOptionText>
-            <cliOptionName>installmode</cliOptionName>
-            <description>${msg(Installer.Parameter.upgrade.description)}</description>
-            <explanation>${msg(Installer.Parameter.upgrade.explanation)}</explanation>
-            <optionList>
-                <option>
-                    <text>upgrade</text>
-                    <value>upgrade</value>
-                </option>
-                <option>
-                    <text>cover</text>
-                    <value>cover</value>
-                </option>
-            </optionList>
-            <validationActionList>
-                <setInstallerVariable name="privilege" persist="1">
-                    <value>true</value>
-                    <ruleList>
-                        <compareText logic="equals" text="${installmode}" value="cover" />
-                    </ruleList>
-                </setInstallerVariable>
-                <setInstallerVariable name="privilege" persist="1">
-                    <value>true</value>
-                    <ruleList>
-                        <compareText logic="equals" text="${installmode}" value="upgrade" />
-                    </ruleList>
-                </setInstallerVariable>
-            </validationActionList>
-            <ruleList>
-                <isTrue value="${exist_installation}" />
-            </ruleList>
-        </choiceParameter>
         <booleanParameter name="privileged">
-            <insertAfter>installmode</insertAfter>
+            <insertAfter>installdir</insertAfter>
             <value />
             <default>false</default>
             <cliOptionName>privileged</cliOptionName>
@@ -1877,8 +1836,7 @@
             </postShowPageActionList>
             <ruleList>
                 <isTrue value="${enable_user}" />
-                <compareValues value1="${installmode}" value2="upgrade" logic="does_not_equal" />
-                <compareValues value1="${installmode}" value2="cover" logic="does_not_equal" />
+                <isFalse value="${exist_installation}" />
             </ruleList>
         </stringParameter>
         <stringParameter name="groupname">
@@ -1892,8 +1850,7 @@
             <ruleList>
                 <isTrue value="${enable_user}" />
                 <isFalse value="${exist_user}" />
-                <compareValues value1="${installmode}" value2="upgrade" logic="does_not_equal" />
-                <compareValues value1="${installmode}" value2="cover" logic="does_not_equal" />
+                <isFalse value="${exist_installation}" />
             </ruleList>
         </stringParameter>
         <booleanParameter name="change_password">
@@ -1907,8 +1864,7 @@
             <ruleList>
                 <isTrue value="${enable_user}" />
                 <isTrue value="${exist_user}" />
-                <compareValues value1="${installmode}" value2="upgrade" logic="does_not_equal" />
-                <compareValues value1="${installmode}" value2="cover" logic="does_not_equal" />
+                <isFalse value="${exist_installation}" />
             </ruleList>
         </booleanParameter>
         <passwordParameter name="password">
@@ -1927,13 +1883,29 @@
                     <ruleList>
                         <isTrue value="${enable_user}" />
                         <isFalse value="${exist_user}" />
-                        <compareValues value1="${installmode}" value2="upgrade" logic="does_not_equal" />
-                        <compareValues value1="${installmode}" value2="cover" logic="does_not_equal" />
+                        <isFalse value="${exist_installation}" />
                     </ruleList>
                 </ruleGroup>
                 <isTrue value="${change_password}" />
             </ruleList>
         </passwordParameter>
+        <infoParameter name="update_info">
+            <insertAfter>password</insertAfter>
+            <preShowPageActionList>
+                <setInstallerVariable name="version_file" value="${installdir}/VERSION" />
+                <getPrevVersionInfo>
+                    <versionFile>${version_file}</versionFile>
+                    <pervProductType>perv_product_type</pervProductType>
+                    <pervProductVersion>perv_product_version</pervProductVersion>
+                    <pervGitVersion>perv_git_version</pervGitVersion>
+                </getPrevVersionInfo>
+            </preShowPageActionList>
+            <title>${msg(Upgrade.Infomsg.installation.exist.title)}</title>
+            <explanation>${msg(Upgrade.Infomsg.installation.exist.text)}</explanation>
+            <ruleList>
+                <isTrue value="${exist_installation}" />
+            </ruleList>
+        </infoParameter>
     </parameterList>
     <readyToInstallActionList>
         <logMessage text="enter main readyToInstallActionList" />
@@ -1961,50 +1933,19 @@
                 <compareText logic="contains" text="${installdir}" value=" " />
             </ruleList>
         </throwError>
-        <!--升级模式时，不存在旧的安装则报错-->
-        <throwError>
-            <text>${msg(Upgrader.Errmsg.noinstallation)}</text>
-            <ruleList>
-                <compareValues logic="equals" value1="${installmode}" value2="upgrade" />
-                <isFalse value="${exist_installation}" />
-            </ruleList>
-        </throwError>
         <setInstallerVariable name="project.rollbackBackupDirectory" value="${installdir}/rollback/BackupDir_${time}" />
         <setInstallerVariable name="project.installationType" value="upgrade">
             <ruleEvaluationLogic>or</ruleEvaluationLogic>
             <ruleList>
-                <compareValues value1="${installmode}" logic="equals" value2="upgrade" />
                 <ruleGroup>
                     <ruleList>
-                        <compareValues value1="${installmode}" logic="does_not_equal" value2="cover" />
                         <isTrue value="${exist_installation}" />
                     </ruleList>
                 </ruleGroup>
             </ruleList>
         </setInstallerVariable>
-        <setInstallerVariable name="project.installationType" value="cover">
-            <ruleList>
-                <compareValues value1="${installmode}" logic="equals" value2="cover" />
-                <fileTest condition="exists" path="${installdir}" />
-                <fileTest condition="exists" path="${installdir}/uninstall" />
-            </ruleList>
-        </setInstallerVariable>
-        <showWarning>
-            <text>${msg(Installer.Warnmsg.installation.notexist.text)}</text>
-            <title>${msg(Installer.Warnmsg.installation.notexist.title)}</title>
-            <ruleList>
-                <ruleGroup ruleEvaluationLogic="or">
-                    <ruleList>
-                        <fileTest condition="not_exists" path="${installdir}" />
-                        <fileTest condition="not_exists" path="${installdir}/uninstall" />
-                    </ruleList>
-                </ruleGroup>
-                <compareText text="${installmode}" logic="equals" value="cover" />
-            </ruleList>
-        </showWarning>
         <setInstallerVariable name="project.installationType" value="normal">
             <ruleList>
-                <compareValues value1="${installmode}" logic="equals" value2="cover" />
                 <ruleGroup ruleEvaluationLogic="or">
                     <ruleList>
                         <fileTest condition="not_exists" path="${installdir}" />
@@ -2016,21 +1957,14 @@
         <!--select component-->
         <componentSelection>
             <select>upgrade_component</select>
-            <deselect>normal_component, cover_component</deselect>
+            <deselect>normal_component</deselect>
             <ruleList>
                 <compareValues value1="${project.installationType}" value2="upgrade" logic="equals" />
             </ruleList>
         </componentSelection>
         <componentSelection>
-            <select>cover_component</select>
-            <deselect>normal_component, upgrade_component</deselect>
-            <ruleList>
-                <compareValues value1="${project.installationType}" value2="cover" logic="equals" />
-            </ruleList>
-        </componentSelection>
-        <componentSelection>
             <select>normal_component</select>
-            <deselect>upgrade_component, cover_component</deselect>
+            <deselect>upgrade_component</deselect>
             <ruleList>
                 <compareValues value1="${project.installationType}" value2="normal" logic="equals" />
             </ruleList>
@@ -2248,6 +2182,11 @@
                         <isTrue value="${add_sysconf_done}" />
                     </ruleList>
                 </deleteFile>
+                <deleteFile path="${upgrade_copy_dir}">
+                    <ruleList>
+                        <isTrue value="${upgrade_copy_started}" />
+                    </ruleList>
+                </deleteFile>
             </actionList>
             <ruleList>
                 <compareText>
@@ -2293,7 +2232,6 @@
     <componentList>
         <include file="upgrade_component.xml" />
         <include file="normal_component.xml" />
-        <include file="cover_component.xml" />
     </componentList>
     <postInstallationActionList>
         <logMessage text="enter main postInstallationActionList" />

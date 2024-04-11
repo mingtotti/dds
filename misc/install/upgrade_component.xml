@@ -155,13 +155,37 @@
                     <outstr>currentLine</outstr>
                 </runScriptWithNotExit>
                 <setInstallerVariable name="checkitem" value="${checkitem}${currentLine}" />
-                <runScriptWithNotExit>
-                    <scriptFile>${installdir}/script/service_control.sh</scriptFile>
-                    <input>--stopService true --force ${force} --path ${installdir}/bin</input>
-                    <outstr>currentLine</outstr>
-                </runScriptWithNotExit>
-                <setInstallerVariable name="checkitem" value="${checkitem}${currentLine}" />
             </actionList>
+        </actionGroup>
+        <actionGroup>
+            <actionList>
+                <setInstallerVariable name="upgrade_copy_dir" value="${installdir}/bin.${perv_product_version}" />
+                <setInstallerVariable name="upgrade_copy_started" value="true" />
+                <copyFile>
+                    <origin>${installdir}/bin</origin>
+                    <destination>${installdir}/bin.${perv_product_version}</destination>
+                </copyFile>
+                <changeOwnerAndGroup>
+                    <files>${installdir}/bin.${perv_product_version}</files>
+                    <group>${groupname}</group>
+                    <owner>${user}</owner>
+                    <ruleList>
+                        <isTrue value="${enable_user}" />
+                    </ruleList>
+                </changeOwnerAndGroup>
+                <changeOwnerAndGroup>
+                    <files>${installdir}/bin.${perv_product_version}/*</files>
+                    <group>${groupname}</group>
+                    <owner>${user}</owner>
+                    <ruleList>
+                        <isTrue value="${enable_user}" />
+                    </ruleList>
+                </changeOwnerAndGroup>
+                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+            </actionList>
+            <ruleList>
+                <compareText logic="does_not_equal" text="${perv_product_version}" value="${product_version}" />
+            </ruleList>
         </actionGroup>
         <actionGroup>
             <actionList>
@@ -210,13 +234,21 @@
         <actionGroup>
             <actionList>
                 <addDictEnv />
+                <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
+            </actionList>
+        </actionGroup>
+        <actionGroup>
+            <actionList>
                 <runScriptWithExit>
                     <scriptFile>${installdir}/script/service_control.sh</scriptFile>
-                    <parameters>--startService true --path ${installdir}/bin</parameters>
+                    <parameters>--upgradeService true --path ${installdir}/bin --prevVersion ${perv_product_version} --confPath ${installdir}/conf --user ${user}</parameters>
                     <outstr>currentLine</outstr>
                 </runScriptWithExit>
                 <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
             </actionList>
+            <ruleList>
+                <compareText logic="does_not_equal" text="${perv_product_version}" value="${product_version}" />
+            </ruleList>
         </actionGroup>
         <logMessage text="finish exec postInstallAction" />
         <actionGroup>

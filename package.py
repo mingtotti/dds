@@ -199,7 +199,8 @@ def pack_dds(opt_mgr):
     remove_file(dds_path)
     os.makedirs(dds_path, mode=0o755)
 
-    dirs = ['bin', 'conf/local', 'conf/guard', 'conf/limits', 'lib', 'script', 'licenses']
+    dirs = ['bin', 'conf/local', 'conf/guard', 'conf/limits', 'conf/deploys',
+            'lib', 'script', 'licenses']
     for dir in dirs:
         os.makedirs(os.path.join(dds_path, dir), mode=0o755)
 
