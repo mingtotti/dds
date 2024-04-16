@@ -161,12 +161,16 @@
             <actionList>
                 <setInstallerVariable name="upgrade_copy_dir" value="${installdir}/bin.${perv_product_version}" />
                 <setInstallerVariable name="upgrade_copy_started" value="true" />
-                <copyFile>
+                <renameFile>
                     <origin>${installdir}/bin</origin>
                     <destination>${installdir}/bin.${perv_product_version}</destination>
+                </renameFile>
+                <copyFile>
+                    <origin>${installdir}/bin.${perv_product_version}</origin>
+                    <destination>${installdir}/bin</destination>
                 </copyFile>
                 <changeOwnerAndGroup>
-                    <files>${installdir}/bin.${perv_product_version}</files>
+                    <files>${installdir}/bin</files>
                     <group>${groupname}</group>
                     <owner>${user}</owner>
                     <ruleList>
@@ -174,7 +178,7 @@
                     </ruleList>
                 </changeOwnerAndGroup>
                 <changeOwnerAndGroup>
-                    <files>${installdir}/bin.${perv_product_version}/*</files>
+                    <files>${installdir}/bin/*</files>
                     <group>${groupname}</group>
                     <owner>${user}</owner>
                     <ruleList>
