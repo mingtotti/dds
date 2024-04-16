@@ -71,6 +71,7 @@ CONF_COMP_PATH=
 INSTALL_VERSION=
 DEPLOY_VERSION=
 CURRENT_DEPLOY_VERSION=
+CURRENT_DEPLOY_VERSION_EMPTY="false"
 DEPLOY_TAG=
 CURRENT_DEPLOY_TAG=
 
@@ -189,13 +190,19 @@ function load_deploy()
 {
     local port=${1}
     local yaml="${CONF_DEPLOYS_PATH}/${port}.yaml"
+    # initialize variables
+    CURRENT_DEPLOY_VERSION=${INSTALL_VERSION}
+    CURRENT_DEPLOY_TAG=""
+    CURRENT_DEPLOY_VERSION_EMPTY="false"
     if [ ! -f "${yaml}" ]; then
         CURRENT_DEPLOY_VERSION=${INSTALL_VERSION}
+        CURRENT_DEPLOY_VERSION_EMPTY="true"
         CURRENT_DEPLOY_TAG=""
     else
         local deploy_version=`grep -E '^ *version *: *' ${yaml} | sed 's/ *version *: *//g'`
         if [ "${deploy_version}" == "" ]; then
             CURRENT_DEPLOY_VERSION=${INSTALL_VERSION}
+            CURRENT_DEPLOY_VERSION_EMPTY="true"
         else
             CURRENT_DEPLOY_VERSION=${deploy_version}
         fi
@@ -2201,6 +2208,10 @@ function switch_one(){
         test $? -ne 0 && echo "[ERROR] Failed to save deploy file for node \"${port}\"" && return 1
         echo "[INFO] switch version for node \"${port}\" to ${DEPLOY_VERSION} successfully"
     else
+        if [ "${CURRENT_DEPLOY_VERSION_EMPTY}" == "true" ]; then
+            # make sure to save the version even if it is empty (using INSTALL_VERSION)
+            save_deploy "${port}" "${DEPLOY_VERSION}" "${CURRENT_DEPLOY_TAG}"
+        fi
         echo "[INFO] node \"${port}\" is already deployed in version ${DEPLOY_VERSION}"
     fi
 

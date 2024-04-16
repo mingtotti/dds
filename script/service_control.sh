@@ -7,7 +7,7 @@
 EXEC_PATH=""
 CTL_TOOL=""
 FORCE_STOP=0
-PREV_VERSION=""
+DEPLOY_VERSION=""
 CONFIG_PATH=""
 USER=""
 DO_START_SERVICE=0
@@ -91,9 +91,9 @@ function switch_one(){
 
     # skip checking compatibility
     if [ "${CURRENT_DEPLOY_VERSION}" == "" ]; then
-        save_deploy "${port}" "${PREV_VERSION}" "${CURRENT_DEPLOY_TAG}"
+        save_deploy "${port}" "${DEPLOY_VERSION}" "${CURRENT_DEPLOY_TAG}"
         test $? -ne 0 && echo "[ERROR] Failed to save deploy file for node \"${port}\"" && return 1
-        echo "[INFO] switch version for node \"${port}\" to ${PREV_VERSION} successfully"
+        echo "[INFO] switch version for node \"${port}\" to ${DEPLOY_VERSION} successfully"
     fi
 
     return 0
@@ -116,7 +116,7 @@ function upgradeService()
 
 main()
 {
-   ARGS=`getopt -o h --long path:,startService:,stopService:,upgradeService:,confPath:,user:,prevVersion:,force: -n 'service_control.sh' -- "$@"`
+   ARGS=`getopt -o h --long path:,startService:,stopService:,upgradeService:,confPath:,user:,deployVersion:,force: -n 'service_control.sh' -- "$@"`
    ret=$?
    test $ret -ne 0 && return $ret
    eval set -- "${ARGS}"
@@ -145,7 +145,7 @@ main()
          --user )             USER=$2
                               shift 2
                               ;;
-         --prevVersion )      PREV_VERSION=$2
+         --deployVersion )    DEPLOY_VERSION=$2
                               shift 2
                               ;;
          -- )                 shift

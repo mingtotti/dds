@@ -241,7 +241,7 @@
             <actionList>
                 <runScriptWithExit>
                     <scriptFile>${installdir}/script/service_control.sh</scriptFile>
-                    <parameters>--upgradeService true --path ${installdir}/bin --prevVersion ${perv_product_version} --confPath ${installdir}/conf --user ${user}</parameters>
+                    <parameters>--upgradeService true --path ${installdir}/bin --deployVersion ${perv_product_version} --confPath ${installdir}/conf --user ${user}</parameters>
                     <outstr>currentLine</outstr>
                 </runScriptWithExit>
                 <setInstallerVariable name="actionitem" value="${actionitem}${currentLine}" />
