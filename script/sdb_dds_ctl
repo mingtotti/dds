@@ -272,10 +272,18 @@ function check_deploy_version_binary()
 {
     local binary=$1
     if [ "${DEPLOY_VERSION}" != "${INSTALL_VERSION}" ]; then
-        local binary_path="${INSTALL_PATH}/bin.${DEPLOY_VERSION}/${binary}"
-        if [ ! -f "${binary_path}" ]; then
-            echo "[ERROR] Binary ${binary_path} is missing"
-            return 1
+        if [ "${binary}" != "" ]; then
+            local binary_path="${INSTALL_PATH}/bin.${DEPLOY_VERSION}/${binary}"
+            if [ ! -f "${binary_path}" ]; then
+                echo "[ERROR] Binary ${binary_path} is missing"
+                return 1
+            fi
+        else
+            local binary_path="${INSTALL_PATH}/bin.${DEPLOY_VERSION}"
+            if [ ! -d "${binary_path}" ]; then
+                echo "[ERROR] Binary directory ${binary_path} is missing"
+                return 1
+            fi
         fi
     fi
     return 0
@@ -2146,6 +2154,10 @@ function unlimit_one(){
 }
 
 function switch(){
+    # check binary
+    check_deploy_version_binary ""
+    test $? -ne 0 && echo "[ERROR] Failed to switch version" >&2 && exit 19
+
     if [ "${PORT}" != "" ]; then
         # switch one node
         local yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"
@@ -2157,6 +2169,7 @@ function switch(){
     fi
 
     # switch all nodes
+    local rc=0
     local nodes=()
     if [ "${IS_ALL_PORT}" == "true" ]; then
         nodes=(`grep -rlE '^ *port *:.*' ${CONF_LOCAL_PATH} | awk -F '/' '{print $NF}' | grep -E '^[0-9]+\.yaml$'`)
@@ -2166,13 +2179,23 @@ function switch(){
     do
         local port=`basename "${fname}" ".yaml"`
         switch_one ${port}
-        test $? -ne 0 && echo "[ERROR] Failed to switch version for node \"${port}\"" >&2 && exit 19
+        test $? -ne 0 && echo "[ERROR] Failed to switch version for node \"${port}\"" >&2 && rc=19
     done
-    return 0
+    return ${rc}
 }
 
 function switch_one(){
     local port=${1}
+
+    # check binary
+    local yaml="${CONF_LOCAL_PATH}/${port}.yaml"
+    local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
+    local binary="mongod"
+    if [ "${mongo_type}" != "" ]; then
+        binary="mongos"
+    fi
+    check_deploy_version_binary ${binary}
+    test $? -ne 0 && echo "[ERROR] Failed to check binary \"${binary}\"" >&2 && return 1
 
     # check pidfile
     ls "${CONF_GUARD_PATH}/${port}" > /dev/null 2>&1
@@ -2187,16 +2210,6 @@ function switch_one(){
         local is_alive=`ps -ef | grep "${yaml}" | grep -E "${INSTALL_PATH}\/bin[.0-9]*\/mongo" | grep -v "\-\-shutdown"`
         test "${is_alive}" != "" && echo "[ERROR] \"${port}\" is running" && return 1
     fi
-
-    # check binary
-    local yaml="${CONF_LOCAL_PATH}/${port}.yaml"
-    local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
-    local binary="mongod"
-    if [ "${mongo_type}" != "" ]; then
-        binary="mongos"
-    fi
-    check_deploy_version_binary ${binary}
-    test $? -ne 0 && echo "[ERROR] Failed to check binary \"${binary}\"" >&2 && return 1
 
     # load current version
     load_deploy ${port}
