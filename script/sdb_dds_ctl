@@ -224,7 +224,7 @@ function save_deploy()
     local deploy_yaml="${CONF_DEPLOYS_PATH}/${port}.yaml"
     exec_cmd "touch ${deploy_yaml}"
     if [ $? -ne 0 ]; then
-        echo "[ERROR] Failed to create file \"${deploy_yaml}\""
+        echo "[ERROR] Failed to create file \"${deploy_yaml}\"" >&2
         return 1
     fi
     # file format
@@ -245,14 +245,14 @@ function check_version_format()
    #can't be null
    if [ "X$vsn" == "X" ]
    then
-      echo "error format of version : $vsn (null value)"
+      echo "[ERROR] Error format of version : $vsn (null value)" >&2
       exit 1
    fi
 
    #can't be more than 3, eg 1.12.5.1
    if [ $len -gt 3 ]
       then
-         echo "error format of version : $vsn"
+         echo "[ERROR] Error format of version : $vsn" >&2
          exit 1
    fi
 
@@ -262,7 +262,7 @@ function check_version_format()
       n=`echo "$v" | grep "[^0-9]" | wc -l`
       if [ $n -gt 0 ];
       then
-         echo "error format of version : $vsn"
+         echo "[ERROR] error format of version : $vsn" >&2
          exit 1
       fi
    done
@@ -275,13 +275,13 @@ function check_deploy_version_binary()
         if [ "${binary}" != "" ]; then
             local binary_path="${INSTALL_PATH}/bin.${DEPLOY_VERSION}/${binary}"
             if [ ! -f "${binary_path}" ]; then
-                echo "[ERROR] Binary ${binary_path} is missing"
+                echo "[ERROR] Binary ${binary_path} is missing" >&2
                 return 1
             fi
         else
             local binary_path="${INSTALL_PATH}/bin.${DEPLOY_VERSION}"
             if [ ! -d "${binary_path}" ]; then
-                echo "[ERROR] Binary directory ${binary_path} is missing"
+                echo "[ERROR] Binary directory ${binary_path} is missing" >&2
                 return 1
             fi
         fi
@@ -298,7 +298,7 @@ function check_deploy_version_with_binary()
     else
         check_version_format ${DEPLOY_VERSION}
         if [ $? -ne 0 ]; then
-            echo "[ERROR] Failed to check version format ${DEPLOY_VERSION}"
+            echo "[ERROR] Failed to check version format ${DEPLOY_VERSION}" >&2
             return 1
         fi
         check_deploy_version_binary ${binary}
@@ -341,7 +341,7 @@ function start(){
         local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
         local command=""
         load_current_version "${PORT}"
-        test $? -ne 0 && echo "[ERROR] Failed to load current version for node \"${port}\"" && exit 7
+        test $? -ne 0 && echo "[ERROR] Failed to load current version for node \"${port}\"" >&2 && exit 7
         local binary_path="${INSTALL_PATH}/bin"
         if [ "${CURRENT_DEPLOY_VERSION}" != "${INSTALL_VERSION}" ]; then
             binary_path="${INSTALL_PATH}/bin.${CURRENT_DEPLOY_VERSION}"
@@ -1366,11 +1366,14 @@ function check_init(){
 
     if [ "${is_mongos}" == "" ]; then
         check_deploy_version_with_binary "mongod"
-        test $? -ne 0 && echo "[ERROR] Failed to check deploy version" && exit 10
+        test $? -ne 0 && echo "[ERROR] Failed to check deploy version" >&2 && exit 10
     else
         check_deploy_version_with_binary "mongos"
-        test $? -ne 0 && echo "[ERROR] Failed to check deploy version" && exit 10
+        test $? -ne 0 && echo "[ERROR] Failed to check deploy version" >&2 && exit 10
     fi
+
+    check_deploy_tag_format
+    test $? -ne 0 && echo "[ERROR] Failed to check deploy tag format" >&2 && exit 10
 
     check_init_logpath_from_yaml "${CONFIG_FILE}" "systemLog"
     rc=$?
@@ -1450,10 +1453,10 @@ function check_initdb(){
     test "${PASSED_INIT_DBPATH}" == "" && echo "[ERROR] \"initdb\" needs to be used with \"--dbpath\"" >&2 && exit 1
 
     check_deploy_version_with_binary "mongod"
-    test $? -ne 0 && echo "[ERROR] Failed to check deploy version" && exit 10
+    test $? -ne 0 && echo "[ERROR] Failed to check deploy version" >&2 && exit 10
 
     check_deploy_tag_format
-    test $? -ne 0 && echo "[ERROR] Failed to check deploy tag format" && exit 10
+    test $? -ne 0 && echo "[ERROR] Failed to check deploy tag format" >&2 && exit 10
 
     INIT_DBPATH=$(realpath -m $PASSED_INIT_DBPATH)
     test $? -ne 0 && echo "[ERROR] Failed to get dbpath \"${PASSED_INIT_DBPATH}\" full name" >&2 && exit 10
@@ -1543,10 +1546,10 @@ function check_initrt(){
     test "${INIT_CONFIGDB}" == "" && echo "[ERROR] \"initrt\" needs to be used with \"--configdb\"" >&2 && exit 1
 
     check_deploy_version_with_binary "mongos"
-    test $? -ne 0 && echo "[ERROR] Failed to check deploy version" && exit 10
+    test $? -ne 0 && echo "[ERROR] Failed to check deploy version" >&2 && exit 10
 
     check_deploy_tag_format
-    test $? -ne 0 && echo "[ERROR] Failed to check deploy tag format" && exit 10
+    test $? -ne 0 && echo "[ERROR] Failed to check deploy tag format" >&2 && exit 10
 
     INIT_DBPATH=$(realpath -m $PASSED_INIT_DBPATH)
     test $? -ne 0 && echo "[ERROR] Failed to get dbpath \"${PASSED_INIT_DBPATH}\" full name" >&2 && exit 10
@@ -2204,16 +2207,16 @@ function switch_one(){
         local is_alive
         is_alive=`ps -f --pid "${pid}" | grep "${yaml}"`
         if [[ $? -eq 0 || "${is_alive}" != "" ]]; then
-            echo "[ERROR] \"${port}\" is running" && return 1
+            echo "[ERROR] \"${port}\" is running" >&2 && return 1
         fi
     else
         local is_alive=`ps -ef | grep "${yaml}" | grep -E "${INSTALL_PATH}\/bin[.0-9]*\/mongo" | grep -v "\-\-shutdown"`
-        test "${is_alive}" != "" && echo "[ERROR] \"${port}\" is running" && return 1
+        test "${is_alive}" != "" && echo "[ERROR] \"${port}\" is running" >&2 && return 1
     fi
 
     # load current version
     load_deploy ${port}
-    test $? -ne 0 && echo "[ERROR] Failed to load deploy file for node \"${port}\"" && return 1
+    test $? -ne 0 && echo "[ERROR] Failed to load deploy file for node \"${port}\"" >&2 && return 1
 
     # skip checking compatibility
     if [ "${CURRENT_DEPLOY_VERSION}" != "${DEPLOY_VERSION}" ]; then
