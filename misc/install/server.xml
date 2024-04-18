@@ -2292,6 +2292,9 @@
             <libPath>${installdir}/lib</libPath>
         </removeDirFromPath>
         <deleteDictEnv />
+        <deleteFile>
+            <path>${installdir}/bin.*</path>
+        </deleteFile>
         <logMessage text="leave main postUninstallationActionList" />
     </postUninstallationActionList>
     <installerFilename>sequoiadb-dds-${product_version}-${platform}${enterprise}${hybrid}-installer.${platform_exec_suffix}</installerFilename>
