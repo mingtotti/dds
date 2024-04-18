@@ -1236,7 +1236,6 @@
                         <isTrue value="${enableUser}" />
                     </ruleList>
                 </changeOwnerAndGroup>
-                <addFilesToUninstaller files="${sysConfFile}" />
                 <changePermissions files="${sysConfFile}" permissions="0644" />
                 <propertiesFileSet>
                     <file>${sysConfFile}</file>
@@ -2240,6 +2239,7 @@
             <libPath>${installdir}/lib</libPath>
         </addDirToPath>
         <procBackup />
+        <addFilesToUninstaller files="${sys_conf_file}" />
         <setInstallerVariable name="finish" value="true" />
         <logMessage text="leave main postInstallationActionList" />
     </postInstallationActionList>
