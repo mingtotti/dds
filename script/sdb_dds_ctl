@@ -1077,7 +1077,9 @@ function list_one(){
 
     load_deploy ${port}
     deploy_version=${CURRENT_DEPLOY_VERSION}
+    test "${deploy_version}" == "" && deploy_version="-"
     deploy_tag=${CURRENT_DEPLOY_TAG}
+    test "${deploy_tag}" == "" && deploy_tag="-"
 
     if [ "$LIST_DETAILS" == "false" ]; then
         printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath $deploy_version $deploy_tag
