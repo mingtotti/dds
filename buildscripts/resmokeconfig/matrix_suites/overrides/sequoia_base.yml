@@ -1,0 +1,181 @@
+# Overrides necessary for base test.
+
+- name: aggregation
+  value:
+
+- name: aggregation_facet_unwind_passthrough
+  value:
+
+- name: aggregation_read_concern_majority_passthrough
+  value:
+
+- name: aggregation_sharded_collections_passthrough
+  value:
+
+- name: audit
+  value:
+
+- name: auth
+  value:
+
+- name: auth_disable_use_log_files
+  value:
+
+- name: backup
+  value:
+
+- name: causally_consistent_jscore_passthrough
+  value:
+
+- name: causally_consistent_jscore_txns_passthrough
+  value:
+
+- name: change_streams
+  value:
+
+- name: change_streams_multi_stmt_txn_sharded_collections_passthrough
+  value:
+
+- name: charset_gb18030
+  value:
+
+- name: charset_gb18030_shell
+  value:
+
+- name: client_encrypt
+  value:
+
+- name: clustered_collection_passthrough
+  value:
+
+- name: core
+  value:
+
+- name: core_ese
+  value:
+
+- name: core_ese_gcm
+  value:
+
+- name: core_txns
+  value:
+
+- name: core_txns_large_txns_format
+  value:
+
+- name: cqf
+  value:
+
+- name: cqf_parallel
+  value:
+
+- name: cst_jscore_passthrough
+  value:
+
+- name: cwrwc_passthrough
+  value:
+
+- name: cwrwc_rc_majority_passthrough
+  value:
+
+- name: cwrwc_wc_majority_passthrough
+  value:
+
+- name: decimal
+  value:
+
+- name: disk_wiredtiger
+  value:
+
+- name: failpoints
+  value:
+
+- name: fcbis_dds
+  value:
+
+- name: feature_flag_multiversion
+  value:
+
+- name: fle2
+  value:
+
+- name: logical_session_cache_replication_default_refresh_jscore_passthrough
+  value:
+
+- name: logical_session_cache_sharding_100ms_refresh_jscore_txns_passthrough
+  value:
+
+- name: logical_session_cache_standalone_10sec_refresh_jscore_passthrough
+  value:
+
+- name: multi_shard_multi_stmt_txn_jscore_passthrough
+  value:
+
+- name: multiversion
+  value:
+
+- name: no_passthrough
+  value:
+
+- name: no_passthrough_disable_use_log_files
+  value:
+
+- name: no_passthrough_with_mongod
+  value:
+
+- name: no_passthrough_with_mongod_disable_use_log_files
+  value:
+
+- name: ocsp
+  value:
+
+- name: parallel
+  value:
+
+- name: ratelimit
+  value:
+
+- name: fle2
+  value:
+
+- name: read_only
+  value:
+
+- name: read_only_sharded
+  value:
+
+- name: redaction
+  value:
+
+- name: replica_sets
+  value:
+
+- name: retryable_writes_jscore_passthrough
+  value:
+
+- name: secondary_reads_passthrough
+  value:
+
+- name: serverless
+  value:
+
+- name: sharding_jscore_passthrough
+  value:
+
+- name: sharding
+  value:
+
+- name: ssl
+  value:
+
+- name: tde_aes256_cbc
+  value:
+
+- name: tde_sm4_cbc
+  value:
+
+- name: tenant_migration_jscore_passthrough
+  value:
+
+- name: watchdog
+  value:

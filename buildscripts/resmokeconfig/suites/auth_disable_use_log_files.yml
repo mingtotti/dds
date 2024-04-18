@@ -1,0 +1,22 @@
+test_kind: js_test
+
+selector:
+  roots:
+  # 执行指定 alwaysUseLogFiles 会失败的用例
+  - jstests/auth/auth_pass_prompt.js
+  - jstests/auth/list_collections_own_collections.js
+  - jstests/auth/commands_builtin_roles_sharded.js
+  - jstests/auth/commands_user_defined_roles.js
+  - jstests/auth/kill_sessions_logging.js
+  - jstests/auth/commands_builtin_roles_standalone.js
+  - jstests/auth/localhostAuthBypass.js
+  - jstests/auth/upgrade_noauth_to_keyfile_with_sharding.js
+
+# Auth tests start their own mongod's.
+executor:
+  config:
+    shell_options:
+      global_vars:
+        TestData:
+            roleGraphInvalidationIsFatal: true
+      nodb: ''

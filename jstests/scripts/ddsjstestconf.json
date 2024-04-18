@@ -1,0 +1,9 @@
+{
+    "host_list": ["localhost", "localhost2"],
+    "user": "root",
+    "passwd": "Sdb@123123",
+    "backup_file": "/opt/backup",
+    "dbpath": "/data/db",
+    "ddstest_path": "/data/ddstest/dds-test",
+    "type": "dds-jstest"
+}

@@ -1,0 +1,11 @@
+{
+    "suites": "decimal,aggregation",
+    "jobs": 3,
+    "installDir": "/opt/sequoiadds/bin",
+    "dbpathPrefix": "/data/db",
+    "alwaysUseLogFiles": true,
+    "continueOnFailure": true,
+    "toolsDir": "src/bin",
+    "suitesUseRegex": false,
+    "cleanData": true
+}

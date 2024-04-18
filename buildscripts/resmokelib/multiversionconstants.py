@@ -56,7 +56,10 @@ def in_git_root_dir():
 
 
 if in_git_root_dir():
-    generate_mongo_version_file()
+    if os.path.exists(MONGO_VERSION_YAML):
+        LOGGER.info("Mongo version file has already exists")
+    else:
+        generate_mongo_version_file()
 else:
     LOGGER.info("Skipping generating mongo version file since we're not in the root of a git repo")
 

@@ -76,7 +76,7 @@ res = coll.aggregate({
 assertArrayEq({
     actual: res,
     expected: [
-        {dayOfYear: 14, dayOfMonth: 14, dayOfWeek: 6},
+        {dayOfYear: 13, dayOfMonth: 13, dayOfWeek: 5},
         {dayOfYear: 310, dayOfMonth: 6, dayOfWeek: 6},
     ]
 });

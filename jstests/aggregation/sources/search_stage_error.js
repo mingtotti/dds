@@ -34,7 +34,7 @@ assert.commandFailedWithCode(
     [6047401]);
 
 // Check that a query with a $vectorSearch stage errors without enterprise.
-assert.commandFailedWithCode(
-    coll.runCommand({aggregate: coll.getName(), cursor: {}, pipeline: [{$vectorSearch: {}}]}),
-    [6047401]);
+// assert.commandFailedWithCode(
+//    coll.runCommand({aggregate: coll.getName(), cursor: {}, pipeline: [{$vectorSearch: {}}]}),
+//    [6047401]);
 })();

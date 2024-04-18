@@ -1,0 +1,299 @@
+- suite_name: aggregation_sequoia_base
+  base_suite: aggregation
+  overrides:
+    - "sequoia_base.aggregation"
+
+- suite_name: aggregation_facet_unwind_passthrough_sequoia_base
+  base_suite: aggregation_facet_unwind_passthrough
+  overrides:
+    - "sequoia_base.aggregation_facet_unwind_passthrough"
+
+- suite_name: aggregation_read_concern_majority_passthrough_sequoia_base
+  base_suite: aggregation_read_concern_majority_passthrough
+  overrides:
+    - "sequoia_base.aggregation_read_concern_majority_passthrough"
+
+- suite_name: aggregation_sharded_collections_passthrough_sequoia_base
+  base_suite: aggregation_sharded_collections_passthrough
+  overrides:
+    - "sequoia_base.aggregation_sharded_collections_passthrough"
+
+- suite_name: audit_sequoia_base
+  base_suite: audit
+  overrides:
+    - "sequoia_base.audit"
+
+- suite_name: auth_sequoia_base
+  base_suite: auth
+  overrides:
+    - "sequoia_base.auth"
+
+- suite_name: auth_disable_use_log_files_sequoia_base
+  base_suite: auth_disable_use_log_files
+  overrides:
+    - "sequoia_base.auth_disable_use_log_files"
+
+- suite_name: backup_sequoia_base
+  base_suite: backup
+  overrides:
+    - "sequoia_base.backup"
+
+- suite_name: causally_consistent_jscore_passthrough_sequoia_base
+  base_suite: causally_consistent_jscore_passthrough
+  overrides:
+    - "sequoia_base.causally_consistent_jscore_passthrough"
+
+- suite_name: causally_consistent_jscore_txns_passthrough_sequoia_base
+  base_suite: causally_consistent_jscore_txns_passthrough
+  overrides:
+    - "sequoia_base.causally_consistent_jscore_txns_passthrough"
+
+- suite_name: change_streams_sequoia_base
+  base_suite: change_streams
+  overrides:
+    - "sequoia_base.change_streams"
+
+- suite_name: change_streams_multi_stmt_txn_sharded_collections_passthrough_sequoia_base
+  base_suite: change_streams_multi_stmt_txn_sharded_collections_passthrough
+  overrides:
+    - "sequoia_base.change_streams_multi_stmt_txn_sharded_collections_passthrough"
+
+- suite_name: charset_gb18030_sequoia_base
+  base_suite: charset_gb18030
+  overrides:
+    - "sequoia_base.charset_gb18030"
+
+- suite_name: charset_gb18030_shell_sequoia_base
+  base_suite: charset_gb18030_shell
+  overrides:
+    - "sequoia_base.charset_gb18030_shell"
+
+- suite_name: client_encrypt_sequoia_base
+  base_suite: client_encrypt
+  overrides:
+    - "sequoia_base.client_encrypt"
+
+- suite_name: clustered_collection_passthrough_sequoia_base
+  base_suite: clustered_collection_passthrough
+  overrides:
+    - "sequoia_base.clustered_collection_passthrough"
+
+- suite_name: core_sequoia_base
+  base_suite: core
+  overrides:
+    - "sequoia_base.core"
+
+- suite_name: core_ese_sequoia_base
+  base_suite: core_ese
+  overrides:
+    - "sequoia_base.core_ese"
+  
+- suite_name: core_ese_gcm_sequoia_base
+  base_suite: core_ese_gcm
+  overrides:
+    - "sequoia_base.core_ese_gcm"
+
+- suite_name: core_txns_sequoia_base
+  base_suite: core_txns
+  overrides:
+    - "sequoia_base.core_txns"
+
+- suite_name: core_txns_large_txns_format_sequoia_base
+  base_suite: core_txns_large_txns_format
+  overrides:
+    - "sequoia_base.core_txns_large_txns_format"
+
+- suite_name: cqf_sequoia_base
+  base_suite: cqf
+  overrides:
+    - "sequoia_base.cqf"
+
+- suite_name: cqf_parallel_sequoia_base
+  base_suite: cqf_parallel
+  overrides:
+    - "sequoia_base.cqf_parallel"
+
+- suite_name: cst_jscore_passthrough_sequoia_base
+  base_suite: cst_jscore_passthrough
+  overrides:
+    - "sequoia_base.cst_jscore_passthrough"
+
+- suite_name: cwrwc_passthrough_sequoia_base
+  base_suite: cwrwc_passthrough
+  overrides:
+    - "sequoia_base.cwrwc_passthrough"
+
+- suite_name: cwrwc_rc_majority_passthrough_sequoia_base
+  base_suite: cwrwc_rc_majority_passthrough
+  overrides:
+    - "sequoia_base.cwrwc_rc_majority_passthrough"
+
+- suite_name: cwrwc_wc_majority_passthrough_sequoia_base
+  base_suite: cwrwc_wc_majority_passthrough
+  overrides:
+    - "sequoia_base.cwrwc_wc_majority_passthrough"
+
+- suite_name: decimal_sequoia_base
+  base_suite: decimal
+  overrides:
+    - "sequoia_base.decimal"
+
+- suite_name: disk_wiredtiger_sequoia_base
+  base_suite: disk_wiredtiger
+  overrides:
+    - "sequoia_base.disk_wiredtiger"
+
+- suite_name: failpoints_sequoia_base
+  base_suite: failpoints
+  overrides:
+    - "sequoia_base.failpoints"
+
+- suite_name: fcbis_dds_sequoia_base
+  base_suite: fcbis_dds
+  overrides:
+    - "sequoia_base.fcbis_dds"
+
+- suite_name: feature_flag_multiversion_sequoia_base
+  base_suite: feature_flag_multiversion
+  overrides:
+    - "sequoia_base.feature_flag_multiversion"
+
+- suite_name: fle2_sequoia_base
+  base_suite: fle2
+  overrides:
+    - "sequoia_base.fle2"
+
+- suite_name: logical_session_cache_replication_default_refresh_jscore_passthrough_sequoia_base
+  base_suite: logical_session_cache_replication_default_refresh_jscore_passthrough
+  overrides:
+    - "sequoia_base.logical_session_cache_replication_default_refresh_jscore_passthrough"
+
+- suite_name: logical_session_cache_sharding_100ms_refresh_jscore_txns_passthrough_sequoia_base
+  base_suite: logical_session_cache_sharding_100ms_refresh_jscore_txns_passthrough
+  overrides:
+    - "sequoia_base.logical_session_cache_sharding_100ms_refresh_jscore_txns_passthrough"
+
+- suite_name: logical_session_cache_standalone_10sec_refresh_jscore_passthrough_sequoia_base
+  base_suite: logical_session_cache_standalone_10sec_refresh_jscore_passthrough
+  overrides:
+    - "sequoia_base.logical_session_cache_standalone_10sec_refresh_jscore_passthrough"
+
+- suite_name: multi_shard_multi_stmt_txn_jscore_passthrough_sequoia_base
+  base_suite: multi_shard_multi_stmt_txn_jscore_passthrough
+  overrides:
+    - "sequoia_base.multi_shard_multi_stmt_txn_jscore_passthrough"
+
+- suite_name: multiversion_sequoia_base
+  base_suite: multiversion
+  overrides:
+    - "sequoia_base.multiversion"
+
+- suite_name: no_passthrough_sequoia_base
+  base_suite: no_passthrough
+  overrides:
+    - "sequoia_base.no_passthrough"
+
+- suite_name: no_passthrough_disable_use_log_files_sequoia_base
+  base_suite: no_passthrough_disable_use_log_files
+  overrides:
+    - "sequoia_base.no_passthrough_disable_use_log_files"
+
+- suite_name: no_passthrough_with_mongod_sequoia_base
+  base_suite: no_passthrough_with_mongod
+  overrides:
+    - "sequoia_base.no_passthrough_with_mongod"
+
+- suite_name: no_passthrough_with_mongod_disable_use_log_files_sequoia_base
+  base_suite: no_passthrough_with_mongod_disable_use_log_files
+  overrides:
+    - "sequoia_base.no_passthrough_with_mongod_disable_use_log_files"
+
+- suite_name: ocsp_sequoia_base
+  base_suite: ocsp
+  overrides:
+    - "sequoia_base.ocsp"
+
+- suite_name: parallel_sequoia_base
+  base_suite: parallel
+  overrides:
+    - "sequoia_base.parallel"
+
+- suite_name: ratelimit_sequoia_base
+  base_suite: ratelimit
+  overrides:
+    - "sequoia_base.ratelimit"
+
+- suite_name: fle2_sequoia_base
+  base_suite: fle2
+  overrides:
+    - "sequoia_base.fle2"
+
+- suite_name: read_only_sequoia_base
+  base_suite: read_only
+  overrides:
+    - "sequoia_base.read_only"
+
+- suite_name: read_only_sharded_sequoia_base
+  base_suite: read_only_sharded
+  overrides:
+    - "sequoia_base.read_only_sharded"
+
+- suite_name: redaction_sequoia_base
+  base_suite: redaction
+  overrides:
+    - "sequoia_base.redaction"
+
+- suite_name: replica_sets_sequoia_base
+  base_suite: replica_sets
+  overrides:
+    - "sequoia_base.replica_sets"
+
+- suite_name: retryable_writes_jscore_passthrough_sequoia_base
+  base_suite: retryable_writes_jscore_passthrough
+  overrides:
+    - "sequoia_base.retryable_writes_jscore_passthrough"
+
+- suite_name: secondary_reads_passthrough_sequoia_base
+  base_suite: secondary_reads_passthrough
+  overrides:
+    - "sequoia_base.secondary_reads_passthrough"
+
+- suite_name: serverless_sequoia_base
+  base_suite: serverless
+  overrides:
+    - "sequoia_base.serverless"
+
+- suite_name: sharding_jscore_passthrough_sequoia_base
+  base_suite: sharding_jscore_passthrough
+  overrides:
+    - "sequoia_base.sharding_jscore_passthrough"
+
+- suite_name: sharding_sequoia_base
+  base_suite: sharding
+  overrides:
+    - "sequoia_base.sharding"
+
+- suite_name: ssl_sequoia_base
+  base_suite: ssl
+  overrides:
+    - "sequoia_base.ssl"
+
+- suite_name: tde_aes256_cbc_sequoia_base
+  base_suite: tde_aes256_cbc
+  overrides:
+    - "sequoia_base.tde_aes256_cbc"
+
+- suite_name: tde_sm4_cbc_sequoia_base
+  base_suite: tde_sm4_cbc
+  overrides:
+    - "sequoia_base.tde_sm4_cbc"
+
+- suite_name: tenant_migration_jscore_passthrough_sequoia_base
+  base_suite: tenant_migration_jscore_passthrough
+  overrides:
+    - "sequoia_base.tenant_migration_jscore_passthrough"
+
+- suite_name: watchdog_sequoa_base
+  base_suite: watchdog
+  overrides:
+    - "sequoia_base.watchdog"
