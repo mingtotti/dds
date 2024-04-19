@@ -275,8 +275,11 @@ VectorIndexInterface::SearchResult
 VectorIndexHNSW::search(OperationContext* opCtx,
                         const std::unique_ptr<float[]> &vec,
                         const VectorSearchSpec &request) {
-    uint64_t candidates = request.getNumCandidates()->coerceToLong();
     size_t limit = request.getLimit().coerceToLong();
+    uint64_t candidates = limit;
+    if (request.getNumCandidates()) {
+        candidates = request.getNumCandidates()->coerceToLong();
+    }
 
     const auto& [createdIDSet, deletedIDSet] = _getChangedNodeIDSet(opCtx);
     auto ts = opCtx->recoveryUnit()->getPointInTimeReadTimestamp(opCtx);

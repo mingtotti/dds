@@ -105,6 +105,24 @@ assert.eq(res.ok, 1);
 
 expectedData = [{_id: 1}, {_id: 3}, {_id: 2}, {_id: 4}];
 testSearchKnnWithOutSortedID(coll, searchVec, "embeddings", "vector_index", expectedData);
+
+// SDBDDS-221 $vectorSearch without numCandidates
+expectedData = [{_id: 1}, {_id: 3}, {_id: 2}, {_id: 4}];
+var res = coll.aggregate([
+    {
+        $vectorSearch: {
+            queryVector: searchVec,
+            path: "embeddings",
+            index: "vector_index",
+            limit: 4
+        }
+    },
+    {
+        $project: {_id:1}
+    }
+]).toArray();
+assert(orderedArrayEq(res, expectedData));
+
 var expectedErrmsg = "Field embeddings not found in record";
 // Insert records with no vector index field is not allowed
 try {
