@@ -2240,6 +2240,7 @@
         </addDirToPath>
         <procBackup />
         <addFilesToUninstaller files="${sys_conf_file}" />
+        <addFilesToUninstaller files="${installdir}/rollback" />
         <setInstallerVariable name="finish" value="true" />
         <logMessage text="leave main postInstallationActionList" />
     </postInstallationActionList>
