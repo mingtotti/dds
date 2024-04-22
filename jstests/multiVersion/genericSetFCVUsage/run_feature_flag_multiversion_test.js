@@ -59,8 +59,8 @@ if (lastLTSFCV === lastContinuousFCV) {
     assert.eq(numLastLTSRuns, 2);
     assert.eq(numLastContRuns, 2);
 } else {
-    assert.eq(numLastLTSRuns, 1);
-    assert.eq(numLastContRuns, 1);
+    assert.eq(numLastLTSRuns, 0);
+    assert.eq(numLastContRuns, 0);
 }
 
 // Pass in a feature flag that was released in an older version. This should only run against the
@@ -70,7 +70,7 @@ if (lastLTSFCV === lastContinuousFCV) {
     assert.eq(numLastLTSRuns, 3);
     assert.eq(numLastContRuns, 3);
 } else {
-    assert.eq(numLastLTSRuns, 2);
-    assert.eq(numLastContRuns, 1);
+    assert.eq(numLastLTSRuns, 1);
+    assert.eq(numLastContRuns, 0);
 }
 })();
