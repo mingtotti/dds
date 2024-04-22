@@ -2305,9 +2305,12 @@ function prune_one(){
     test $? -ne 0 && echo "[ERROR] Failed to remove path ${binary_path}" >&2 && return 21
 
     echo "[INFO] Pruned version ${prune_version} successfully"
+
+    return 0
 }
 
 function prune(){
+    local rc=0
     if [ "${DEPLOY_VERSION}" != "" ]; then
         prune_one ${DEPLOY_VERSION}
         test $? -ne 0 && echo "[ERROR] Failed to prune version ${DEPLOY_VERSION}" >&2 && exit 21
@@ -2319,11 +2322,12 @@ function prune(){
         for version in "${versions[@]}"
         do
             prune_one ${version}
-            test $? -ne 0 && echo "[ERROR] Failed to prune version ${version}" >&2
+            test $? -ne 0 && echo "[ERROR] Failed to prune version ${version}" >&2 && rc=21
         done
     else
         echo "[INFO] No version to prune"
     fi
+    return ${rc}
 }
 
 function show_version(){
