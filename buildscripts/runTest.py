@@ -63,9 +63,9 @@ def parse_arguments():
                                  'Other parameters do not take effect when specifying a config file. '
                                  'Suites defaults to all. Execute testFile specified by use case.')
 
-    run_parser.add_argument('--toolsDir', type=str, default='src/bin',
+    run_parser.add_argument('--toolsDir', type=str, default='jstests/tools/bin',
                             help='The directory to tools of used.'
-                                 ' Automatically determine system structure and add directory arm or x86 at the end. Default: src/bin.')
+                                 ' Automatically determine system structure and add directory arm or x86 at the end. Default: jstests/tools/bin.')
 
     run_parser.add_argument('--suitesUseRegex', action='store_true',
                             help='Specify that suites support the use of regular expressions.')

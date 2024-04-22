@@ -5,7 +5,7 @@
     "dbpathPrefix": "/data/db",
     "alwaysUseLogFiles": true,
     "continueOnFailure": true,
-    "toolsDir": "src/bin",
+    "toolsDir": "jstests/tools/bin",
     "suitesUseRegex": false,
     "cleanData": true
 }
