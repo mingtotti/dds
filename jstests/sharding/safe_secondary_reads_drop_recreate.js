@@ -367,7 +367,9 @@ let testCases = {
     validateDBMetadata: {skip: "does not return user data"},
     waitForFailPoint: {skip: "does not return user data"},
     waitForOngoingChunkSplits: {skip: "does not return user data"},
-    whatsmyuri: {skip: "does not return user data"}
+    whatsmyuri: {skip: "does not return user data"},
+    auditGetOptions: { skip: "does not return user data" },
+    createBackup: {skip: "does not return user data"}
 };
 
 commandsRemovedFromMongosSinceLastLTS.forEach(function(cmd) {
