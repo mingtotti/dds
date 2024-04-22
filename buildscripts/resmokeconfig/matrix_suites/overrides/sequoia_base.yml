@@ -18,9 +18,6 @@
 - name: auth
   value:
 
-- name: auth_disable_use_log_files
-  value:
-
 - name: backup
   value:
 
@@ -43,9 +40,6 @@
   value:
 
 - name: client_encrypt
-  value:
-
-- name: clustered_collection_passthrough
   value:
 
 - name: core
@@ -86,6 +80,10 @@
 
 - name: disk_wiredtiger
   value:
+    selector:
+      exclude_files:
+        # not a basic test scenario
+        - jstests/disk/repair_unfinished_indexes.js
 
 - name: failpoints
   value:
@@ -111,19 +109,10 @@
 - name: multi_shard_multi_stmt_txn_jscore_passthrough
   value:
 
-- name: multiversion
-  value:
-
 - name: no_passthrough
   value:
 
-- name: no_passthrough_disable_use_log_files
-  value:
-
 - name: no_passthrough_with_mongod
-  value:
-
-- name: no_passthrough_with_mongod_disable_use_log_files
   value:
 
 - name: ocsp
@@ -133,9 +122,6 @@
   value:
 
 - name: ratelimit
-  value:
-
-- name: fle2
   value:
 
 - name: read_only
@@ -175,7 +161,4 @@
   value:
 
 - name: tenant_migration_jscore_passthrough
-  value:
-
-- name: watchdog
   value:

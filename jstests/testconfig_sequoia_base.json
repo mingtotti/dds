@@ -1,0 +1,11 @@
+{
+    "suites": ".*sequoia_base$",
+    "jobs": 12,
+    "installDir": "/opt/sequoiadds/bin",
+    "dbpathPrefix": "/data/db",
+    "alwaysUseLogFiles": true,
+    "continueOnFailure": true,
+    "toolsDir": "jstests/tools/bin",
+    "suitesUseRegex": true,
+    "cleanData": true
+}

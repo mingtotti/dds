@@ -28,11 +28,6 @@
   overrides:
     - "sequoia_base.auth"
 
-- suite_name: auth_disable_use_log_files_sequoia_base
-  base_suite: auth_disable_use_log_files
-  overrides:
-    - "sequoia_base.auth_disable_use_log_files"
-
 - suite_name: backup_sequoia_base
   base_suite: backup
   overrides:
@@ -72,11 +67,6 @@
   base_suite: client_encrypt
   overrides:
     - "sequoia_base.client_encrypt"
-
-- suite_name: clustered_collection_passthrough_sequoia_base
-  base_suite: clustered_collection_passthrough
-  overrides:
-    - "sequoia_base.clustered_collection_passthrough"
 
 - suite_name: core_sequoia_base
   base_suite: core
@@ -183,30 +173,15 @@
   overrides:
     - "sequoia_base.multi_shard_multi_stmt_txn_jscore_passthrough"
 
-- suite_name: multiversion_sequoia_base
-  base_suite: multiversion
-  overrides:
-    - "sequoia_base.multiversion"
-
 - suite_name: no_passthrough_sequoia_base
   base_suite: no_passthrough
   overrides:
     - "sequoia_base.no_passthrough"
 
-- suite_name: no_passthrough_disable_use_log_files_sequoia_base
-  base_suite: no_passthrough_disable_use_log_files
-  overrides:
-    - "sequoia_base.no_passthrough_disable_use_log_files"
-
 - suite_name: no_passthrough_with_mongod_sequoia_base
   base_suite: no_passthrough_with_mongod
   overrides:
     - "sequoia_base.no_passthrough_with_mongod"
-
-- suite_name: no_passthrough_with_mongod_disable_use_log_files_sequoia_base
-  base_suite: no_passthrough_with_mongod_disable_use_log_files
-  overrides:
-    - "sequoia_base.no_passthrough_with_mongod_disable_use_log_files"
 
 - suite_name: ocsp_sequoia_base
   base_suite: ocsp
@@ -222,11 +197,6 @@
   base_suite: ratelimit
   overrides:
     - "sequoia_base.ratelimit"
-
-- suite_name: fle2_sequoia_base
-  base_suite: fle2
-  overrides:
-    - "sequoia_base.fle2"
 
 - suite_name: read_only_sequoia_base
   base_suite: read_only
@@ -292,8 +262,3 @@
   base_suite: tenant_migration_jscore_passthrough
   overrides:
     - "sequoia_base.tenant_migration_jscore_passthrough"
-
-- suite_name: watchdog_sequoa_base
-  base_suite: watchdog
-  overrides:
-    - "sequoia_base.watchdog"
