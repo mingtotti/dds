@@ -12,7 +12,7 @@
 
    load( "jstests/libs/fail_point_util.js" );
 
-   const keyFile = "jstests/fcbis_dds/ekf";
+   const keyFile = "jstests/sequoiadb/fcbis/ekf";
    run( "chmod", "600", keyFile );
 
    const testName = "fcbis_test_728";

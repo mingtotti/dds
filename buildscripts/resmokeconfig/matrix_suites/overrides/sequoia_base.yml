@@ -88,7 +88,7 @@
 - name: failpoints
   value:
 
-- name: fcbis_dds
+- name: fcbis
   value:
 
 - name: feature_flag_multiversion

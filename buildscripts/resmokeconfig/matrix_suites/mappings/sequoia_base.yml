@@ -138,10 +138,10 @@
   overrides:
     - "sequoia_base.failpoints"
 
-- suite_name: fcbis_dds_sequoia_base
-  base_suite: fcbis_dds
+- suite_name: fcbis_sequoia_base
+  base_suite: fcbis
   overrides:
-    - "sequoia_base.fcbis_dds"
+    - "sequoia_base.fcbis"
 
 - suite_name: feature_flag_multiversion_sequoia_base
   base_suite: feature_flag_multiversion
