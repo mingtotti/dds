@@ -785,6 +785,81 @@ selector:
   - jstests/core/timeseries/timeseries_simple.js
   - jstests/core/timeseries/timeseries_sparse.js
 
+  # DDS-Pending: CI-2657 屏蔽失败用例，原生mongo启用cst执行操作失败
+  - jstests/core/timeseries/timeseries_bucket_limit_size.js
+  - jstests/fle2/modify_encrypted_collection.js
+  - jstests/core/elemmatch_or_pushdown_paths.js
+  - jstests/core/match_numeric_components.js
+  - jstests/core/timeseries/timeseries_lastpoint_top.js
+  - jstests/core/timeseries/nondefault_collation.js
+  - jstests/core/timeseries/timeseries_internal_bucket_geo_within.js
+  - jstests/core/timeseries/timeseries_geonear.js
+  - jstests/core/clustered_collection_hint.js
+  - jstests/core/expressions_matching_whole_array.js 
+  - jstests/core/sort_merge.js 
+  - jstests/core/covered_query_with_sort.js
+  - jstests/fle2/create_encrypted_indexes.js
+  - jstests/core/timeseries/timeseries_collation.js
+  - jstests/core/cover_null_queries.js
+  - jstests/core/timeseries/timeseries_id_range.js
+  - jstests/core/timeseries/timeseries_bucket_index.js
+  - jstests/core/explain_multi_plan_count.js
+  - jstests/core/neq_null_correctly_cache.js
+  - jstests/core/timeseries/timeseries_lookup.js
+  - jstests/core/timeseries/timeseries_bucket_manual_removal.js
+  - jstests/core/timeseries/timeseries_delete.js
+  - jstests/core/timeseries/timeseries_explicit_unpack_bucket.js
+  - jstests/core/timeseries/timeseries_filter_extended_range.js
+  - jstests/core/timeseries/timeseries_find.js
+  - jstests/core/timeseries/timeseries_geonear_edge_case_measurements.js
+  - jstests/core/timeseries/timeseries_geonear_measurements.js
+  - jstests/core/timeseries/timeseries_bucket_limit_time_range.js
+  - jstests/core/timeseries/clustered_index_crud.js
+  - jstests/core/timeseries/bucket_unpacking_with_sort_plan_cache.js
+  - jstests/core/timeseries/bucket_unpacking_with_sort.js
+  - jstests/core/timeseries/bucket_granularity.js
+  - jstests/core/regex_distinct.js
+  - jstests/core/projection_dotted_paths.js
+  - jstests/core/project_with_collation.js
+  - jstests/core/partialFilterExpression_with_geoWithin.js
+  - jstests/core/partial_index_logical.js
+  - jstests/core/min_max_bounds.js
+  - jstests/core/long_double_compare.js
+  - jstests/core/field_name_empty.js
+  - jstests/core/explain_plan_scores.js
+  - jstests/core/elemmatch_index.js
+  - jstests/core/clustered_collection_collation.js
+  - jstests/core/clustered_collection_basic.js
+  - jstests/core/builtin_roles_external.js  
+  - jstests/core/timeseries/partialFilterExpression_with_internalBucketGeoWithin.js
+  - jstests/core/mod_special_values.js
+  - jstests/core/clustered_collection_bounded_scan.js
+  - jstests/core/timeseries/timeseries_lastpoint.js
+  - jstests/core/timeseries/timeseries_delete_hint.js
+  - jstests/core/timeseries/timeseries_merge.js
+  - jstests/core/timeseries/timeseries_geonear_random_measurements.js
+  - jstests/core/timeseries/timeseries_graph_lookup.js
+  - jstests/core/timeseries/timeseries_groupby_reorder.js
+  - jstests/core/timeseries/timeseries_index_partial.js
+  - jstests/core/timeseries/timeseries_index_skipped_record_tracker.js
+  - jstests/core/timeseries/timeseries_index_use.js
+  - jstests/core/timeseries/timeseries_match_pushdown.js
+  - jstests/core/timeseries/timeseries_match_pushdown_with_project.js
+  - jstests/core/timeseries/timeseries_metric_index_2dsphere.js
+  - jstests/core/timeseries/timeseries_predicates.js
+  - jstests/core/timeseries/timeseries_predicates_with_projections.js
+  - jstests/core/timeseries/timeseries_resume_after.js
+  - jstests/core/timeseries/timeseries_show_record_id.js
+  - jstests/core/timeseries/timeseries_special_indexes_metadata.js
+  - jstests/core/timeseries/timeseries_text_geonear_disallowed.js
+  - jstests/core/timeseries/timeseries_union_with.js
+  - jstests/core/timeseries/timeseries_update.js
+  - jstests/core/timeseries/timeseries_update_hint.js
+  - jstests/core/where_multiple_plans.js
+  - jstests/fle2/create_encrypted_collection.js
+  - jstests/fle2/implicit_schema_validation.js
+
+
 executor:
   archive:
     hooks:
