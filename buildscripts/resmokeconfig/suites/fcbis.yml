@@ -1,0 +1,12 @@
+test_kind: js_test
+
+selector:
+  roots:
+  - jstests/sequoiadb/fcbis/*.js
+  exclude_files:
+
+# backup tests start their own mongod's.
+executor:
+  config:
+    shell_options:
+      nodb: ''
