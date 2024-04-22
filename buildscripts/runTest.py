@@ -354,7 +354,8 @@ def run(args, extra_args):
                         dbpath_prefix = item.split('=')[1]
                         break
                 if dbpath_prefix is not None:
-                    recursive_delete_except_logs(dbpath_prefix)
+                    if os.path.exists(dbpath_prefix):
+                        recursive_delete_except_logs(dbpath_prefix)
                 else:
                     print('dbpathPrefix is None')
         f.close()
