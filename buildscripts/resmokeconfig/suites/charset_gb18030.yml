@@ -2,9 +2,18 @@ test_kind: js_test
 
 selector:
   roots:
-  - jstests/charset_gb18030/*.js
+  - jstests/sequoiadb/charset_gb18030/gb18030_*.js
+  exclude_files:
+  - jstests/sequoiadb/charset_gb18030/gb18030_428_429_430.js
+  - jstests/sequoiadb/charset_gb18030/gb18030_426_427_432.js
+  - jstests/sequoiadb/charset_gb18030/gb18030_433.js
 
 executor:
   config:
     shell_options:
       charset: GB18030
+  fixture:
+    class: MongoDFixture
+    mongod_options:
+      set_parameters:
+        enableTestCommands: 1

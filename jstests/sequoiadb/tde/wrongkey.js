@@ -6,7 +6,7 @@
  */
 (function() {
     'use strict';
-	load('jstests/backup/_backup_helpers.js');
+	load('jstests/sequoiadb/backup/_backup_helpers.js');
 
     run("chmod", "600", TestData.keyFileGood);
     run("chmod", "600", TestData.keyFileWrong);

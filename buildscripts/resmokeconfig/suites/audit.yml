@@ -2,13 +2,15 @@ test_kind: js_test
 
 selector:
   roots:
-  - jstests/audit/*.js
+  - jstests/sequoiadb/audit/*.js
   exclude_files:
-  - jstests/audit/_*.js
-  - jstests/audit/audit_replset_reconfig.js
+  - jstests/sequoiadb/audit/_*.js
+  - jstests/sequoiadb/audit/audit_replset_reconfig.js
 
 # audit tests start their own mongod's.
 executor:
   config:
     shell_options:
+      eval: >-
+        load('jstests/sequoiadb/audit/_audit_commlib.js');
       nodb: ''
