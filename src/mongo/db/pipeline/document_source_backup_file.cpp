@@ -64,8 +64,7 @@ const char* DocumentSourceBackupFile::getSourceName() const {
     return kStageName.rawData();
 }
 
-Value DocumentSourceBackupFile::serialize(
-    boost::optional<ExplainOptions::Verbosity> explain) const {
+Value DocumentSourceBackupFile::serialize(const SerializationOptions& opts) const {
     return Value(Document{{getSourceName(),
                            Document{{kBackupId, Value(_options.backupId)},
                                     {kFile, Value(_options.file)},

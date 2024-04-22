@@ -94,7 +94,7 @@ public:
     };
 
 protected:
-    Value serialize(boost::optional<ExplainOptions::Verbosity> explain) const override;
+    Value serialize(const SerializationOptions& opts = SerializationOptions{}) const override;
 
     Pipeline::SourceContainer::iterator doOptimizeAt(Pipeline::SourceContainer::iterator itr,
                                                      Pipeline::SourceContainer* container) override;

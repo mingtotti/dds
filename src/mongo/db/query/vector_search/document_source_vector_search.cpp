@@ -75,7 +75,7 @@ DocumentSourceVectorSearch::DocumentSourceVectorSearch(
     }
 }
 
-Value DocumentSourceVectorSearch::serialize(boost::optional<ExplainOptions::Verbosity> explain) const {
+Value DocumentSourceVectorSearch::serialize(const SerializationOptions& opts) const {
     // First, serialize the IDL struct.
     auto baseObj = [&] {
         BSONObjBuilder builder;
@@ -108,7 +108,7 @@ Value DocumentSourceVectorSearch::serialize(boost::optional<ExplainOptions::Verb
 
     // We don't want mongos to make a remote call to mongot even though it can generate explain
     // output.
-    if (!explain || pExpCtx->inMongos) {
+    if (pExpCtx->inMongos) {
         return Value(Document{{kStageName, baseObj}});
     }
 

@@ -83,8 +83,7 @@ intrusive_ptr<DocumentSource> DocumentSourceInternalSearchIdLookUp::createFromBs
     return new DocumentSourceInternalSearchIdLookUp(pExpCtx);
 }
 
-Value DocumentSourceInternalSearchIdLookUp::serialize(
-    boost::optional<ExplainOptions::Verbosity> explain) const {
+Value DocumentSourceInternalSearchIdLookUp::serialize(const SerializationOptions& opts) const {
     auto internalDoc = _limit == 0 ? Document()
                                    : DOC(DocumentSourceInternalSearchIdLookUp::kLimitFieldName
                                          << Value((long long)_limit));

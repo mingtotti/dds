@@ -82,7 +82,7 @@ public:
     /**
      * Serialize this stage - return is of the form { $_internalSearchIdLookup: {} }
      */
-    Value serialize(boost::optional<ExplainOptions::Verbosity> explain) const final override;
+    Value serialize(const SerializationOptions& opts = SerializationOptions{}) const final override;
 
     /**
      * This stage must be run on each shard.
