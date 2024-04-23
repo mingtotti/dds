@@ -68,6 +68,11 @@
   overrides:
     - "sequoia_base.client_encrypt"
 
+- suite_name: clustered_collection_passthrough_sequoia_base
+  base_suite: clustered_collection_passthrough
+  overrides:
+    - "sequoia_base.clustered_collection_passthrough"
+
 - suite_name: core_sequoia_base
   base_suite: core
   overrides:

@@ -42,6 +42,9 @@
 - name: client_encrypt
   value:
 
+- name: clustered_collection_passthrough
+  value:
+
 - name: core
   value:
 
@@ -111,6 +114,12 @@
 
 - name: no_passthrough
   value:
+    selector:
+      exclude_files:
+        # not a basic test scenario
+        - jstests/noPassthrough/missing_index_ident_standalone_drop.js
+        - jstests/noPassthrough/awaitable_hello.js
+        - jstests/noPassthrough/index_build_restart_standalone.js
 
 - name: no_passthrough_with_mongod
   value:
@@ -177,6 +186,11 @@
 
 - name: sharding
   value:
+    selector:
+      exclude_files:
+        - jstests/sharding/**/libs/**/*.js
+        # not a basic test scenario
+        - jstests/sharding/test_resharding_test_fixture_shutdown_retry_needed.js
 
 - name: ssl
   value:
