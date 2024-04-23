@@ -3,7 +3,7 @@
     "jobs": 12,
     "installDir": "/opt/sequoiadds/bin",
     "dbpathPrefix": "/data/db",
-    "alwaysUseLogFiles": true,
+    "alwaysUseLogFiles": false,
     "continueOnFailure": true,
     "toolsDir": "jstests/tools/bin",
     "suitesUseRegex": true,
