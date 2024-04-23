@@ -18,8 +18,9 @@ import shutil
 
 reports_path = 'reports'
 log_file_name = 'dds_js_test.log'
+single_suite_result_file_name = 'suite_results.log'
 LOG_FILE = Path(reports_path + '/' + log_file_name)
-
+SUITE_RESULTS = Path(reports_path + '/' + single_suite_result_file_name)
 
 def parse_arguments():
     parser = argparse.ArgumentParser(description='Script commands')
@@ -299,6 +300,38 @@ def run_with_docker(command, args):
     # subprocess.run(['docker', 'run', '-it', '-v', f'{os.getcwd()}:/dds', '-v',
     #               f'{args.ddsHome}/bin:binpath' 'dds-test'] + command)
 
+def tail(f, n, offset=0):
+    """Reads a n lines from f with an offset of offset lines."""
+    avg_line_length = 74
+    to_read = n + offset
+    while 1:
+        try:
+            f.seek(-(avg_line_length * to_read), 2)
+        except IOError:
+            # woops. apparently file is smaller than what we want
+            # to step back, go to the beginning instead
+            f.seek(0)
+        pos = f.tell()
+        lines = f.read().splitlines()
+        if len(lines) >= to_read or pos == 0:
+            return lines[-to_read:offset and -offset or None]
+        avg_line_length *= 1.3
+
+def test_if_suite_run_success(lines):
+    success = False
+    # last line end with "Exiting with code: 0"
+    # first line end with "no failures detected."
+    if lines[-1].endswith("Exiting with code: 0") and \
+       lines[0].endswith("no failures detected.") and \
+       ("Summary of " in lines[-2]) and ("suite: All " in lines[-2]) and \
+       ("test(s) passed in " in lines[-2]):
+        success = True
+    return success
+
+def dump_failed_suite_log(tmp_log_file, final_log_file):
+    for line in tmp_log_file:
+        final_log_file.write(line)
+    return
 
 def run(args, extra_args):
     if args.helpfull:
@@ -345,19 +378,33 @@ def run(args, extra_args):
         with open(LOG_FILE, 'a') as f:
             print(f'Running commands: ' + ' '.join(command))
             f.write(f'Running commands: ' + ' '.join(command) + '\n')
-            result = subprocess.run(command, stdout=f)
-            exit_code = result.returncode
-            if clean_data and exit_code == 0:
-                dbpath_prefix = None
-                for item in command:
-                    if '--dbpathPrefix=' in item:
-                        dbpath_prefix = item.split('=')[1]
-                        break
-                if dbpath_prefix is not None:
-                    if os.path.exists(dbpath_prefix):
-                        recursive_delete_except_logs(dbpath_prefix)
-                else:
-                    print('dbpathPrefix is None')
+            with open(SUITE_RESULTS, 'w+') as suiteResults:
+                suiteResults.truncate()
+                result = subprocess.run(command, stdout=suiteResults)
+                if result.returncode == 0:
+                    last_6_lines = tail(suiteResults, 6)
+                    # just write summary to the final log if test suite run successfully
+                    if test_if_suite_run_success(last_6_lines):
+                        f.write('\n'.join(last_6_lines))
+                    else: # write the whole file to the final log if failed to run testsuites
+                        suiteResults.seek(0)
+                        dump_failed_suite_log(suiteResults, f)
+                suiteResults.seek(0)
+                suiteResults.truncate()
+                suiteResults.close()
+
+                exit_code = result.returncode
+                if clean_data and exit_code == 0:
+                    dbpath_prefix = None
+                    for item in command:
+                        if '--dbpathPrefix=' in item:
+                            dbpath_prefix = item.split('=')[1]
+                            break
+                    if dbpath_prefix is not None:
+                        if os.path.exists(dbpath_prefix):
+                            recursive_delete_except_logs(dbpath_prefix)
+                    else:
+                        print('dbpathPrefix is None')
         f.close()
 
     end_time = datetime.datetime.now()
