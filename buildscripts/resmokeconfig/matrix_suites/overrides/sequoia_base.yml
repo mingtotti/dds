@@ -135,6 +135,13 @@
 
 - name: replica_sets
   value:
+    exclude_files:
+      exclude_files:
+      - jstests/replsets/shard_merge_invalid_options.js
+      - jstests/replsets/tenant_migration_buildindex_shard_merge.js
+      - jstests/replsets/tenant_migration_recipient_vote_imported_files.js
+      - jstests/replsets/tenant_migration_advance_stable_ts_after_clone.js
+
 
 - name: retryable_writes_jscore_passthrough
   value:
@@ -144,6 +151,26 @@
 
 - name: serverless
   value:
+    selector:
+      exclude_files:
+        - jstests/serverless/tenant_migration_recipient_bulkclone.js
+        - jstests/serverless/serverlesstest_guide.js
+        - jstests/serverless/create_indexes_with_tenant_migration.js
+        - jstests/serverless/shard_split_basic_test.js
+        - jstests/serverless/shard_split_startup_recovery_committed.js
+        - jstests/serverless/shard_split_startup_recovery_initially_aborted.js
+        - jstests/serverless/shard_split_reconfig.js
+        - jstests/serverless/findAndModify_with_tenant_migration.js
+        - jstests/serverless/shard_split_wait_for_block_timestamp.js
+        - jstests/serverless/tenant_migration_concurrent_bulk_writes_against_mongoq.js
+        - jstests/serverless/shard_split_rejects_multiple_ops.js
+        - jstests/serverless/shard_split_tenant_access_blocking.js
+        - jstests/serverless/shard_split_startup_recovery_aborted.js
+        - jstests/serverless/shard_split_startup_recovery_blocking.js
+        - jstests/serverless/shard_split_write_during_shard_split.js
+        - jstests/serverless/shard_split_write_during_split_stepdown.js
+        - jstests/serverless/shard_split_write_during_aborted_split.js
+
 
 - name: sharding_jscore_passthrough
   value:
