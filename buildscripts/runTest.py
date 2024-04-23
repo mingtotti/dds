@@ -389,6 +389,12 @@ def run(args, extra_args):
                     else: # write the whole file to the final log if failed to run testsuites
                         suiteResults.seek(0)
                         dump_failed_suite_log(suiteResults, f)
+                        f.write("\n")
+                else:
+                    suiteResults.seek(0)
+                    dump_failed_suite_log(suiteResults, f)
+                    f.write("\n")
+
                 suiteResults.seek(0)
                 suiteResults.truncate()
                 suiteResults.close()
