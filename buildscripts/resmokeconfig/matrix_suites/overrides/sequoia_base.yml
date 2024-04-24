@@ -144,7 +144,7 @@
 
 - name: replica_sets
   value:
-    exclude_files:
+    selector:
       exclude_files:
       - jstests/replsets/shard_merge_invalid_options.js
       - jstests/replsets/tenant_migration_buildindex_shard_merge.js

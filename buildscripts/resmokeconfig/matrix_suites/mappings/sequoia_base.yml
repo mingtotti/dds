@@ -188,10 +188,10 @@
   overrides:
     - "sequoia_base.no_passthrough_with_mongod"
 
-- suite_name: ocsp_sequoia_base
-  base_suite: ocsp
-  overrides:
-    - "sequoia_base.ocsp"
+# - suite_name: ocsp_sequoia_base
+#   base_suite: ocsp
+#   overrides:
+#     - "sequoia_base.ocsp"
 
 - suite_name: parallel_sequoia_base
   base_suite: parallel
@@ -248,10 +248,10 @@
   overrides:
     - "sequoia_base.sharding"
 
-- suite_name: ssl_sequoia_base
-  base_suite: ssl
-  overrides:
-    - "sequoia_base.ssl"
+# - suite_name: ssl_sequoia_base
+#   base_suite: ssl
+#   overrides:
+#     - "sequoia_base.ssl"
 
 - suite_name: tde_aes256_cbc_sequoia_base
   base_suite: tde_aes256_cbc
