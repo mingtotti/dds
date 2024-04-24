@@ -1,0 +1,11 @@
+{
+    "suites": "^[p-r].*sequoia_base$,secondary_reads_passthrough_sequoia_base",
+    "jobs": 12,
+    "installDir": "/opt/sequoiadds/bin",
+    "dbpathPrefix": "/data/db",
+    "alwaysUseLogFiles": false,
+    "continueOnFailure": true,
+    "toolsDir": "jstests/tools/bin",
+    "suitesUseRegex": true,
+    "cleanData": true
+}
