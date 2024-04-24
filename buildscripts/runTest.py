@@ -386,15 +386,15 @@ def run(args, extra_args):
                     # just write summary to the final log if test suite run successfully
                     if test_if_suite_run_success(last_6_lines):
                         f.write('\n'.join(last_6_lines))
-                        f.write("\n")
+                        f.write("\n\n")
                     else: # write the whole file to the final log if failed to run testsuites
                         suiteResults.seek(0)
                         dump_failed_suite_log(suiteResults, f)
-                        f.write("\n")
+                        f.write("\n\n")
                 else:
                     suiteResults.seek(0)
                     dump_failed_suite_log(suiteResults, f)
-                    f.write("\n")
+                    f.write("\n\n")
 
                 suiteResults.seek(0)
                 suiteResults.truncate()
