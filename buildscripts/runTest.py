@@ -322,7 +322,6 @@ def test_if_suite_run_success(lines):
     # last line end with "Exiting with code: 0"
     # first line end with "no failures detected."
     if lines[-1].endswith("Exiting with code: 0") and \
-       lines[0].endswith("no failures detected.") and \
        ("Summary of " in lines[-2]) and ("suite: All " in lines[-2]) and \
        ("test(s) passed in " in lines[-2]):
         success = True
@@ -382,10 +381,10 @@ def run(args, extra_args):
                 suiteResults.truncate()
                 result = subprocess.run(command, stdout=suiteResults)
                 if result.returncode == 0:
-                    last_6_lines = tail(suiteResults, 6)
+                    last_4_lines = tail(suiteResults, 4)
                     # just write summary to the final log if test suite run successfully
-                    if test_if_suite_run_success(last_6_lines):
-                        f.write('\n'.join(last_6_lines))
+                    if test_if_suite_run_success(last_4_lines):
+                        f.write('\n'.join(last_4_lines))
                         f.write("\n\n")
                     else: # write the whole file to the final log if failed to run testsuites
                         suiteResults.seek(0)
