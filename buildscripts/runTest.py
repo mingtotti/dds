@@ -11,6 +11,7 @@ import stat
 import glob
 import platform
 import shutil
+import git
 
 # TODO:
 # - Update the code to specified revision
@@ -21,6 +22,8 @@ log_file_name = 'dds_js_test.log'
 single_suite_result_file_name = 'suite_results.log'
 LOG_FILE = Path(reports_path + '/' + log_file_name)
 SUITE_RESULTS = Path(reports_path + '/' + single_suite_result_file_name)
+repo_url = 'http://gitlab.sequoiadb.com/sequoiadb/dds-test.git'
+repo_name = 'dds-test'
 
 def parse_arguments():
     parser = argparse.ArgumentParser(description='Script commands')
@@ -64,10 +67,6 @@ def parse_arguments():
                                  'Other parameters do not take effect when specifying a config file. '
                                  'Suites defaults to all. Execute testFile specified by use case.')
 
-    run_parser.add_argument('--toolsDir', type=str, default='jstests/tools/bin',
-                            help='The directory to tools of used.'
-                                 ' Automatically determine system structure and add directory arm or x86 at the end. Default: jstests/tools/bin.')
-
     run_parser.add_argument('--suitesUseRegex', action='store_true',
                             help='Specify that suites support the use of regular expressions.')
 
@@ -94,16 +93,6 @@ def generate_run_command(args, extra_args):
 
     # set dict environment variables
     os.environ['ICU_DATA'] = "/".join(args.installDir.split("/")[:-1]) + '/dict'
-
-    architecture = get_architecture()
-    if "aarch" in architecture.lower():
-        executable_dir = args.toolsDir + '/arm'
-    elif "x86" in architecture.lower():
-        executable_dir = args.toolsDir + '/x86'
-    else:
-        executable_dir = args.toolsDir + '/x86'
-
-    set_environment_variables(executable_dir)
 
     if not args.stopOnFailure:
         command.append(f'--continueOnFailure')
@@ -136,7 +125,6 @@ def generate_run_command(args, extra_args):
     added_parameters.append('withdocker')
     added_parameters.append('configfile')
     added_parameters.append('alwaysUseLogFiles')
-    added_parameters.append('toolsDir')
     added_parameters.append('suitesUseRegex')
     args_dict = vars(args)
     for key, value in args_dict.items():
@@ -182,17 +170,6 @@ def generate_run_command_through_configfile(data_dict):
     ignore_str = 'disable_use_log_files'
     command_suites = sorted(data_dict['suites'].split(','), key=lambda suite: custom_sort(suite, ignore_str))
     data_dict.pop('suites')
-
-    architecture = get_architecture()
-    if 'toolsDir' in data_dict:
-        if "aarch" in architecture.lower():
-            executable_dir = data_dict['toolsDir'] + '/arm'
-        elif "x86" in architecture.lower():
-            executable_dir = data_dict['toolsDir'] + '/x86'
-        else:
-            executable_dir = data_dict['toolsDir'] + '/x86'
-        set_environment_variables(executable_dir)
-        data_dict.pop('toolsDir')
 
     command_base = ['python3', 'buildscripts/resmoke.py', 'run']
     if 'dbpathPrefix' in data_dict:
@@ -344,6 +321,22 @@ def run(args, extra_args):
     key_file_list = glob.glob(os.path.join(directory_path, pattern))
     for key_file in key_file_list:
         os.chmod(key_file, stat.S_IRUSR)
+    
+    # set tools environment variables
+    parent_dir = os.path.dirname(os.getcwd())
+    repo_path = parent_dir + '/' + repo_name
+    if not os.path.exists(repo_path):
+        repo = git.Repo.clone_from(repo_url, repo_path)
+
+    toolsPath = repo_path + '/engine/jstests/src/bin'
+    architecture = get_architecture()
+    if "aarch" in architecture.lower():
+        executable_dir = toolsPath + '/arm'
+    elif "x86" in architecture.lower():
+        executable_dir = toolsPath + '/x86'
+    else:
+        executable_dir = toolsPath + '/x86'
+    set_environment_variables(executable_dir)
 
     clean_data = False
     if args.configfile:
