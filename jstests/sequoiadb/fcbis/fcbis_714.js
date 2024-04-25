@@ -12,9 +12,9 @@
 
    load( "jstests/replsets/rslib.js" );
 
-   const testName = "fcbis_file_corrupted";
+   const testName = "fcbis_test_714";
    const dbName = testName;
-   const collName = "testColl";
+   const collName = "fcbis_db_714";
 
    const rst = new ReplSetTest( {
       name: testName,
