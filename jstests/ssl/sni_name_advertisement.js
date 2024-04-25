@@ -13,7 +13,7 @@ TestData.skipCheckOrphans = true;
 let path = "jstests/libs/";
 let pemKeyFile = path + "server.pem";
 let caFile = path + "ca.pem";
-let testURL = "local.10gen.cc";
+let testURL = "localhost";
 let testIP = "127.0.0.1";
 
 let params = {
