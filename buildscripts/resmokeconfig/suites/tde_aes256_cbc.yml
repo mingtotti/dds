@@ -1,14 +1,14 @@
 # Section that is ignored by resmoke.py.
 config_variables:
-- &keyFileGood jstests/sequoiadb/tde/ekf
-- &keyFileWrong jstests/sequoiadb/tde/ekfw
+- &keyFileGood jstests/dds/tde/ekf
+- &keyFileWrong jstests/dds/tde/ekfw
 - &cipherMode AES256-CBC
 
 test_kind: js_test
 
 selector:
   roots:
-  - jstests/sequoiadb/tde/*.js
+  - jstests/dds/tde/*.js
 
 # these tests start their own instances
 executor:

@@ -1,0 +1,269 @@
+- suite_name: aggregation_dds_base
+  base_suite: aggregation
+  overrides:
+    - "dds_base.aggregation"
+
+- suite_name: aggregation_facet_unwind_passthrough_dds_base
+  base_suite: aggregation_facet_unwind_passthrough
+  overrides:
+    - "dds_base.aggregation_facet_unwind_passthrough"
+
+- suite_name: aggregation_read_concern_majority_passthrough_dds_base
+  base_suite: aggregation_read_concern_majority_passthrough
+  overrides:
+    - "dds_base.aggregation_read_concern_majority_passthrough"
+
+- suite_name: aggregation_sharded_collections_passthrough_dds_base
+  base_suite: aggregation_sharded_collections_passthrough
+  overrides:
+    - "dds_base.aggregation_sharded_collections_passthrough"
+
+- suite_name: audit_dds_base
+  base_suite: audit
+  overrides:
+    - "dds_base.audit"
+
+- suite_name: auth_dds_base
+  base_suite: auth
+  overrides:
+    - "dds_base.auth"
+
+- suite_name: backup_dds_base
+  base_suite: backup
+  overrides:
+    - "dds_base.backup"
+
+- suite_name: causally_consistent_jscore_passthrough_dds_base
+  base_suite: causally_consistent_jscore_passthrough
+  overrides:
+    - "dds_base.causally_consistent_jscore_passthrough"
+
+- suite_name: causally_consistent_jscore_txns_passthrough_dds_base
+  base_suite: causally_consistent_jscore_txns_passthrough
+  overrides:
+    - "dds_base.causally_consistent_jscore_txns_passthrough"
+
+- suite_name: change_streams_dds_base
+  base_suite: change_streams
+  overrides:
+    - "dds_base.change_streams"
+
+- suite_name: change_streams_multi_stmt_txn_sharded_collections_passthrough_dds_base
+  base_suite: change_streams_multi_stmt_txn_sharded_collections_passthrough
+  overrides:
+    - "dds_base.change_streams_multi_stmt_txn_sharded_collections_passthrough"
+
+- suite_name: charset_gb18030_dds_base
+  base_suite: charset_gb18030
+  overrides:
+    - "dds_base.charset_gb18030"
+
+- suite_name: charset_gb18030_shell_dds_base
+  base_suite: charset_gb18030_shell
+  overrides:
+    - "dds_base.charset_gb18030_shell"
+
+- suite_name: client_encrypt_dds_base
+  base_suite: client_encrypt
+  overrides:
+    - "dds_base.client_encrypt"
+
+- suite_name: clustered_collection_passthrough_dds_base
+  base_suite: clustered_collection_passthrough
+  overrides:
+    - "dds_base.clustered_collection_passthrough"
+
+- suite_name: core_dds_base
+  base_suite: core
+  overrides:
+    - "dds_base.core"
+
+- suite_name: core_ese_dds_base
+  base_suite: core_ese
+  overrides:
+    - "dds_base.core_ese"
+  
+- suite_name: core_ese_gcm_dds_base
+  base_suite: core_ese_gcm
+  overrides:
+    - "dds_base.core_ese_gcm"
+
+- suite_name: core_txns_dds_base
+  base_suite: core_txns
+  overrides:
+    - "dds_base.core_txns"
+
+- suite_name: core_txns_large_txns_format_dds_base
+  base_suite: core_txns_large_txns_format
+  overrides:
+    - "dds_base.core_txns_large_txns_format"
+
+- suite_name: cqf_dds_base
+  base_suite: cqf
+  overrides:
+    - "dds_base.cqf"
+
+- suite_name: cqf_parallel_dds_base
+  base_suite: cqf_parallel
+  overrides:
+    - "dds_base.cqf_parallel"
+
+- suite_name: cst_jscore_passthrough_dds_base
+  base_suite: cst_jscore_passthrough
+  overrides:
+    - "dds_base.cst_jscore_passthrough"
+
+- suite_name: cwrwc_passthrough_dds_base
+  base_suite: cwrwc_passthrough
+  overrides:
+    - "dds_base.cwrwc_passthrough"
+
+- suite_name: cwrwc_rc_majority_passthrough_dds_base
+  base_suite: cwrwc_rc_majority_passthrough
+  overrides:
+    - "dds_base.cwrwc_rc_majority_passthrough"
+
+- suite_name: cwrwc_wc_majority_passthrough_dds_base
+  base_suite: cwrwc_wc_majority_passthrough
+  overrides:
+    - "dds_base.cwrwc_wc_majority_passthrough"
+
+- suite_name: decimal_dds_base
+  base_suite: decimal
+  overrides:
+    - "dds_base.decimal"
+
+- suite_name: disk_wiredtiger_dds_base
+  base_suite: disk_wiredtiger
+  overrides:
+    - "dds_base.disk_wiredtiger"
+
+- suite_name: failpoints_dds_base
+  base_suite: failpoints
+  overrides:
+    - "dds_base.failpoints"
+
+- suite_name: fcbis_dds_base
+  base_suite: fcbis
+  overrides:
+    - "dds_base.fcbis"
+
+- suite_name: feature_flag_multiversion_dds_base
+  base_suite: feature_flag_multiversion
+  overrides:
+    - "dds_base.feature_flag_multiversion"
+
+- suite_name: fle2_dds_base
+  base_suite: fle2
+  overrides:
+    - "dds_base.fle2"
+
+- suite_name: logical_session_cache_replication_default_refresh_jscore_passthrough_dds_base
+  base_suite: logical_session_cache_replication_default_refresh_jscore_passthrough
+  overrides:
+    - "dds_base.logical_session_cache_replication_default_refresh_jscore_passthrough"
+
+- suite_name: logical_session_cache_sharding_100ms_refresh_jscore_txns_passthrough_dds_base
+  base_suite: logical_session_cache_sharding_100ms_refresh_jscore_txns_passthrough
+  overrides:
+    - "dds_base.logical_session_cache_sharding_100ms_refresh_jscore_txns_passthrough"
+
+- suite_name: logical_session_cache_standalone_10sec_refresh_jscore_passthrough_dds_base
+  base_suite: logical_session_cache_standalone_10sec_refresh_jscore_passthrough
+  overrides:
+    - "dds_base.logical_session_cache_standalone_10sec_refresh_jscore_passthrough"
+
+- suite_name: multi_shard_multi_stmt_txn_jscore_passthrough_dds_base
+  base_suite: multi_shard_multi_stmt_txn_jscore_passthrough
+  overrides:
+    - "dds_base.multi_shard_multi_stmt_txn_jscore_passthrough"
+
+- suite_name: no_passthrough_dds_base
+  base_suite: no_passthrough
+  overrides:
+    - "dds_base.no_passthrough"
+
+- suite_name: no_passthrough_with_mongod_dds_base
+  base_suite: no_passthrough_with_mongod
+  overrides:
+    - "dds_base.no_passthrough_with_mongod"
+
+# - suite_name: ocsp_dds_base
+#   base_suite: ocsp
+#   overrides:
+#     - "dds_base.ocsp"
+
+- suite_name: parallel_dds_base
+  base_suite: parallel
+  overrides:
+    - "dds_base.parallel"
+
+- suite_name: ratelimit_dds_base
+  base_suite: ratelimit
+  overrides:
+    - "dds_base.ratelimit"
+
+- suite_name: read_only_dds_base
+  base_suite: read_only
+  overrides:
+    - "dds_base.read_only"
+
+- suite_name: read_only_sharded_dds_base
+  base_suite: read_only_sharded
+  overrides:
+    - "dds_base.read_only_sharded"
+
+- suite_name: redaction_dds_base
+  base_suite: redaction
+  overrides:
+    - "dds_base.redaction"
+
+- suite_name: replica_sets_dds_base
+  base_suite: replica_sets
+  overrides:
+    - "dds_base.replica_sets"
+
+- suite_name: retryable_writes_jscore_passthrough_dds_base
+  base_suite: retryable_writes_jscore_passthrough
+  overrides:
+    - "dds_base.retryable_writes_jscore_passthrough"
+
+- suite_name: secondary_reads_passthrough_dds_base
+  base_suite: secondary_reads_passthrough
+  overrides:
+    - "dds_base.secondary_reads_passthrough"
+
+- suite_name: serverless_dds_base
+  base_suite: serverless
+  overrides:
+    - "dds_base.serverless"
+
+- suite_name: sharding_jscore_passthrough_dds_base
+  base_suite: sharding_jscore_passthrough
+  overrides:
+    - "dds_base.sharding_jscore_passthrough"
+
+- suite_name: sharding_dds_base
+  base_suite: sharding
+  overrides:
+    - "dds_base.sharding"
+
+# - suite_name: ssl_dds_base
+#   base_suite: ssl
+#   overrides:
+#     - "dds_base.ssl"
+
+- suite_name: tde_aes256_cbc_dds_base
+  base_suite: tde_aes256_cbc
+  overrides:
+    - "dds_base.tde_aes256_cbc"
+
+- suite_name: tde_sm4_cbc_dds_base
+  base_suite: tde_sm4_cbc
+  overrides:
+    - "dds_base.tde_sm4_cbc"
+
+- suite_name: tenant_migration_jscore_passthrough_dds_base
+  base_suite: tenant_migration_jscore_passthrough
+  overrides:
+    - "dds_base.tenant_migration_jscore_passthrough"

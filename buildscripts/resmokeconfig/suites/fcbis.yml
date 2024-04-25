@@ -2,7 +2,7 @@ test_kind: js_test
 
 selector:
   roots:
-  - jstests/sequoiadb/fcbis/*.js
+  - jstests/dds/fcbis/*.js
   exclude_files:
 
 # backup tests start their own mongod's.

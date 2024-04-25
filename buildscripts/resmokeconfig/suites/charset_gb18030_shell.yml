@@ -2,9 +2,9 @@ test_kind: js_test
 
 selector:
   roots:  
-  - jstests/sequoiadb/charset_gb18030/gb18030_428_429_430.js
-  - jstests/sequoiadb/charset_gb18030/gb18030_426_427_432.js
-  - jstests/sequoiadb/charset_gb18030/gb18030_433.js
+  - jstests/dds/charset_gb18030/gb18030_428_429_430.js
+  - jstests/dds/charset_gb18030/gb18030_426_427_432.js
+  - jstests/dds/charset_gb18030/gb18030_433.js
 
 executor:
   config:

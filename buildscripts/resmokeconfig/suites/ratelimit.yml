@@ -2,9 +2,9 @@ test_kind: js_test
 
 selector:
   roots:
-  - jstests/sequoiadb/ratelimit/*.js
+  - jstests/dds/ratelimit/*.js
   exclude_files:
-  - jstests/sequoiadb/ratelimit/_*.js
+  - jstests/dds/ratelimit/_*.js
 
 # ratelimit tests start their own mongod's.
 executor:

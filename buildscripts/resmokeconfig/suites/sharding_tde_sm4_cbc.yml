@@ -1,6 +1,6 @@
 # Section that is ignored by resmoke.py.
 config_variables:
-- &keyFile jstests/sequoiadb/tde/ekf
+- &keyFile jstests/dds/tde/ekf
 - &cipherMode SM4-CBC
 
 test_kind: js_test
