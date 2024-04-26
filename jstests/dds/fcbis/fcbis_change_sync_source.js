@@ -50,6 +50,7 @@
         assert.commandWorked(initialSyncNode.adminCommand(
             { configureFailPoint: 'fCBISHangAfterFileCloning', mode: 'off' }));
     }
+    rst.awaitReplication();
     rst.awaitSecondaryNodes();
     let res = assert.commandWorked(initialSyncNode.adminCommand({ "replSetGetStatus": 1 }));
     let attempts = res.initialSyncStatus.initialSyncAttempts;

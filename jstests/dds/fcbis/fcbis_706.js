@@ -44,6 +44,7 @@
          "logComponentVerbosity": "{replication:{initialSync:{verbosity: 5}}}",
       }
    } );
+   rst.awaitReplication();
    rst.awaitSecondaryNodes();
    reconnect( secondary );
 

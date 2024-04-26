@@ -106,6 +106,7 @@
       {
          fCBISHangAfterFileCloning.off();
       }
+      rst.awaitReplication();
       rst.awaitSecondaryNodes();
 
       const secondary = rst.getSecondary();

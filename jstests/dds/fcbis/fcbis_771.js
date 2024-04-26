@@ -50,6 +50,7 @@
    } );
    rst.reInitiate();
    rst.waitForState( initialSyncNode, ReplSetTest.State.STARTUP_2 );
+   rst.awaitReplication();
    rst.awaitSecondaryNodes();
 
    const secondary = rst.getSecondary();

@@ -44,6 +44,7 @@
     });
     rst.reInitiate();
     rst.waitForState(initialSyncNode, ReplSetTest.State.STARTUP_2);
+    rst.awaitReplication();
     rst.awaitSecondaryNodes();
     let res = assert.commandWorked(
         initialSyncNode.adminCommand({ replSetGetStatus: 1 })

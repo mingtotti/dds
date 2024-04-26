@@ -74,6 +74,7 @@
             "numInitialSyncAttempts": 2
          }
       } );
+      rst.awaitReplication();
       rst.awaitSecondaryNodes();
       reconnect( secondary );
    }

@@ -62,6 +62,7 @@
     finally {
         initialSyncHangBeforeFinish.off();
     }
+    rst.awaitReplication();
     rst.awaitSecondaryNodes();
     rst.stopSet();
 })();
