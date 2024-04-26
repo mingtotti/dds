@@ -197,6 +197,10 @@ def generate_run_command_through_configfile(data_dict):
                     command.append(f'{item}')
             else:
                 command.append(f'--{key}={value}')
+        # override jobs parameter set by user
+        if suite == 'ocsp_dds_base' or suite == 'ocsp':
+            # concurrent execution is not allowed for ocsp testsuite
+            command.append(f'--jobs=1')
         commands.append(command.copy())
     return commands
 
