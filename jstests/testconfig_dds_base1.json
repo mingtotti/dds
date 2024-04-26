@@ -1,6 +1,6 @@
 {
     "suites": "^[a-c].*dds_base$",
-    "jobs": 12,
+    "jobs": 5,
     "installDir": "/opt/sequoiadds/bin",
     "dbpathPrefix": "/data/db",
     "alwaysUseLogFiles": false,

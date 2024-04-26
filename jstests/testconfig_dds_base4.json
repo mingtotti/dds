@@ -1,6 +1,6 @@
 {
     "suites": "serverless_dds_base,sharding_jscore_passthrough_dds_base,sharding_dds_base,^t.*dds_base$",
-    "jobs": 12,
+    "jobs": 5,
     "installDir": "/opt/sequoiadds/bin",
     "dbpathPrefix": "/data/db",
     "alwaysUseLogFiles": false,
