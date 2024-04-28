@@ -61,7 +61,7 @@ Status SoftMemoryLimitMBServerParameter::set(const BSONElement& newValueElement)
     if (valueAsLongLong < 0) {
         return Status(ErrorCodes::BadValue,
                       str::stream()
-                      << "Value " << valueAsLongLong << " is out of range for sortMemoryLimitMB; "
+                      << "Value " << valueAsLongLong << " is out of range for softMemoryLimitMB; "
                       << "expected a value greater than 0");
     }
     gSoftMemoryLimitMB.store(static_cast<std::uint64_t>(valueAsLongLong));
@@ -77,7 +77,7 @@ Status SoftMemoryLimitMBServerParameter::setFromString(const std::string& str) {
     if (valueAsLongLong < 0) {
         return Status(ErrorCodes::BadValue,
                       str::stream()
-                      << "Value " << valueAsLongLong << " is out of range for sortMemoryLimitMB; "
+                      << "Value " << valueAsLongLong << " is out of range for softMemoryLimitMB; "
                       << "expected a value greater than 0");
     }
     gSoftMemoryLimitMB.store(static_cast<std::uint64_t>(valueAsLongLong));

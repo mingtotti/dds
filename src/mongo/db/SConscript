@@ -145,6 +145,9 @@ env.Library(
         '$BUILD_DIR/mongo/base',
         '$BUILD_DIR/mongo/client/authentication',
         '$BUILD_DIR/mongo/util/net/ssl_manager',
+    ],
+    LIBDEPS_PRIVATE=[
+        '$BUILD_DIR/mongo/util/cgroup_util',
     ]
 )
 

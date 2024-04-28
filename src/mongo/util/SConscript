@@ -580,6 +580,15 @@ env.Library(
     ],
 )
 
+env.Library(
+    target='cgroup_util',
+    source=[
+        'cgroup_util.cpp',
+    ],
+    LIBDEPS=[
+    ],
+)
+
 if env.TargetOSIs('linux'):
     env.Library(
         target='pin_code_segments',

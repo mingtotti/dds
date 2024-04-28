@@ -354,6 +354,11 @@ public:
      */
     static void removeEncryptionFromConfigString(std::string* configString);
 
+    /**
+     * Checks memory limits with cache size
+     */
+    static size_t getCacheSizeMBWithMemoryLimitChecks(double requestedCacheSizeGB);
+
 private:
     /**
      * Casts unsigned 64-bit statistics value to T.

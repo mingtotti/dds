@@ -49,6 +49,7 @@
 #include "mongo/db/global_settings.h"
 #include "mongo/db/server_options_general_gen.h"
 #include "mongo/db/snapshot_window_options_gen.h"
+#include "mongo/db/storage/oom_flow_control_parameters.h"
 #include "mongo/db/storage/storage_file_util.h"
 #include "mongo/db/storage/wiredtiger/wiredtiger_global_options.h"
 #include "mongo/db/storage/wiredtiger/wiredtiger_kv_engine.h"
@@ -57,6 +58,7 @@
 #include "mongo/db/storage/wiredtiger/wiredtiger_session_cache.h"
 #include "mongo/logv2/log.h"
 #include "mongo/util/assert_util.h"
+#include "mongo/util/cgroup_util.h"
 #include "mongo/util/processinfo.h"
 #include "mongo/util/scopeguard.h"
 #include "mongo/util/static_immortal.h"
@@ -1291,6 +1293,40 @@ std::string WiredTigerUtil::generateWTVerboseConfiguration() {
 void WiredTigerUtil::removeEncryptionFromConfigString(std::string* configString) {
     static const StaticImmortal<pcrecpp::RE> encryptionOptsRegex(R"re(encryption=\([^\)]*\),?)re");
     encryptionOptsRegex->GlobalReplace("", configString);
+}
+
+size_t WiredTigerUtil::getCacheSizeMBWithMemoryLimitChecks(double requestedCacheSizeGB) {
+    size_t cacheMB = WiredTigerUtil::getCacheSizeMB(wiredTigerGlobalOptions.cacheSizeGB);
+    const double memoryThresholdPercentage = 0.8;
+    ProcessInfo p;
+    if (p.supported()) {
+        if (cacheMB > memoryThresholdPercentage * p.getMemSizeMB()) {
+            LOGV2_OPTIONS(22300,
+                            {logv2::LogTag::kStartupWarnings},
+                            "The configured WiredTiger cache size is more than 80% of available "
+                            "RAM. See http://dochub.mongodb.org/core/faq-memory-diagnostics-wt");
+        }
+    }
+    // check cache size against soft and hard memory limits
+    std::uint64_t softMemoryLimitMB = gSoftMemoryLimitMB.load();
+    boost::optional<std::int64_t> hardMemoryLimit = cgroup_util::getMemoryLimitInBytes();
+    // check soft memory limit
+    if (softMemoryLimitMB > 0 && softMemoryLimitMB < cacheMB) {
+        LOGV2_OPTIONS(7000062, {logv2::LogTag::kStartupWarnings},
+                      "The WiredTiger cache size exceeds the soft memory limit",
+                      "cacheSizeMB"_attr = cacheMB,
+                      "softMemoryLimitMB"_attr = softMemoryLimitMB);
+    }
+    // check hard memory limit
+    if (hardMemoryLimit &&
+        *hardMemoryLimit > 0 &&
+        static_cast<std::uint64_t>(*hardMemoryLimit) < cacheMB * 1024 * 1024) {
+        LOGV2_OPTIONS(7000063, {logv2::LogTag::kStartupWarnings},
+                      "The WiredTiger cache size exceeds the hard memory limit",
+                      "cacheSizeMB"_attr = cacheMB,
+                      "hardMemoryLimitMB"_attr = static_cast<double>(*hardMemoryLimit) / (1024 * 1024));
+    }
+    return cacheMB;
 }
 
 }  // namespace mongo

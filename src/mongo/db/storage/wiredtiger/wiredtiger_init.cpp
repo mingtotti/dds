@@ -106,17 +106,7 @@ public:
         }
 #endif
 
-        size_t cacheMB = WiredTigerUtil::getCacheSizeMB(wiredTigerGlobalOptions.cacheSizeGB);
-        const double memoryThresholdPercentage = 0.8;
-        ProcessInfo p;
-        if (p.supported()) {
-            if (cacheMB > memoryThresholdPercentage * p.getMemSizeMB()) {
-                LOGV2_OPTIONS(22300,
-                              {logv2::LogTag::kStartupWarnings},
-                              "The configured WiredTiger cache size is more than 80% of available "
-                              "RAM. See http://dochub.mongodb.org/core/faq-memory-diagnostics-wt");
-            }
-        }
+        size_t cacheMB = WiredTigerUtil::getCacheSizeMBWithMemoryLimitChecks(wiredTigerGlobalOptions.cacheSizeGB);
         auto kv =
             std::make_unique<WiredTigerKVEngine>(getCanonicalName().toString(),
                                                  params.dbpath,

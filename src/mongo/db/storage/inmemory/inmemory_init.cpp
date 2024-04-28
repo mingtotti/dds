@@ -65,7 +65,7 @@ public:
                                                   const StorageEngineLockFile*) const {
         syncInMemoryAndWiredTigerOptions();
 
-        size_t cacheMB = WiredTigerUtil::getCacheSizeMB(wiredTigerGlobalOptions.cacheSizeGB);
+        size_t cacheMB = WiredTigerUtil::getCacheSizeMBWithMemoryLimitChecks(wiredTigerGlobalOptions.cacheSizeGB);
         const bool durable = false;
         const bool ephemeral = true;
         const bool readOnly = false;

@@ -39,7 +39,9 @@
 #include "mongo/client/authenticate.h"
 #include "mongo/config.h"
 #include "mongo/db/server_options.h"
+#include "mongo/db/storage/oom_flow_control_parameters.h"
 #include "mongo/logv2/log.h"
+#include "mongo/util/cgroup_util.h"
 #include "mongo/util/net/ssl_options.h"
 #include "mongo/util/processinfo.h"
 #include "mongo/util/version.h"
@@ -190,6 +192,18 @@ void logCommonStartupWarnings(const ServerGlobalParams& serverParams) {
             {logv2::LogTag::kStartupWarnings},
             "Multiple keys specified in security key file. If cluster key file rollover is not in "
             "progress, only one key should be specified in the key file");
+    }
+
+    // chcek between soft memory limit and hard memory limit
+    std::uint64_t softMemoryLimitMB = gSoftMemoryLimitMB.load();
+    boost::optional<std::int64_t> hardMemoryLimit = cgroup_util::getMemoryLimitInBytes();
+    if ((softMemoryLimitMB > 0) &&
+        (hardMemoryLimit && *hardMemoryLimit > 0) &&
+        (static_cast<std::uint64_t>(*hardMemoryLimit) < softMemoryLimitMB * 1024 * 1024)) {
+        LOGV2_OPTIONS(7000061, {logv2::LogTag::kStartupWarnings},
+                      "The soft memory limit exceeds the hard memory limit",
+                      "softMemoryLimitMB"_attr = softMemoryLimitMB,
+                      "hardMemoryLimitMB"_attr = static_cast<double>(*hardMemoryLimit) / (1024 * 1024));
     }
 }
 }  // namespace mongo
