@@ -812,23 +812,6 @@ function stop(){
     for ((i = 0; i < $JOB_COUNT; i++))
     do
         local local_port=${PORT_ARRAY[$i]}
-        if [ "${JOB_PIDS[$i]}" == "" ]; then
-            local pid=`ps -ef | grep "${CONF_LOCAL_PATH}/${local_port}.yaml" | grep -v "grep" | awk '{print $2}'`
-            test "${pid}" == "" && echo "[INFO] \"${local_port}\" is successfully stopped" && remove_guard "${CONF_LOCAL_PATH}/${local_port}.yaml" && continue
-
-            local mongod_is_stoping=`ps -ef | grep "${CONF_LOCAL_PATH}/${local_port}.yaml" | grep "\-\-shutdown"`
-            local is_mongos=`ps -ef | grep "${CONF_LOCAL_PATH}/${local_port}.yaml" | grep "mongos"`
-            if [[ "${mongod_is_stoping}" == "" && "${is_mongos}" == "" ]]; then
-                echo "[ERROR] Failed to stop node \"${local_port}\"" >&2
-                echo "[ERROR] Please check you user and run \"sdb_dds_ctl stop --port=${local_port}\" to get more informations" >&2
-                restore_guard "${CONF_LOCAL_PATH}/${local_port}.yaml"
-                rc=8
-                continue
-            fi
-        # else
-        #     wait ${JOB_PIDS[$i]}
-        #     test $? -ne 0 && echo "[ERROR] Failed to stop node \"${PORT_ARRAY[$i]}\"" && exit 8
-        fi            
 
         while true
         do
@@ -842,15 +825,6 @@ function stop(){
                 time=0
                 break
             fi
-            sleep 1
-            time=$((time + 1))
-            if [ $time -eq $TIMEOUTLIMIT ]; then
-                echo "[WARNING] Stop node \"${local_port}\" takes a long time, please use \"sdb_dds_ctl list\" check whether the node is stopped" >&2
-                remove_guard "${CONF_LOCAL_PATH}/${local_port}.yaml"
-                rc=8
-                time=0
-                break
-            fi
             if [[ "${mongod_is_stoping}" == "" && "${mongod_is_alive}" != "" && "${is_mongos}" == "" ]]; then
                 echo "[ERROR] Failed to stop node \"${local_port}\"" >&2
                 echo "[ERROR] Please check you user and run \"sdb_dds_ctl stop --port=${local_port}\" to get more informations" >&2
@@ -859,6 +833,15 @@ function stop(){
                 time=0
                 break
             fi
+            if [ $time -eq $TIMEOUTLIMIT ]; then
+                echo "[WARNING] Stop node \"${local_port}\" takes a long time, please use \"sdb_dds_ctl list\" check whether the node is stopped" >&2
+                remove_guard "${CONF_LOCAL_PATH}/${local_port}.yaml"
+                rc=8
+                time=0
+                break
+            fi
+            sleep 1
+            time=$((time + 1))
         done
     done
 
