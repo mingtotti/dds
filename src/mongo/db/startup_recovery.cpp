@@ -522,7 +522,7 @@ void startupRepair(OperationContext* opCtx, StorageEngine* storageEngine) {
 
     Status res = storageEngine->onRecovery(opCtx, false);
     if (!res.isOK()) {
-        LOGV2_ERROR(7000055,
+        LOGV2_ERROR(7000057,
                     "Failed to recovery from storage engine",
                     "status"_attr = res);
         uassertStatusOK(res);
@@ -575,7 +575,7 @@ void startupRecoveryReadOnly(OperationContext* opCtx,
     bool fromUnclean = lastShutdownState == StorageEngine::LastShutdownState::kUnclean;
     Status res = storageEngine->onRecovery(opCtx, fromUnclean);
     if (!res.isOK()) {
-        LOGV2_ERROR(7000055,
+        LOGV2_ERROR(7000058,
                     "Failed to recovery from storage engine",
                     "status"_attr = res);
         uassertStatusOK(res);
@@ -633,7 +633,7 @@ void startupRecovery(OperationContext* opCtx,
     bool fromUnclean = lastShutdownState == StorageEngine::LastShutdownState::kUnclean;
     Status res = storageEngine->onRecovery(opCtx, fromUnclean);
     if (!res.isOK()) {
-        LOGV2_ERROR(7000055,
+        LOGV2_ERROR(7000059,
                     "Failed to recovery from storage engine",
                     "status"_attr = res);
         uassertStatusOK(res);
