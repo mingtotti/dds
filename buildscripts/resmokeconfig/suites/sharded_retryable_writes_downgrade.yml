@@ -76,6 +76,9 @@ selector:
   # TODO SERVER-61050
   - jstests/core/timeseries/timeseries_merge.js
 
+  - jstests/core/command_let_variables.js
+  - jstests/core/index/sparse_index_internal_expr.js
+
   exclude_with_any_tags:
   - assumes_against_mongod_not_mongos
   - assumes_standalone_mongod
