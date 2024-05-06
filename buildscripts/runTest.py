@@ -293,10 +293,11 @@ def tail(f, n, offset=0):
             # to step back, go to the beginning instead
             f.seek(0)
         pos = f.tell()
-        lines = f.read().splitlines()
-        if len(lines) >= to_read or pos == 0:
+        lines = f.read().decode().splitlines()
+        # Complete log reading is guaranteed
+        if len(lines) > to_read or pos == 0:
             return lines[-to_read:offset and -offset or None]
-        avg_line_length *= 1.3
+        avg_line_length *= 2
 
 def test_if_suite_run_success(lines):
     success = False
@@ -374,7 +375,7 @@ def run(args, extra_args):
         with open(LOG_FILE, 'a') as f:
             print(f'Running commands: ' + ' '.join(command))
             f.write(f'Running commands: ' + ' '.join(command) + '\n')
-            with open(SUITE_RESULTS, 'w+') as suiteResults:
+            with open(SUITE_RESULTS, 'wb+') as suiteResults:
                 suiteResults.truncate()
                 result = subprocess.run(command, stdout=suiteResults)
                 if result.returncode == 0:
