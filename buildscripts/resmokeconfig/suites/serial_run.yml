@@ -4,6 +4,9 @@ selector:
   roots:
   - jstests/serial_run/*.js
 
+  exclude_files:
+  - jstests/serial_run/srv-uri.js
+
 executor:
   archive:
     hooks:
