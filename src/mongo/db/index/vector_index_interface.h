@@ -61,6 +61,7 @@ public:
     virtual Status insertForRebuild(OperationContext* opCtx,
                                     const std::unique_ptr<float[]> &vec,
                                     const RecordId& loc) = 0;
+    virtual Status optimizeForRebuild(OperationContext* opCtx) = 0;
     virtual void remove(OperationContext* opCtx,
                         const CollectionPtr& collection,
                         const RecordId& loc,

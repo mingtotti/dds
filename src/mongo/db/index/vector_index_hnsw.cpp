@@ -201,6 +201,13 @@ Status VectorIndexHNSW::insertForRebuild(OperationContext* opCtx,
     return Status::OK();
 }
 
+Status VectorIndexHNSW::optimizeForRebuild(OperationContext* opCtx) {
+    std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
+    std::unique_lock<std::shared_mutex> lockRead(_readLock);
+    _index->repairUnreachable();
+    return Status::OK();
+}
+
 void VectorIndexHNSW::remove(OperationContext* opCtx,
                              const CollectionPtr& collection,
                              const RecordId& loc,

@@ -420,6 +420,10 @@ Status VectorAccessMethod::insertForRebuild(OperationContext* opCtx,
     return _index->insertForRebuild(opCtx, data.getValue(), loc);
 }
 
+Status VectorAccessMethod::optimizeForRebuild(OperationContext* opCtx) {
+    return _index->optimizeForRebuild(opCtx);
+}
+
 std::unique_ptr<IndexAccessMethod::BulkBuilder> VectorAccessMethod::initiateBulk(
     size_t maxMemoryUsageBytes,
     const boost::optional<IndexStateInfo>& stateInfo,
@@ -571,7 +575,7 @@ Status VectorAccessMethod::BulkBuilderImpl::commit(OperationContext* opCtx) {
     if (!_builderStatus.isOK()) {
         return _builderStatus;
     }
-    return Status::OK();
+    return _iam->optimizeForRebuild(opCtx);
 }
 
 ThreadPool::Options VectorAccessMethod::BulkBuilderImpl::_getThreadPoolOptions() {

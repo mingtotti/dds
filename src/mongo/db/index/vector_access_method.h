@@ -61,6 +61,7 @@ public:
     Status insertForRebuild(OperationContext* opCtx,
                             const BSONObj& obj,
                             const RecordId& loc);
+    Status optimizeForRebuild(OperationContext* opCtx);
 
     std::shared_ptr<VectorIndexInterface>& getInterface() {
         return _index;
