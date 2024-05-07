@@ -632,6 +632,12 @@ var ReshardingTest = class {
         });
 
         afterReshardingFn();
+        let numRetries = 5;
+        let sleepMs = 1000;
+        retryOnNetworkError(function() {
+            this._checkPostState(expectedErrorCode);
+        }.bind(this), numRetries, sleepMs);
+
         this._checkPostState(expectedErrorCode);
     }
 
