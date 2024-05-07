@@ -311,7 +311,7 @@ def test_if_suite_run_success(lines):
 
 def dump_failed_suite_log(tmp_log_file, final_log_file):
     for line in tmp_log_file:
-        final_log_file.write(line)
+        final_log_file.write(line.decode())
     return
 
 def run(args, extra_args):
