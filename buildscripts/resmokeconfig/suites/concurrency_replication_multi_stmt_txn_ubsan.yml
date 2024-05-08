@@ -37,6 +37,9 @@ selector:
   - jstests/concurrency/fsm_workloads/reindex.js
   - jstests/concurrency/fsm_workloads/reindex_background.js
   - jstests/concurrency/fsm_workloads/reindex_writeconflict.js
+  # rename operations can't be executed in transactions
+  - jstests/concurrency/fsm_workloads/collection_uuid.js
+  - jstests/concurrency/fsm_workloads/rename_collection_dbname_droptarget.js
 
   exclude_with_any_tags:
   - does_not_support_causal_consistency
