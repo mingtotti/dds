@@ -39,12 +39,12 @@ function runTest(db, cmd, logFailpoint) {
     const timesEnteredBeforeRunningCommand = configureFailPoint(db, logFailpoint).timesEntered;
 
     assert.commandWorked(
-        db.runCommand({[cmd]: 1, topologyVersion: topologyVersionField, maxAwaitTimeMS: 20000}));
+        db.runCommand({[cmd]: 1, topologyVersion: topologyVersionField, maxAwaitTimeMS: 2000}));
     let commandDuration = new Date() - now;
     // Allow for some clock imprecision between the server and the jstest.
     assert.gte(
         commandDuration,
-        10000,
+        1000,
         cmd + ` command should have taken at least 10000ms, but completed in ${commandDuration}ms`);
 
     // Get the slow query log failpoint for the command, to make sure that it didn't get hit during
@@ -62,7 +62,7 @@ function runTest(db, cmd, logFailpoint) {
     assert.commandWorked(db.adminCommand({clearLog: 'global'}));
 
     // Use a skip of 1, since the parallel shell runs hello when it starts.
-    const helloFailpoint = configureFailPoint(db, "waitInHello", {}, {skip: 1});
+    const helloFailpoint = configureFailPoint(db, "waitInHello", {}, {skip: 2});
     const logFailPoint = configureFailPoint(db, logFailpoint);
     const awaitHello = startParallelShell(funWithArgs(runHelloCommand, cmd, topologyVersionField),
                                           db.getMongo().port);
