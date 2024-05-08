@@ -612,7 +612,7 @@ IndexCatalogEntry* IndexCatalogImpl::createIndexEntry(OperationContext* opCtx,
                     .unregisterIndex(indexName);
             });
     }
-    if (save->accessMethod()->needCache()) {
+    if (save && save->accessMethod() && save->accessMethod()->needCache()) {
         IndexCacheManager::get(opCtx)->registerIndex(save->shared_from_this());
     }
 
