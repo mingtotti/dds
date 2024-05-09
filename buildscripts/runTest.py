@@ -365,6 +365,8 @@ def run(args, extra_args):
         f.write(f'Starting time: {start_time}\n')
     f.close()
 
+    suites_succeed = 0
+    is_succeed = False
     for command in commands:
         log_file_size_bytes = os.path.getsize(LOG_FILE)
         log_file_size_bytes_max = 1024 * 1024 * 1024
@@ -382,6 +384,7 @@ def run(args, extra_args):
                     last_4_lines = tail(suiteResults, 4)
                     # just write summary to the final log if test suite run successfully
                     if test_if_suite_run_success(last_4_lines):
+                        is_succeed = True
                         f.write('\n'.join(last_4_lines))
                         f.write("\n\n")
                     else: # write the whole file to the final log if failed to run testsuites
@@ -397,18 +400,19 @@ def run(args, extra_args):
                 suiteResults.truncate()
                 suiteResults.close()
 
-                exit_code = result.returncode
-                if clean_data and exit_code == 0:
-                    dbpath_prefix = None
-                    for item in command:
-                        if '--dbpathPrefix=' in item:
-                            dbpath_prefix = item.split('=')[1]
-                            break
-                    if dbpath_prefix is not None:
-                        if os.path.exists(dbpath_prefix):
-                            recursive_delete_except_logs(dbpath_prefix)
-                    else:
-                        print('dbpathPrefix is None')
+                if is_succeed:
+                    suites_succeed += 1
+                    if clean_data:
+                        dbpath_prefix = None
+                        for item in command:
+                            if '--dbpathPrefix=' in item:
+                                dbpath_prefix = item.split('=')[1]
+                                break
+                        if dbpath_prefix is not None:
+                            if os.path.exists(dbpath_prefix):
+                                recursive_delete_except_logs(dbpath_prefix)
+                        else:
+                            print('dbpathPrefix is None')
         f.close()
 
     end_time = datetime.datetime.now()
@@ -419,6 +423,9 @@ def run(args, extra_args):
         f.write(f'  Start time: {start_time}\n')
         f.write(f'  End time: {end_time}\n')
         f.write(f'  Elapsed time: {elapsed_time}\n')
+        f.write(f'  Total suites: {len(commands)}\n')
+        f.write(f'  Succeed suites: {suites_succeed}\n')
+        f.write(f'  Failed suites: {len(commands) - suites_succeed}\n')
     f.close()
 
 
