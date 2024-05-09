@@ -214,18 +214,6 @@ def convert_json_file_into_dict(json_file):
             data_dict = data
     return data_dict
 
-
-def recursive_delete_except_logs(directory):
-    """Delete all files and directories in the given directory except for log files."""
-    for filename in os.listdir(directory):
-        filepath = os.path.join(directory, filename)
-
-        if os.path.isfile(filepath) and not filename.endswith('.log'):
-            os.remove(filepath)
-        elif os.path.isdir(filepath):
-            recursive_delete_except_logs(filepath)
-
-
 def custom_sort(suite, ignore_str):
     # 如果字符串中包含 ignore_str，排序值设为 1，否则为 0
     return 1 if ignore_str in suite else 0
@@ -366,7 +354,6 @@ def run(args, extra_args):
     f.close()
 
     suites_succeed = 0
-    is_succeed = False
     for command in commands:
         log_file_size_bytes = os.path.getsize(LOG_FILE)
         log_file_size_bytes_max = 1024 * 1024 * 1024
@@ -384,7 +371,7 @@ def run(args, extra_args):
                     last_4_lines = tail(suiteResults, 4)
                     # just write summary to the final log if test suite run successfully
                     if test_if_suite_run_success(last_4_lines):
-                        is_succeed = True
+                        suites_succeed += 1
                         f.write('\n'.join(last_4_lines))
                         f.write("\n\n")
                     else: # write the whole file to the final log if failed to run testsuites
@@ -400,19 +387,18 @@ def run(args, extra_args):
                 suiteResults.truncate()
                 suiteResults.close()
 
-                if is_succeed:
-                    suites_succeed += 1
-                    if clean_data:
-                        dbpath_prefix = None
-                        for item in command:
-                            if '--dbpathPrefix=' in item:
-                                dbpath_prefix = item.split('=')[1]
-                                break
-                        if dbpath_prefix is not None:
-                            if os.path.exists(dbpath_prefix):
-                                recursive_delete_except_logs(dbpath_prefix)
-                        else:
-                            print('dbpathPrefix is None')
+                if clean_data:
+                    dbpath_prefix = None
+                    for item in command:
+                        if '--dbpathPrefix=' in item:
+                            dbpath_prefix = item.split('=')[1]
+                            break
+                    if dbpath_prefix is not None:
+                        if os.path.exists(dbpath_prefix):
+                            # Delete all files and directories in the given directory
+                            shutil.rmtree(dbpath_prefix, ignore_errors=True)
+                    else:
+                        print('dbpathPrefix is None')
         f.close()
 
     end_time = datetime.datetime.now()
