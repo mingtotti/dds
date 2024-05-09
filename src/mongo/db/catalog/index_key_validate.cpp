@@ -317,6 +317,7 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
     bool hasWeightsField = false;
     bool hasVectorSearchDefinitionField = false;
     VectorSearchDefinition vsd;
+    auto keyPatternFieldsNum = 0;
     bool hasOriginalSpecField = false;
     bool unique = false;
     bool prepareUnique = false;
@@ -352,7 +353,7 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                 }
                 keys.push_back(keyElemFieldName);
             }
-
+            keyPatternFieldsNum = keyPattern.nFields();
             indexType = IndexNames::findPluginName(keyPattern);
             if (apiStrict && indexType == IndexNames::TEXT) {
                 return {ErrorCodes::APIStrictError,
@@ -687,6 +688,15 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                                   << IndexDescriptor::kVectorSearchDefinitionFieldName
                                   << "' can only be specified with vector indexes"};
         }
+        // 'key' should have only one field for vector index
+        if (1 != keyPatternFieldsNum) {
+            return {ErrorCodes::CannotCreateIndex,
+                    str::stream() << "Invalid index specification "
+                                  << indexSpec << "; '"
+                                  << IndexDescriptor::kKeyPatternFieldName
+                                  << "' should have only one field for vector index"};
+        }
+
         modifiedSpec = modifiedSpec.removeField(IndexDescriptor::kVectorSearchDefinitionFieldName);
         BSONObjBuilder builder;
         builder.append(IndexDescriptor::kVectorSearchDefinitionFieldName, vsd.toBSON());
