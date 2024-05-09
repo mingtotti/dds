@@ -275,10 +275,13 @@ Status IndexCatalogImpl::init(OperationContext* opCtx, Collection* collection) {
 }
 
 void IndexCatalogImpl::onClose(OperationContext* opCtx) {
+    auto cacheManager = IndexCacheManager::get(opCtx);
     for (auto& entry : _readyIndexes) {
-        entry->accessMethod()->onClose(opCtx);
-        if (entry->accessMethod()->needCache()) {
-            IndexCacheManager::get(opCtx)->unregisterIndex(entry->getIdent());
+        if (entry && entry->accessMethod()) {
+            entry->accessMethod()->onClose(opCtx);
+            if (cacheManager && entry->accessMethod()->needCache()) {
+                cacheManager->unregisterIndex(entry->getIdent());
+            }
         }
     }
 }
@@ -612,8 +615,12 @@ IndexCatalogEntry* IndexCatalogImpl::createIndexEntry(OperationContext* opCtx,
                     .unregisterIndex(indexName);
             });
     }
-    if (save && save->accessMethod() && save->accessMethod()->needCache()) {
-        IndexCacheManager::get(opCtx)->registerIndex(save->shared_from_this());
+    auto cacheManager = IndexCacheManager::get(opCtx);
+    if (cacheManager &&
+        save &&
+        save->accessMethod() &&
+        save->accessMethod()->needCache()) {
+        cacheManager->registerIndex(save->shared_from_this());
     }
 
     return save;
@@ -1353,8 +1360,12 @@ Status IndexCatalogImpl::dropIndexEntry(OperationContext* opCtx,
         .unregisterIndex(indexName);
     _deleteIndexFromDisk(opCtx, collection, indexName, entry->getSharedIdent());
 
-    if (entry->accessMethod()->needCache()) {
-        IndexCacheManager::get(opCtx)->unregisterIndex(entry->getIdent());
+    auto cacheManager = IndexCacheManager::get(opCtx);
+    if (cacheManager &&
+        entry &&
+        entry->accessMethod() &&
+        entry->accessMethod()->needCache()) {
+        cacheManager->unregisterIndex(entry->getIdent());
     }
 
     return Status::OK();

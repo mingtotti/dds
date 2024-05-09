@@ -65,7 +65,7 @@ Status IndexCacheManager::onRecovery(OperationContext* opCtx, bool fromUnclean) 
     for (auto& [uuid, entry] : _indexMap) {
         auto catalog = CollectionCatalog::get(opCtx);
         auto coll = catalog->lookupCollectionByNamespaceForRead(opCtx, entry->getNSSFromCatalog(opCtx));
-        if (coll) {
+        if (coll && entry && entry->accessMethod()) {
             Status res = entry->accessMethod()->onRecovery(opCtx, coll.get(), fromUnclean);
             if (!res.isOK()) {
                 return res;
@@ -77,13 +77,17 @@ Status IndexCacheManager::onRecovery(OperationContext* opCtx, bool fromUnclean) 
 
 void IndexCacheManager::onFlush(OperationContext* opCtx) {
     for (auto& [uuid, entry] : _indexMap) {
-        entry->accessMethod()->onFlush(opCtx);
+        if (entry && entry->accessMethod()) {
+            entry->accessMethod()->onFlush(opCtx);
+        }
     }
 }
 
 void IndexCacheManager::onBackup(OperationContext* opCtx) {
     for (auto& [uuid, entry] : _indexMap) {
-        entry->accessMethod()->onBackup(opCtx);
+        if (entry && entry->accessMethod()) {
+            entry->accessMethod()->onBackup(opCtx);
+        }
     }
 }
 
