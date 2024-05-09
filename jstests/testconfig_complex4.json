@@ -1,10 +1,10 @@
 {
-    "suites": "decimal,aggregation",
-    "jobs": 3,
+    "suites": "^sharding.*",
+    "jobs": 5,
     "installDir": "/opt/sequoiadds/bin",
     "dbpathPrefix": "/data/db",
     "alwaysUseLogFiles": false,
     "continueOnFailure": true,
-    "suitesUseRegex": false,
+    "suitesUseRegex": true,
     "cleanData": true
 }
