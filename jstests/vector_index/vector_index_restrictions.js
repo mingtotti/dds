@@ -166,4 +166,19 @@ assert.eq(res.code, ErrorCodes.CannotCreateIndex);
 
 coll.insertOne({_id: 10, embeddings: [0.06, 0.02, 0.03]});
 coll.insertOne({_id: 11, embeddings: [0.06, 0.02, 0.03, 0.07]});
+
+/// 'key' should have only one field for vector index
+collName = "coll_bug_222";
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: 1, invalidField: 1},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine"
+        }
+    }]
+});
+assert.eq(res.code, ErrorCodes.CannotCreateIndex);
 }());
