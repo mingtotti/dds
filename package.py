@@ -240,6 +240,7 @@ def pack_dds(opt_mgr):
     copy_file(os.path.join(src_srcipt_path, "sdb_dds_ctl"), bin_path)
     copy_file(os.path.join(src_srcipt_path, "sequoiadb-dds-guard.service"), script_path)
     copy_file(os.path.join(src_srcipt_path, "sequoiadb-dds-guard"), script_path)
+    copy_file(os.path.join(src_srcipt_path, "99-sequoiadb-dds-limits.conf"), script_path)
 
     # copy ICU dir
     src_ICU_path = os.path.join(ROOT_PATH, 'src/third_party/icu4c-57.1/dict')
@@ -252,6 +253,7 @@ def pack_dds(opt_mgr):
     chmod(os.path.join(script_path, 'version.conf'), '0644')
     chmod(os.path.join(script_path, 'sequoiadb-dds-guard.service'), '0644')
     chmod(os.path.join(script_path, 'sequoiadb-dds-guard'), '0755')
+    chmod(os.path.join(script_path, '99-sequoiadb-dds-limits.conf'), '0644')
     chmod(os.path.join(dds_path, 'licenses/*'), '0644')
     chmod(os.path.join(dds_path, 'lib/*'), '0755')
     # change ICU files mode

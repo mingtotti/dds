@@ -49,3 +49,6 @@ Installer.Parameter.force.description=Force stop?
 Installer.Parameter.force.explanation=Force stop the existing node process.
 Upgrade.Infomsg.installation.exist.title=Upgrade installation
 Upgrade.Infomsg.installation.exist.text=An existing installation ${perv_product_version} has been detected in ${installdir}, will upgrade from the existing installation.
+Installer.Infomsg.setuserlimits.text=The system limits for user ${user} has been set, please restart sessions related to user ${user}.
+Installer.Warnmsg.setuserlimits.title=Set user system limits
+Installer.Warnmsg.userlimits.text=Did not set system limits for user ${user}, please check the system limit settings for user ${user}.

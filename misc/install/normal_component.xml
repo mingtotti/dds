@@ -214,6 +214,8 @@
     <postInstallationActionList>
         <logMessage text="enter normal postInstallationActionList" />
         <generateSysConf enableUser="${enable_user}" sysConfFile="${sys_conf_file}" />
+        <generateLimitsConf localLimitsConfFile="${installdir}/script/99-sequoiadb-dds-limits.conf" enableUser="${enable_user}" userName="${user}" />
+        <copyLimitsConf localLimitsConfFile="${installdir}/script/99-sequoiadb-dds-limits.conf" enableUser="${enable_user}" userName="${user}" groupName="${groupname}" outputLimitsConfFile="limits_conf_file" outputAddLimitsConfDone="add_limits_conf_done" />
         <setInstallerVariable name="add_sysconf_done" value="true" />
         <actionGroup>
             <actionList>

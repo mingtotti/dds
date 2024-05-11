@@ -1293,6 +1293,64 @@
                 <stringParameter name="sysConfFile" value="" default="" />
             </parameterList>
         </actionDefinition>
+        <actionDefinition name="generateLimitsConf">
+            <actionList>
+                <logMessage text="enter generateLimitsConf" />
+                <substitute>
+                    <files>${localLimitsConfFile}</files>
+                    <type>exact</type>
+                    <substitutionList>
+                        <substitution pattern="SYS_INSTALL_USER" value="${userName}" />
+                    </substitutionList>
+                    <ruleList>
+                        <fileExists path="${localLimitsConfFile}" />
+                        <isTrue value="${enableUser}" />
+                    </ruleList>
+                </substitute>
+                <logMessage text="leave generateLimitsConf" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="localLimitsConfFile" value="" default="" />
+                <stringParameter name="enableUser" value="true" default="" />
+                <stringParameter name="userName" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="copyLimitsConf">
+            <actionList>
+                <logMessage text="enter copyLimitsConf" />
+                <globalVariables names="${outputLimitsConfFile}" />
+                <globalVariables names="${outputAddLimitsConfDone}" />
+                <setInstallerVariable name="limitsConfPath" value="/etc/security/limits.d" />
+                <setInstallerVariable name="limitsConfFile" value="${limitsConfPath}/99-sequoiadb-dds-limits.conf" />
+                <if>
+                    <conditionRuleList>
+                        <fileExists path="${limitsConfPath}" />
+                        <fileExists path="${localLimitsConfFile}" />
+                        <isTrue value="${enableUser}" />
+                    </conditionRuleList>
+                    <actionList>
+                        <copyFile origin="${localLimitsConfFile}" destination="${limitsConfFile}" />
+                        <changeOwnerAndGroup>
+                            <files>${limitsConfFile}</files>
+                            <group>${groupName}</group>
+                            <owner>${userName}</owner>
+                        </changeOwnerAndGroup>
+                        <changePermissions files="${limitsConfFile}" permissions="0644" />
+                        <setInstallerVariable name="${outputLimitsConfFile}" value="${limitsConfFile}" />
+                        <setInstallerVariable name="${outputAddLimitsConfDone}" value="true" />
+                    </actionList>
+                </if>
+                <logMessage text="leave copyLimitsConf" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="localLimitsConfFile" value="" default="" />
+                <stringParameter name="enableUser" value="true" default="" />
+                <stringParameter name="userName" value="" default="" />
+                <stringParameter name="groupName" value="" default="" />
+                <stringParameter name="outputLimitsConfFile" value="" default="" />
+                <stringParameter name="outputAddLimitsConfDone" value="" default="" />
+            </parameterList>
+        </actionDefinition>
         <actionDefinition name="getPrevUser">
             <actionList>
                 <logMessage text="enter getPrevUser " />
@@ -1490,6 +1548,8 @@
         <setInstallerVariable name="sys_conf_file" value="" persist="1" />
         <setInstallerVariable name="newsysconf_default" value="/usr/lib/systemd/system" persist="1" />
         <setInstallerVariable name="newsysconf_ubuntu" value="/lib/systemd/system" persist="1" />
+        <setInstallerVariable name="limits_conf_file" value="" persist="1" />
+        <setInstallerVariable name="add_limits_conf_done" value="false" />
         <setInstallerVariable name="perv_git_version" value="" persist="1" />
         <setInstallerVariable name="product_type" value="C" persist="1" />
         <setInstallerVariable name="product_type" value="E" persist="1">
@@ -2038,6 +2098,19 @@
                 </writeFile>
             </actionList>
         </if>
+        <consoleWrite text="${msg(Installer.Infomsg.setuserlimits.text)}&#xA;&#xA;">
+            <ruleList>
+                <isTrue value="${add_limits_conf_done}" />
+                <isTrue value="${finish}" />
+            </ruleList>
+        </consoleWrite>
+        <showWarning text="${msg(Installer.Warnmsg.userlimits.text)}">
+            <ruleList>
+                <isFalse value="${exist_installation}" />
+                <isFalse value="${add_limits_conf_done}" />
+                <isTrue value="${finish}" />
+            </ruleList>
+        </showWarning>
         <consoleWrite text="${msg(Installer.Promptmsg.installreport)}${report_file}&#xA;">
             <ruleList>
                 <isTrue value="${finish}" />
@@ -2179,6 +2252,11 @@
                 <deleteFile path="${sys_conf_file}">
                     <ruleList>
                         <isTrue value="${add_sysconf_done}" />
+                    </ruleList>
+                </deleteFile>
+                <deleteFile path="${limits_conf_file}">
+                    <ruleList>
+                        <isTrue value="${add_limits_conf_done}" />
                     </ruleList>
                 </deleteFile>
                 <deleteFile path="${upgrade_copy_dir}">

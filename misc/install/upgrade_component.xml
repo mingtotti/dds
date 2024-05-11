@@ -220,6 +220,7 @@
     </folderList>
     <postInstallationActionList>
         <logMessage text="enter upgrade postInstallationActionList" />
+        <generateLimitsConf localLimitsConfFile="${installdir}/script/99-sequoiadb-dds-limits.conf" enableUser="${enable_user}" userName="${user}" />
         <actionGroup>
             <actionList>
                 <logMessage text="chown ${user}.${groupname} ${installdir}" />
