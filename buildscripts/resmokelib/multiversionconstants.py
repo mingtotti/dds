@@ -63,13 +63,14 @@ if in_git_root_dir():
 else:
     LOGGER.info("Skipping generating mongo version file since we're not in the root of a git repo")
 
+# SDBDDS-223
 # Avoiding regenerating the releases file if this flag is set. Should only be set if there are
 # multiple processes attempting to set up multiversion concurrently.
-if not USE_EXISTING_RELEASES_FILE:
-    generate_releases_file()
-else:
-    LOGGER.info(
-        "Skipping generating releases file since the --useExistingReleasesFile flag has been set")
+# if not USE_EXISTING_RELEASES_FILE:
+#     generate_releases_file()
+# else:
+#     LOGGER.info(
+#         "Skipping generating releases file since the --useExistingReleasesFile flag has been set")
 
 
 def evg_project_str(version):
