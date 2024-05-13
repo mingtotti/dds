@@ -31,6 +31,7 @@
 #include "mongo/base/status_with.h"
 #include "mongo/db/pipeline/document_source_densify.h"
 #include "mongo/platform/compiler_gcc.h"
+#include <cstddef>
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
 
 #include "mongo/db/index/vector_access_method.h"
@@ -68,6 +69,7 @@ static StatusWith<std::unique_ptr<float[]>> getVector(
         };
     }
 
+    fassert(7000060, array.size() == requestDimensions);
     size_t pos = 0;
     for (auto elem : array) {
         if (BSONType::NumberInt == elem.type()) {
@@ -78,18 +80,10 @@ static StatusWith<std::unique_ptr<float[]>> getVector(
             vec[pos++] = elem.numberLong();
         } else {
             return {
-                ErrorCodes::InternalError,
+                ErrorCodes::TypeMismatch,
                 str::stream() << elem << " is not a number"
             };
         }
-        if (pos == requestDimensions) {
-            break;
-        }
-    }
-
-    // Fill zero for remaining dimensions
-    while (pos < requestDimensions) {
-        vec[pos++] = 0;
     }
     return vec;
 }
@@ -301,7 +295,12 @@ Status VectorAccessMethod::_onInsert(OperationContext* opCtx,
                                      const InsertDeleteOptions& options) {
     auto data = _generateVector(doc);
     if (!data.isOK()) {
-        return data.getStatus();
+        auto status = data.getStatus();
+        if (status.code() == ErrorCodes::TypeMismatch) {
+            // Ignore type mismatch error for vector index
+            status = Status::OK();
+        }
+        return status;
     }
     return _index->insert(opCtx, collection, data.getValue(), loc, options);
 }
@@ -311,6 +310,11 @@ void VectorAccessMethod::_onRemove(OperationContext* opCtx,
                                    const BSONObj& doc,
                                    const RecordId& loc,
                                    const InsertDeleteOptions& options) {
+    auto data = _generateVector(doc);
+    if (!data.isOK()) {
+        // Vector index record does not exist for current record
+        return;
+    }
     _index->remove(opCtx, collection, loc, options);
 }
 
@@ -320,11 +324,29 @@ Status VectorAccessMethod::_onUpdate(OperationContext* opCtx,
                                      const BSONObj& newDoc,
                                      const RecordId& loc,
                                      const InsertDeleteOptions& options) {
-    auto data = _generateVector(newDoc);
-    if (!data.isOK()) {
-        return data.getStatus();
+    auto status = Status::OK();
+    auto oldDocVector = _generateVector(oldDoc);
+    auto newDocVector = _generateVector(newDoc);
+    if (oldDocVector.isOK() && newDocVector.isOK()) {
+        // Update vector index record
+        status = _index->update(opCtx, collection, newDocVector.getValue(), loc, options);
+    } else if (oldDocVector.isOK() && !newDocVector.isOK()) {
+        status = newDocVector.getStatus();
+        if (status.code() == ErrorCodes::TypeMismatch) {
+            // Remove the old vector index record
+            _index->remove(opCtx, collection, loc, options);
+            status = Status::OK();
+        }
+    } else if (!oldDocVector.isOK() && newDocVector.isOK()) {
+        status = oldDocVector.getStatus();
+        if (status.code() == ErrorCodes::TypeMismatch) {
+            // Insert the vector index record for new doc
+            status = _index->insert(opCtx, collection, newDocVector.getValue(), loc, options);
+        }
+    } else {
+        // Do nothing for incorrect vector index record
     }
-    return _index->update(opCtx, collection, data.getValue(), loc, options);
+    return status;
 }
 
 StatusWith<std::unique_ptr<float[]>> VectorAccessMethod::_generateVector(const BSONObj& doc) {
@@ -334,20 +356,30 @@ StatusWith<std::unique_ptr<float[]>> VectorAccessMethod::_generateVector(const B
     BSONElement ele = doc.getField(elePath);
     if (ele.eoo()) {
         return {
-            ErrorCodes::InternalError,
+            ErrorCodes::TypeMismatch,
             str::stream() << "Field " << elePath << " not found in record"
         };
     }
 
     if (ele.type() != BSONType::Array) {
         return {
-            ErrorCodes::InternalError,
+            ErrorCodes::TypeMismatch,
             str::stream() << "Field " << elePath << " is not an array"
         };
     }
 
     auto vect = ele.Array();
-    return getVector(vect, _definition.getNumDimensions());
+    auto dimensions = _definition.getNumDimensions();
+    if (vect.size() != (size_t)dimensions) {
+        return {
+            ErrorCodes::TypeMismatch,
+            str::stream() << "Data in Field " << elePath
+                        << " dimension is not equal to dimension in "
+                        << IndexDescriptor::kVectorSearchDefinitionFieldName
+        };
+    }
+
+    return getVector(vect, dimensions);
 }
 
 Status VectorAccessMethod::_rebuild(OperationContext* opCtx,
@@ -372,10 +404,17 @@ Status VectorAccessMethod::insertForRebuild(OperationContext* opCtx,
                                             const RecordId& loc) {
     auto data = _generateVector(obj);
     if (!data.isOK()) {  // Change report error code for create index operation
-        return {
-            ErrorCodes::CannotCreateIndex,
-            data.getStatus().reason()
-        };
+        auto status = data.getStatus();
+        if (status.code() == ErrorCodes::TypeMismatch) {
+            // Ignore type mismatch error for vector index
+            status = Status::OK();
+        } else {
+            status = {
+                ErrorCodes::CannotCreateIndex,
+                data.getStatus().reason()
+            };
+        }
+        return status;
     }
     return _index->insertForRebuild(opCtx, data.getValue(), loc);
 }

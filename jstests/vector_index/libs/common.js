@@ -38,3 +38,19 @@ function testSearchKnnWithOutSortedID(coll, vec, path, index, expected_data) {
     ]).toArray();
     assert(orderedArrayEq(res, expected_data));
 }
+
+function listVectorIndexStats(coll, vectorIndexName) {
+    return coll.aggregate([
+        {
+            $indexStats:
+            {
+            }
+        },
+        {
+            $match:
+            {
+                "name": vectorIndexName
+            }
+        }
+    ]).toArray();
+}

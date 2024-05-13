@@ -83,9 +83,9 @@ coll = assertDropAndRecreateCollection(db, collName);
 coll.insertMany([
     {_id: 1, abc: [0.01, 0.02, 0.03]}
 ]);
-// create vector index on records with no vector index field is not allowed
+// create vector index on records with no vector index field is allowed
 res = createVectorIndex(collName);
-assert.eq(res.code, ErrorCodes.CannotCreateIndex);
+assert.eq(res.ok, 1);
 
 coll.deleteMany({});
 coll.insertMany([
@@ -95,9 +95,9 @@ coll.insertMany([
     {_id: 4, embeddings: [0.06, 0.02, 0.03]},
     {_id: 5, embeddings: [0.06, "abc", 0.03]}
 ]);
-// vector index field must be an array of float
+// vector index field maybe be not an array of float
 res = createVectorIndex(collName);
-assert.eq(res.code, ErrorCodes.CannotCreateIndex);
+assert.eq(res.ok, 1);
 
 coll.deleteOne({_id:5});
 res = createVectorIndex(collName);
@@ -123,22 +123,9 @@ var res = coll.aggregate([
 ]).toArray();
 assert(orderedArrayEq(res, expectedData));
 
-var expectedErrmsg = "Field embeddings not found in record";
-// Insert records with no vector index field is not allowed
-try {
-    coll.insertOne({_id: 10, abc: [0.06, "abc", 0.03]});
-} catch (e) {
-    res = e;
-}
-assert.eq(res.errmsg, expectedErrmsg);
-
-expectedErrmsg="1: \"abc\" is not a number"
-try {
-    coll.insertOne({_id: 10, embeddings: [0.06, "abc", 0.03]});
-} catch (e) {
-    res = e;
-}
-assert.eq(res.errmsg, expectedErrmsg);
+// Insert records with no vector index field is allowed
+coll.insertOne({_id: 10, abc: [0.06, "abc", 0.03]});
+coll.insertOne({_id: 11, embeddings: [0.06, "abc", 0.03]});
 
 /// Create vector index without 'vector' index plugin is not allowed
 res = db.runCommand({
@@ -164,15 +151,15 @@ res = db.runCommand({
 });
 assert.eq(res.code, ErrorCodes.CannotCreateIndex);
 
-coll.insertOne({_id: 10, embeddings: [0.06, 0.02, 0.03]});
-coll.insertOne({_id: 11, embeddings: [0.06, 0.02, 0.03, 0.07]});
+coll.insertOne({_id: 100, embeddings: [0.06, 0.02, 0.03]});
+coll.insertOne({_id: 101, embeddings: [0.06, 0.02, 0.03, 0.07]});
 
 /// 'key' should have only one field for vector index
 collName = "coll_bug_222";
 res = db.runCommand({
     createIndexes: collName,
     indexes:[{
-        key: { embeddings: 1, invalidField: 1},
+        key: { embeddings: "vector", invalidField: 1},
         name: "vector_index",
         vectorSearchDefinition: {
             numDimensions: NumberInt(3),
@@ -181,4 +168,95 @@ res = db.runCommand({
     }]
 });
 assert.eq(res.code, ErrorCodes.CannotCreateIndex);
+
+/// 'hnswStats' tests
+collName = "vector_index_update_test_cl";
+coll = assertDropAndRecreateCollection(db, collName);
+res = createVectorIndex(collName);
+assert.eq(res.ok, 1);
+
+coll = db.getCollection(collName);
+coll.insertMany([
+    {_id: 1, embeddings: [0.01, 0.02, 0.03]},
+    {_id: 2, embeddings: [0.01, 0.04, 0.03]},
+    {_id: 3, embeddings: [0.02, 0.02, 0.03]},
+    {_id: 4, embeddings: [0.06, 0.02, 0.03]}
+]);
+var listRes = listVectorIndexStats(coll, "vector_index");
+assert.eq(listRes.length, 1);
+assert.hasFields(listRes[0], ['hnswStats']);
+var hnswStats = listRes[0]['hnswStats'];
+assert.hasFields(hnswStats, ['totalRecords', 'markedDeletedRecords']);
+assert.eq(hnswStats['totalRecords'], 4);
+
+// Insert and delete record tests
+coll.insertMany([
+    {_id: 5, embeddings: [0.06, 0.02, 0.03]},
+    {_id: 6, embeddings: [0.07, 0.01, 0.03]},
+    {_id: 7, embeddings: [0.06, 0.05, 0.03]},
+    {_id: 8, embeddings: "not vector field"},
+    {_id: 9, embeddings: [0.06, "abcde", 0.03]},
+    {_id: 10, embeddings: [0.06, 0.01, 0.03, 0.05]},
+    {_id: 11, embeddings: "not vector field"},
+    {_id: 12, embeddings: [0.06, "abcde", 0.03]},
+    {_id: 13, embeddings: [0.06, 0.01, 0.03, 0.05]},
+]);
+coll.deleteMany({_id: 5});
+coll.deleteMany({_id: {$gte: 11}});
+print(tojson(coll.find().toArray()));
+listRes = listVectorIndexStats(coll, "vector_index");
+hnswStats = listRes[0]['hnswStats'];
+assert.eq(hnswStats['totalRecords'], 7);
+assert.eq(hnswStats['markedDeletedRecords'], 1);
+
+// Update record tests
+coll.update( {_id: 7 }, {$set: {embeddings: [0.08, 0.01, 0.03]}});
+listRes = listVectorIndexStats(coll, "vector_index");
+hnswStats = listRes[0]['hnswStats'];
+assert.eq(hnswStats['totalRecords'], 8);
+assert.eq(hnswStats['markedDeletedRecords'], 2);
+
+coll.update( {_id: 8 }, {$set: {embeddings: [0.08, 0.02, 0.03]}});
+listRes = listVectorIndexStats(coll, "vector_index");
+hnswStats = listRes[0]['hnswStats'];
+assert.eq(hnswStats['totalRecords'], 9);
+assert.eq(hnswStats['markedDeletedRecords'], 2);
+
+coll.update( {_id: 9 }, {$set: {embeddings: [0.08, 0.02, 0.03]}});
+listRes = listVectorIndexStats(coll, "vector_index");
+hnswStats = listRes[0]['hnswStats'];
+assert.eq(hnswStats['totalRecords'], 10);
+assert.eq(hnswStats['markedDeletedRecords'], 2);
+
+coll.update( {_id: 10 }, {$set: {embeddings: [0.08, 0.02, 0.03]}});
+listRes = listVectorIndexStats(coll, "vector_index");
+hnswStats = listRes[0]['hnswStats'];
+assert.eq(hnswStats['totalRecords'], 11);
+assert.eq(hnswStats['markedDeletedRecords'], 2);
+
+coll.update( {_id: 8 }, {$set: {embeddings: "not vector field"}});
+listRes = listVectorIndexStats(coll, "vector_index");
+hnswStats = listRes[0]['hnswStats'];
+assert.eq(hnswStats['totalRecords'], 11);
+assert.eq(hnswStats['markedDeletedRecords'], 3);
+
+coll.update( {_id: 9 }, {$set: {embeddings: [0.06, "abcde", 0.03]}});
+listRes = listVectorIndexStats(coll, "vector_index");
+hnswStats = listRes[0]['hnswStats'];
+assert.eq(hnswStats['totalRecords'], 11);
+assert.eq(hnswStats['markedDeletedRecords'], 4);
+
+coll.update( {_id: 10 }, {$set: {embeddings: [0.06, 0.01, 0.03, 0.05]}});
+listRes = listVectorIndexStats(coll, "vector_index");
+hnswStats = listRes[0]['hnswStats'];
+assert.eq(hnswStats['totalRecords'], 11);
+assert.eq(hnswStats['markedDeletedRecords'], 5);
+
+coll.update( {_id: 8 }, {$set: {embeddings: "still not vector field"}});
+coll.update( {_id: 9 }, {$set: {embeddings: [0.06, "abcdefgh", 0.03]}});
+coll.update( {_id: 9 }, {$set: {embeddings: [0.06, 0.01, 0.03, 0.06]}});
+listRes = listVectorIndexStats(coll, "vector_index");
+hnswStats = listRes[0]['hnswStats'];
+assert.eq(hnswStats['totalRecords'], 11);
+assert.eq(hnswStats['markedDeletedRecords'], 5);
 }());
