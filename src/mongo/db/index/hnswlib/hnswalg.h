@@ -438,16 +438,11 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         while (!candidate_set.empty()) {
             std::pair<dist_t, tableint> current_node_pair = candidate_set.top();
             dist_t candidate_dist = -current_node_pair.first;
-
-            bool flag_stop_search;
-            if (bare_bone_search) {
-                flag_stop_search = candidate_dist > lowerBound;
+            bool flag_stop_search = false;
+            if (stop_condition) {
+                flag_stop_search = stop_condition->should_stop_search(candidate_dist, lowerBound);
             } else {
-                if (stop_condition) {
-                    flag_stop_search = stop_condition->should_stop_search(candidate_dist, lowerBound);
-                } else {
-                    flag_stop_search = candidate_dist > lowerBound && top_candidates.size() == ef;
-                }
+                flag_stop_search = candidate_dist > lowerBound && top_candidates.size() == ef;
             }
             if (flag_stop_search) {
                 break;
@@ -552,8 +547,6 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         }
 
         while (queue_closest.size()) {
-            if (return_list.size() >= M)
-                break;
             std::pair<dist_t, tableint> curent_pair = queue_closest.top();
             dist_t dist_to_query = -curent_pair.first;
             queue_closest.pop();
@@ -571,6 +564,8 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
             }
             if (good) {
                 return_list.push_back(curent_pair);
+                if (return_list.size() >= M)
+                    break;
             }
         }
 
