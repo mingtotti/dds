@@ -702,6 +702,12 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
         builder.append(IndexDescriptor::kVectorSearchDefinitionFieldName, vsd.toBSON());
         BSONObj obj = builder.obj();
         modifiedSpec = modifiedSpec.addField(obj.firstElement());
+
+        // Append 'sparse' field
+        BSONObjBuilder sparseBuilder;
+        sparseBuilder.append(IndexDescriptor::kSparseFieldName, true);
+        obj = sparseBuilder.obj();
+        modifiedSpec = modifiedSpec.addField(obj.firstElement());
     }
 
     if (hasOriginalSpecField) {
