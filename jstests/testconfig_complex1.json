@@ -1,5 +1,5 @@
 {
-    "suites": "^[a-l].*",
+    "suites": "^[a-l].*,^sharding_c.*",
     "jobs": 5,
     "installDir": "/opt/sequoiadds/bin",
     "dbpathPrefix": "/data/db",

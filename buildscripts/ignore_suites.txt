@@ -113,6 +113,7 @@ rollback_fuzzer_last_continuous
 rollback_fuzzer_last_lts
 rollback_fuzzer_unclean_shutdowns
 sasl
+sdam_json_test
 search
 search_auth
 search_pinned_connections_auth

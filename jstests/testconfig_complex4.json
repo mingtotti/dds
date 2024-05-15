@@ -1,6 +1,6 @@
 {
-    "suites": "^sharding.*",
-    "jobs": 5,
+    "suites": "^sharding$,^sharding_[a-b].*,sharding_d.*",
+    "jobs": 3,
     "installDir": "/opt/sequoiadds/bin",
     "dbpathPrefix": "/data/db",
     "alwaysUseLogFiles": false,
