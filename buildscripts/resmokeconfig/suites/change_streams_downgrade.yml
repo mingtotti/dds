@@ -268,6 +268,7 @@ selector:
 
   # This file is testing resmoke's multiversion framework, not Server behavior
   - jstests/core/mixed_version_replica_set.js
+  - jstests/fle2/shard_collection.js
 
   exclude_with_any_tags:
   ##
@@ -366,6 +367,7 @@ executor:
       eval: >-
         var testingReplication = true;
         load("jstests/libs/override_methods/mongos_manual_intervention_actions.js");
+        load('jstests/libs/override_methods/network_error_and_txn_override.js');
         db = connect(TestData.connectionString);
         load("jstests/libs/override_methods/enable_sessions.js");
         load("jstests/libs/override_methods/fail_unclean_shutdown_start_parallel_shell.js");
