@@ -54,3 +54,35 @@ function listVectorIndexStats(coll, vectorIndexName) {
         }
     ]).toArray();
 }
+
+function createVectorSearchIndex(db, coll, dimension, similarity) {
+    db.runCommand({
+        createIndexes:coll.getName(),
+        indexes:[{
+            key:{a:"vector"},
+            name:"a",
+            vectorSearchDefinition:{
+                numDimensions:dimension,
+                similarity:similarity
+            }
+        }]
+    })
+}
+
+function testSearchKnnBF(coll, vec, path, index, expected_data) {
+    var res = coll.aggregate([
+        {
+            $vectorSearch: {
+                queryVector: vec,
+                path: path,
+                numCandidates: expected_data.length,
+                index: index,
+                limit: expected_data.length,
+                bruteForce: true
+            }
+        },
+        {
+            $project: {_id:1}
+        }]).toArray();
+    assert(orderedArrayEq(res, expected_data));
+}

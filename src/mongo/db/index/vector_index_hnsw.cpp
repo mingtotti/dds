@@ -278,7 +278,8 @@ VectorIndexHNSW::search(OperationContext* opCtx,
     size_t limit = request.getLimit().coerceToLong();
     uint64_t candidates = limit;
     if (request.getNumCandidates()) {
-        candidates = request.getNumCandidates()->coerceToLong();
+        // make sure candidates is not less than limit
+        candidates = std::max<uint64_t>(candidates, request.getNumCandidates()->coerceToLong());
     }
 
     const auto& [createdIDSet, deletedIDSet] = _getChangedNodeIDSet(opCtx);
@@ -291,7 +292,12 @@ VectorIndexHNSW::search(OperationContext* opCtx,
     std::priority_queue<std::pair<float, hnswlib::labeltype>> res;
     {
         std::shared_lock<std::shared_mutex> lock(_readLock);
-        res = _index->searchKnn(vec.get(), candidates, createdIDSet, deletedIDSet, readTs);
+        if (request.getBruteForce()) {
+            // use brute force search, no need to use candidates
+            res = _index->searchKnnBF(vec.get(), limit, createdIDSet, deletedIDSet, readTs);
+        } else {
+            res = _index->searchKnn(vec.get(), candidates, createdIDSet, deletedIDSet, readTs);
+        }
     }
 
     VectorIndexInterface::SearchResult result;

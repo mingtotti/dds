@@ -209,7 +209,6 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
 
 std::list<intrusive_ptr<DocumentSource>> DocumentSourceVectorSearch::createFromBson(
     BSONElement elem, const intrusive_ptr<ExpressionContext>& expCtx) {
-
     uassert(ErrorCodes::FailedToParse,
             str::stream() << kStageName
                           << " value must be an object. Found: " << typeName(elem.type()),
@@ -218,6 +217,12 @@ std::list<intrusive_ptr<DocumentSource>> DocumentSourceVectorSearch::createFromB
     VectorSearchSpec spec = VectorSearchSpec::parse(IDLParserErrorContext(kStageName),
                                                     elem.embeddedObject());
     uassert(7912700, "$vectorSearch limit must be positive", spec.getLimit().coerceToLong() > 0);
+    if (spec.getNumCandidates()) {
+        uassert(7912701, "$vectorSearch numCandidates must be positive",
+                spec.getNumCandidates()->coerceToLong() > 0);
+        uassert(7912702, "$vectorSearch limit should be less or equal to numCandidates",
+                spec.getNumCandidates()->coerceToLong() >= spec.getLimit().coerceToLong());
+    }
 
     // auto serviceContext = expCtx->opCtx->getServiceContext();
     std::list<intrusive_ptr<DocumentSource>> desugaredPipeline = {

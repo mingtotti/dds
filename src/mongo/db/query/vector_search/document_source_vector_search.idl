@@ -65,4 +65,7 @@ structs:
         description: Pre-filter to apply before performing search.
         optional: true
         type: object
-
+      bruteForce:
+        description: Enable brute force search
+        type: safeBool
+        default: false

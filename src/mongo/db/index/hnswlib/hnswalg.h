@@ -1637,6 +1637,39 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
     }
 
 
+    std::priority_queue<std::pair<dist_t, labeltype >>
+    searchKnnBF(const void* query_data,
+                size_t k,
+                const std::set<tableint>& createdNodeIDSet,
+                const std::set<tableint>& deletedNodeIDSet,
+                timestamp trans_ts,
+                BaseFilterFunctor* isIdAllowed = nullptr) const {
+        std::priority_queue<std::pair<dist_t, labeltype>> result;
+        if (cur_element_count == 0) return result;
+
+        bool bare_bone_search = !num_deleted_ && !isIdAllowed;
+        dist_t lowBound = std::numeric_limits<dist_t>::max();
+        auto curCount = cur_element_count.load();
+        for (tableint cur = 0; cur < curCount; ++cur) {
+            if ((bare_bone_search ||
+                 (!isDeletedTSSet(cur) &&
+                  ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(cur))))) &&
+                isVisible(trans_ts, cur, createdNodeIDSet, deletedNodeIDSet)) {
+                char* data = getDataByInternalId(cur);
+                dist_t dist = fstdistfunc_(query_data, data, dist_func_param_);
+                if (lowBound > dist) {
+                    result.push(std::pair<dist_t, labeltype>(dist, getExternalLabel(cur)));
+                    if (result.size() > k) {
+                        result.pop();
+                        lowBound = result.top().first;
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+
     void checkIntegrity() {
         int connections_checked = 0;
         std::vector <int > inbound_connections_num(cur_element_count, 0);
