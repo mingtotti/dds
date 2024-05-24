@@ -101,6 +101,7 @@ DEFAULTS = {
     "stagger_jobs": None,
     "majority_read_concern": "on",
     "storage_engine": "wiredTiger",
+    "enable_enterprise_tests": None,
     "storage_engine_cache_size_gb": None,
     "suite_files": "with_server",
     "tag_files": [],
@@ -131,6 +132,7 @@ DEFAULTS = {
     "task_doc": None,
     "variant_name": None,
     "version_id": None,
+    "work_dir": None,
 
     # WiredTiger options.
     "wt_coll_config": None,
@@ -334,6 +336,12 @@ EVERGREEN_VARIANT_NAME = None
 # The identifier consisting of the project name and the commit hash. For patch builds, it is just
 # the commit hash.
 EVERGREEN_VERSION_ID = None
+
+# The Evergreen task's working directory.
+EVERGREEN_WORK_DIR = None
+
+# Path to evergreen project configuration yaml file
+EVERGREEN_PROJECT_CONFIG_PATH = None
 
 # If set, then any jstests that have any of the specified tags will be excluded from the suite(s).
 EXCLUDE_WITH_ANY_TAGS = None
@@ -554,12 +562,17 @@ DEFAULT_BENCHMARK_TEST_LIST = "build/benchmarks.txt"
 DEFAULT_UNIT_TEST_LIST = "build/unittests.txt"
 DEFAULT_INTEGRATION_TEST_LIST = "build/integration_tests.txt"
 DEFAULT_LIBFUZZER_TEST_LIST = "build/libfuzzer_tests.txt"
-
+DEFAULT_PRETTY_PRINTER_TEST_LIST = "build/pretty_printer_tests.txt"
+SPLIT_UNITTESTS_LISTS = [
+    f"build/{test_group}_quarter_unittests.txt"
+    for test_group in ['first', 'second', 'third', 'fourth']
+]
 # External files or executables, used as suite selectors, that are created during the build and
 # therefore might not be available when creating a test membership map.
 EXTERNAL_SUITE_SELECTORS = (DEFAULT_BENCHMARK_TEST_LIST, DEFAULT_UNIT_TEST_LIST,
                             DEFAULT_INTEGRATION_TEST_LIST, DEFAULT_DBTEST_EXECUTABLE,
-                            DEFAULT_LIBFUZZER_TEST_LIST)
+                            DEFAULT_LIBFUZZER_TEST_LIST, DEFAULT_PRETTY_PRINTER_TEST_LIST,
+                            *SPLIT_UNITTESTS_LISTS)
 
 # Where to look for logging and suite configuration files
 CONFIG_DIR = None
@@ -578,7 +591,7 @@ USE_LEGACY_MULTIVERSION = True
 # Expansions file location
 # in CI, the expansions file is located in the ${workdir}, one dir up
 # from src, the checkout directory
-EXPANSIONS_FILE = "../expansions.yml" if 'CI' in os.environ else None
+EXPANSIONS_FILE = "../expansions.yml" if 'CI' in os.environ else "expansions.yml"
 
 # Symbolizer secrets
 SYMBOLIZER_CLIENT_SECRET = None

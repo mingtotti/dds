@@ -921,26 +921,23 @@ void SortedDataIndexAccessMethod::BulkBuilderImpl::_yield(OperationContext* opCt
 
     auto locker = opCtx->lockState();
     Locker::LockSnapshot snapshot;
-    if (locker->saveLockStateAndUnlock(&snapshot)) {
+    locker->saveLockStateAndUnlock(&snapshot);
 
-        // Track the number of yields in CurOp.
-        CurOp::get(opCtx)->yielded();
+    // Track the number of yields in CurOp.
+    CurOp::get(opCtx)->yielded();
 
-        auto failPointHang = [opCtx, &ns](FailPoint* fp) {
-            fp->executeIf(
-                [fp](auto&&) {
-                    LOGV2(5180600, "Hanging index build during bulk load yield");
-                    fp->pauseWhileSet();
-                },
-                [opCtx, &ns](auto&& config) {
-                    return config.getStringField("namespace") == ns.ns();
-                });
-        };
-        failPointHang(&hangDuringIndexBuildBulkLoadYield);
-        failPointHang(&hangDuringIndexBuildBulkLoadYieldSecond);
+    auto failPointHang = [opCtx, &ns](FailPoint* fp) {
+        fp->executeIf(
+            [fp](auto&&) {
+                LOGV2(5180600, "Hanging index build during bulk load yield");
+                fp->pauseWhileSet();
+            },
+            [opCtx, &ns](auto&& config) { return config.getStringField("namespace") == ns.ns(); });
+    };
+    failPointHang(&hangDuringIndexBuildBulkLoadYield);
+    failPointHang(&hangDuringIndexBuildBulkLoadYieldSecond);
 
-        locker->restoreLockState(opCtx, snapshot);
-    }
+    locker->restoreLockState(opCtx, snapshot);
     yieldable->restore();
 }
 
@@ -1287,12 +1284,8 @@ void SortedDataIndexAccessMethod::_unindexKeysOrWriteToSideTable(
     // are allowed in unique indexes, WiredTiger does not do blind unindexing, and instead confirms
     // that the recordid matches the element we are removing.
     //
-    // We need to disable blind-deletes if 'checkRecordId' is explicitly set 'On', or for
-    // in-progress indexes, in order to force recordid-matching for unindex operations, since
-    // initial sync can build an index over a collection with duplicates. See SERVER-17487 for more
-    // details.
-    options.dupsAllowed = options.dupsAllowed || !_indexCatalogEntry->isReady(opCtx) ||
-        (checkRecordId == CheckRecordId::On);
+    // We need to disable blind-deletes if 'checkRecordId' is explicitly set 'On'.
+    options.dupsAllowed = options.dupsAllowed || checkRecordId == CheckRecordId::On;
 
     // Ensure that our snapshot is compatible with the index's minimum visibile snapshot.
     const auto minVisibleTimestamp = _indexCatalogEntry->getMinimumVisibleSnapshot();

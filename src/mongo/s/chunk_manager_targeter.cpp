@@ -65,6 +65,8 @@
 namespace mongo {
 namespace {
 
+MONGO_FAIL_POINT_DEFINE(waitForDatabaseToBeDropped);
+
 enum CompareResult { CompareResult_Unknown, CompareResult_GTE, CompareResult_LT };
 
 constexpr auto kIdFieldName = "_id"_sd;
@@ -228,6 +230,8 @@ bool isMetadataDifferent(const ChunkManager& managerA, const ChunkManager& manag
 
 }  // namespace
 
+const size_t ChunkManagerTargeter::kMaxDatabaseCreationAttempts = 3;
+
 ChunkManagerTargeter::ChunkManagerTargeter(OperationContext* opCtx,
                                            const NamespaceString& nss,
                                            boost::optional<OID> targetEpoch)
@@ -241,13 +245,45 @@ ChunkManagerTargeter::ChunkManagerTargeter(OperationContext* opCtx,
  * user request is on the view namespace, we implicity tranform the request to the buckets namepace.
  */
 ChunkManager ChunkManagerTargeter::_init(OperationContext* opCtx, bool refresh) {
-    cluster::createDatabase(opCtx, _nss.db());
+    const auto createDatabaseAndGetRoutingInfo = [&opCtx, &refresh](const NamespaceString& nss) {
+        size_t attempts = 1;
+        while (true) {
+            try {
+                cluster::createDatabase(opCtx, nss.db());
 
-    if (refresh) {
-        uassertStatusOK(
-            Grid::get(opCtx)->catalogCache()->getCollectionRoutingInfoWithRefresh(opCtx, _nss));
-    }
-    auto cm = uassertStatusOK(getCollectionRoutingInfoForTxnCmd(opCtx, _nss));
+                if (refresh) {
+                    uassertStatusOK(
+                        Grid::get(opCtx)->catalogCache()->getCollectionRoutingInfoWithRefresh(opCtx,
+                                                                                              nss));
+                }
+
+                if (MONGO_unlikely(waitForDatabaseToBeDropped.shouldFail())) {
+                    LOGV2(8314600, "Hanging due to waitForDatabaseToBeDropped fail point");
+                    waitForDatabaseToBeDropped.pauseWhileSet(opCtx);
+                }
+
+                return uassertStatusOK(getCollectionRoutingInfoForTxnCmd(opCtx, nss));
+            } catch (const ExceptionFor<ErrorCodes::NamespaceNotFound>&) {
+                LOGV2_INFO(8314601,
+                           "Failed initialization of routing info because the database has been "
+                           "concurrently dropped",
+                           logAttrs(nss),
+                           "attemptNumber"_attr = attempts,
+                           "maxAttempts"_attr = kMaxDatabaseCreationAttempts);
+
+                if (attempts++ >= kMaxDatabaseCreationAttempts) {
+                    // The maximum number of attempts has been reached, so the procedure fails as it
+                    // could be a logical error. At this point, it is unlikely that the error is
+                    // caused by concurrent drop database operations.
+                    throw;
+                }
+            }
+        }
+    };
+
+    createDatabaseAndGetRoutingInfo(_nss);
+
+    auto cm = createDatabaseAndGetRoutingInfo(_nss);
 
     // For a sharded time-series collection, only the underlying buckets collection is stored on the
     // config servers. If the user operation is on the time-series view namespace, we should check
@@ -263,27 +299,18 @@ ChunkManager ChunkManagerTargeter::_init(OperationContext* opCtx, bool refresh) 
     //    back to the view namespace and reset '_isRequestOnTimeseriesViewNamespace'.
     if (!cm.isSharded() && !_nss.isTimeseriesBucketsCollection()) {
         auto bucketsNs = _nss.makeTimeseriesBucketsNamespace();
-        if (refresh) {
-            uassertStatusOK(Grid::get(opCtx)->catalogCache()->getCollectionRoutingInfoWithRefresh(
-                opCtx, bucketsNs));
-        }
-        auto bucketsRoutingInfo =
-            uassertStatusOK(getCollectionRoutingInfoForTxnCmd(opCtx, bucketsNs));
-        if (bucketsRoutingInfo.isSharded()) {
+        auto bucketsPlacementInfo = createDatabaseAndGetRoutingInfo(bucketsNs);
+        if (bucketsPlacementInfo.isSharded()) {
             _nss = bucketsNs;
-            cm = std::move(bucketsRoutingInfo);
+            cm = std::move(bucketsPlacementInfo);
             _isRequestOnTimeseriesViewNamespace = true;
         }
     } else if (!cm.isSharded() && _isRequestOnTimeseriesViewNamespace) {
         // This can happen if a sharded time-series collection is dropped and re-created. Then we
         // need to reset the namepace to the original namespace.
         _nss = _nss.getTimeseriesViewNamespace();
-
-        if (refresh) {
-            uassertStatusOK(
-                Grid::get(opCtx)->catalogCache()->getCollectionRoutingInfoWithRefresh(opCtx, _nss));
-        }
-        cm = uassertStatusOK(getCollectionRoutingInfoForTxnCmd(opCtx, _nss));
+        auto newCm = createDatabaseAndGetRoutingInfo(_nss);
+        cm = std::move(newCm);
         _isRequestOnTimeseriesViewNamespace = false;
     }
 

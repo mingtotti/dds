@@ -131,11 +131,11 @@ StageConstraints DocumentSourceChangeStreamHandleTopologyChange::constraints(
                                  UnionRequirement::kNotAllowed,
                                  ChangeStreamRequirement::kChangeStreamStage};
 
-    // Can be swapped with the '$match' and 'DocumentSourceSingleDocumentTransformation' stages and
-    // ensures that they get pushed down to the shards, as this stage bisects the change streams
-    // pipeline.
+    // Can be swapped with the '$match', '$redact', and 'DocumentSourceSingleDocumentTransformation'
+    // stages and ensures that they get pushed down to the shards, as this stage bisects the change
+    // streams pipeline.
     constraints.canSwapWithMatch = true;
-    constraints.canSwapWithSingleDocTransform = true;
+    constraints.canSwapWithSingleDocTransformOrRedact = true;
 
     return constraints;
 }

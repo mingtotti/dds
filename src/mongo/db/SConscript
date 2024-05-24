@@ -1024,6 +1024,7 @@ env.Library(
         'system_index.cpp',
     ],
     LIBDEPS=[
+        '$BUILD_DIR/mongo/db/exec/scoped_timer',
         'catalog/index_key_validate',
         'catalog/multi_index_block',
         'db_raii',
@@ -1661,6 +1662,7 @@ env.Library(
         '$BUILD_DIR/mongo/db/catalog/multi_index_block',
         '$BUILD_DIR/mongo/db/commands/mongod_fcv',
         '$BUILD_DIR/mongo/db/concurrency/exception_util',
+        '$BUILD_DIR/mongo/db/exec/scoped_timer',
         '$BUILD_DIR/mongo/db/repl/repl_settings',
         '$BUILD_DIR/mongo/db/storage/storage_repair_observer',
         '$BUILD_DIR/mongo/db/timeseries/timeseries_extended_range',
@@ -2347,6 +2349,7 @@ env.Library(
         'concurrency/lock_manager',
         'introspect',
         'matcher/expressions_mongod_only',
+        'mongod_options',
         'query/command_request_response',
         'query_exec',
         'repl/repl_coordinator_interface',

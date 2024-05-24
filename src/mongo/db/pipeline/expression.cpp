@@ -3090,6 +3090,7 @@ const std::string recordIdName = "recordId";
 const std::string indexKeyName = "indexKey";
 const std::string sortKeyName = "sortKey";
 const std::string searchScoreDetailsName = "searchScoreDetails";
+const std::string searchSequenceTokenName = "searchSequenceToken";
 const std::string timeseriesBucketMinTimeName = "timeseriesBucketMinTime";
 const std::string timeseriesBucketMaxTimeName = "timeseriesBucketMaxTime";
 const std::string vectorSearchScoreName = "vectorSearchScore";
@@ -3105,6 +3106,7 @@ const StringMap<DocumentMetadataFields::MetaType> kMetaNameToMetaType = {
     {searchHighlightsName, MetaType::kSearchHighlights},
     {searchScoreName, MetaType::kSearchScore},
     {searchScoreDetailsName, MetaType::kSearchScoreDetails},
+    {searchSequenceTokenName, MetaType::kSearchSequenceToken},
     {sortKeyName, MetaType::kSortKey},
     {textScoreName, MetaType::kTextScore},
     {timeseriesBucketMinTimeName, MetaType::kTimeseriesBucketMinTime},
@@ -3121,6 +3123,7 @@ const stdx::unordered_map<DocumentMetadataFields::MetaType, StringData> kMetaTyp
     {MetaType::kSearchHighlights, searchHighlightsName},
     {MetaType::kSearchScore, searchScoreName},
     {MetaType::kSearchScoreDetails, searchScoreDetailsName},
+    {MetaType::kSearchSequenceToken, searchSequenceTokenName},
     {MetaType::kSortKey, sortKeyName},
     {MetaType::kTextScore, textScoreName},
     {MetaType::kTimeseriesBucketMinTime, timeseriesBucketMinTimeName},
@@ -3193,6 +3196,9 @@ Value ExpressionMeta::evaluate(const Document& root, Variables* variables) const
         case MetaType::kSearchScoreDetails:
             return metadata.hasSearchScoreDetails() ? Value(metadata.getSearchScoreDetails())
                                                     : Value();
+        case MetaType::kSearchSequenceToken:
+            return metadata.hasSearchSequenceToken() ? Value(metadata.getSearchSequenceToken())
+                                                     : Value();
         case MetaType::kTimeseriesBucketMinTime:
             return metadata.hasTimeseriesBucketMinTime()
                 ? Value(metadata.getTimeseriesBucketMinTime())
@@ -8247,4 +8253,90 @@ REGISTER_EXPRESSION_WITH_MIN_VERSION(
 
 MONGO_INITIALIZER_GROUP(BeginExpressionRegistration, ("default"), ("EndExpressionRegistration"))
 MONGO_INITIALIZER_GROUP(EndExpressionRegistration, ("BeginExpressionRegistration"), ())
+
+/* ----------------------- ExpressionInternalKeyStringValue ---------------------------- */
+
+REGISTER_STABLE_EXPRESSION(_internalKeyStringValue, ExpressionInternalKeyStringValue::parse);
+
+boost::intrusive_ptr<Expression> ExpressionInternalKeyStringValue::parse(
+    ExpressionContext* expCtx, BSONElement expr, const VariablesParseState& vps) {
+
+    uassert(
+        8281500,
+        str::stream() << "$_internalKeyStringValue only supports an object as its argument, not "
+                      << typeName(expr.type()),
+        expr.type() == BSONType::Object);
+
+    boost::intrusive_ptr<Expression> inputExpr;
+    boost::intrusive_ptr<Expression> collationExpr;
+
+    for (auto&& element : expr.embeddedObject()) {
+        auto field = element.fieldNameStringData();
+        if ("input"_sd == field) {
+            inputExpr = parseOperand(expCtx, element, vps);
+        } else if ("collation"_sd == field) {
+            collationExpr = parseOperand(expCtx, element, vps);
+        } else {
+            uasserted(8281501,
+                      str::stream() << "Unrecognized argument to $_internalKeyStringValue: "
+                                    << element.fieldName());
+        }
+    }
+    uassert(8281502,
+            str::stream() << "$_internalKeyStringValue requires 'input' to be specified",
+            inputExpr);
+
+    return make_intrusive<ExpressionInternalKeyStringValue>(expCtx, inputExpr, collationExpr);
+}
+
+Value ExpressionInternalKeyStringValue::serialize(bool explain) const {
+    return Value(
+        Document{{getOpName(),
+                  Document{{"input", _children[_kInput]->serialize(explain)},
+                           {"collation",
+                            _children[_kCollation] ? _children[_kCollation]->serialize(explain)
+                                                   : Value()}}}});
+}
+
+Value ExpressionInternalKeyStringValue::evaluate(const Document& root, Variables* variables) const {
+    const Value input = _children[_kInput]->evaluate(root, variables);
+    auto inputBson = input.wrap("");
+
+    std::unique_ptr<CollatorInterface> collator = nullptr;
+    if (_children[_kCollation]) {
+        const Value collation = _children[_kCollation]->evaluate(root, variables);
+        uassert(8281503,
+                str::stream() << "Collation spec must be an object, not "
+                              << typeName(collation.getType()),
+                collation.isObject());
+        auto collationBson = collation.getDocument().toBson();
+
+        auto collatorFactory =
+            CollatorFactoryInterface::get(getExpressionContext()->opCtx->getServiceContext());
+        collator = uassertStatusOKWithContext(collatorFactory->makeFromBSON(collationBson),
+                                              "Invalid collation spec");
+    }
+
+    KeyString::HeapBuilder ksBuilder(KeyString::Version::V1);
+    if (collator) {
+        ksBuilder.appendBSONElement(inputBson.firstElement(), [&](StringData str) {
+            return collator->getComparisonString(str);
+        });
+    } else {
+        ksBuilder.appendBSONElement(inputBson.firstElement());
+    }
+    auto ksValue = ksBuilder.release();
+
+    // The result omits the typebits so that the numeric value of different types have the same
+    // binary representation.
+    return Value(
+        BSONBinData{ksValue.getBuffer(), static_cast<int>(ksValue.getSize()), BinDataGeneral});
+}
+
+void ExpressionInternalKeyStringValue::_doAddDependencies(DepsTracker* deps) const {
+    _children[_kInput]->addDependencies(deps);
+    if (_children[_kCollation]) {
+        _children[_kCollation]->addDependencies(deps);
+    }
+}
 }  // namespace mongo

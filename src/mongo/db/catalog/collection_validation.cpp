@@ -401,35 +401,6 @@ void addErrorIfUnequal(boost::optional<ValidationActionEnum> stored,
                       results);
 }
 
-std::string multikeyPathsToString(MultikeyPaths paths) {
-    str::stream builder;
-    builder << "[";
-    auto pathIt = paths.begin();
-    while (true) {
-        builder << "{";
-
-        auto pathSet = *pathIt;
-        auto setIt = pathSet.begin();
-        while (true) {
-            builder << *setIt++;
-            if (setIt == pathSet.end()) {
-                break;
-            } else {
-                builder << ",";
-            }
-        }
-        builder << "}";
-
-        if (++pathIt == paths.end()) {
-            break;
-        } else {
-            builder << ",";
-        }
-    }
-    builder << "]";
-    return builder;
-}
-
 void _validateCatalogEntry(OperationContext* opCtx,
                            ValidateState* validateState,
                            ValidateResults* results) {
@@ -480,13 +451,14 @@ void _validateCatalogEntry(OperationContext* opCtx,
         const std::string indexName = indexEntry->descriptor()->indexName();
 
         Status status =
-            index_key_validate::validateIndexSpecFieldNames(indexEntry->descriptor()->infoObj());
+            index_key_validate::validateIndexSpec(opCtx, indexEntry->descriptor()->infoObj())
+                .getStatus();
         if (!status.isOK()) {
             results->valid = false;
             results->errors.push_back(
-                fmt::format("The index specification for index '{}' contains invalid field names. "
-                            "{}. Run the 'collMod' command on the collection without any arguments "
-                            "to remove the invalid index options",
+                fmt::format("The index specification for index '{}' contains invalid fields. {}. "
+                            "Run the 'collMod' command on the collection without any arguments "
+                            "to fix the invalid index options",
                             indexName,
                             status.reason()));
         }
@@ -622,6 +594,7 @@ Status validate(OperationContext* opCtx,
                 const NamespaceString& nss,
                 ValidateMode mode,
                 RepairMode repairMode,
+                const AdditionalOptions& additionalOptions,
                 ValidateResults* results,
                 BSONObjBuilder* output,
                 bool logDiagnostics) {
@@ -629,7 +602,7 @@ Status validate(OperationContext* opCtx,
 
     // This is deliberately outside of the try-catch block, so that any errors thrown in the
     // constructor fail the cmd, as opposed to returning OK with valid:false.
-    ValidateState validateState(opCtx, nss, mode, repairMode, logDiagnostics);
+    ValidateState validateState(opCtx, nss, mode, repairMode, additionalOptions, logDiagnostics);
 
     const auto replCoord = repl::ReplicationCoordinator::get(opCtx);
     // Check whether we are allowed to read from this node after acquiring our locks. If we are

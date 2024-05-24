@@ -414,6 +414,16 @@ struct __wt_connection_stats {
     int64_t cache_eviction_queue_empty;
     int64_t cache_eviction_queue_not_empty;
     int64_t cache_eviction_server_evicting;
+    int64_t cache_eviction_server_skip_dirty_pages_during_checkpoint;
+    int64_t cache_eviction_server_skip_metatdata_with_history;
+    int64_t cache_eviction_server_skip_pages_last_running;
+    int64_t cache_eviction_server_skip_pages_retry;
+    int64_t cache_eviction_server_skip_unwanted_pages;
+    int64_t cache_eviction_server_skip_trees_too_many_active_walks;
+    int64_t cache_eviction_server_skip_checkpointing_trees;
+    int64_t cache_eviction_server_skip_trees_stick_in_cache;
+    int64_t cache_eviction_server_skip_trees_eviction_disabled;
+    int64_t cache_eviction_server_skip_trees_not_useful_before;
     int64_t cache_eviction_server_slept;
     int64_t cache_eviction_slow;
     int64_t cache_eviction_walk_leaf_notfound;
@@ -562,6 +572,7 @@ struct __wt_connection_stats {
     int64_t cursor_prev_skip_total;
     int64_t cursor_skip_hs_cur_position;
     int64_t cursor_search_near_prefix_fast_paths;
+    int64_t cursor_bulk_count;
     int64_t cursor_cached_count;
     int64_t cursor_insert_bulk;
     int64_t cursor_cache;
@@ -793,6 +804,7 @@ struct __wt_connection_stats {
     int64_t txn_prepared_updates_committed;
     int64_t txn_prepared_updates_key_repeated;
     int64_t txn_prepared_updates_rolledback;
+    int64_t txn_read_race_prepare_commit;
     int64_t txn_checkpoint_snapshot_acquired;
     int64_t txn_rollback_oldest_pinned;
     int64_t txn_prepare;
@@ -1089,6 +1101,7 @@ struct __wt_dsrc_stats {
     int64_t tiered_work_units_dequeued;
     int64_t tiered_work_units_created;
     int64_t tiered_retention;
+    int64_t txn_read_race_prepare_commit;
     int64_t txn_checkpoint_snapshot_acquired;
     int64_t txn_read_race_prepare_update;
     int64_t txn_rts_hs_stop_older_than_newer_start;

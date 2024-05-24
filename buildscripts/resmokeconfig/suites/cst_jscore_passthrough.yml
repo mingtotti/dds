@@ -859,6 +859,11 @@ selector:
   - jstests/fle2/create_encrypted_collection.js
   - jstests/fle2/implicit_schema_validation.js
 
+  # SDBDDS-251
+  - jstests/core/group_lookup_with_canonical_query_prefix.js
+  - jstests/core/nested_or_duplicate_predicates_index_scan.js
+  - jstests/core/query/internal_strip_invalid_assignment.js
+  - jstests/core/match_with_and_or_lockstep_enumeration.js
 
 executor:
   archive:

@@ -35,6 +35,7 @@
 
 #include "mongo/db/curop.h"
 
+#include "mongo/util/duration.h"
 #include <iomanip>
 
 #include "mongo/bson/mutable/document.h"
@@ -739,6 +740,15 @@ void CurOp::reportState(OperationContext* opCtx, BSONObjBuilder* builder, bool t
         builder->append("dataThroughputAverage", *_debug.dataThroughputAverage);
     }
 
+    if (auto start = _waitForWriteConcernStart.load(); start > 0) {
+        auto end = _waitForWriteConcernEnd.load();
+        auto elapsedTimeTotal =
+            duration_cast<Microseconds>(debug().waitForWriteConcernDurationMillis);
+        elapsedTimeTotal += computeElapsedTimeTotal(start, end);
+        builder->append("waitForWriteConcernDurationMillis",
+                        durationCount<Milliseconds>(elapsedTimeTotal));
+    }
+
     uint64_t allocatedSize = 0, releasedSize = 0;
     getMemoryCounters(allocatedSize, releasedSize);
     builder->append("memoryAllocatedSize", (int64_t)allocatedSize);
@@ -863,6 +873,10 @@ void OpDebug::report(OperationContext* opCtx,
         pAttrs->add("prepareConflictDuration", prepareConflictDurationMillis);
     }
 
+    if (totalOplogSlotDurationMicros > Microseconds::zero()) {
+        pAttrs->add("totalOplogSlotDuration", totalOplogSlotDurationMicros);
+    }
+
     if (dataThroughputLastSecond) {
         pAttrs->add("dataThroughputLastSecondMBperSec", *dataThroughputLastSecond);
     }
@@ -970,6 +984,10 @@ void OpDebug::report(OperationContext* opCtx,
 
     if (writeConcern && !writeConcern->usedDefaultConstructedWC) {
         pAttrs->add("writeConcern", writeConcern->toBSON());
+    }
+
+    if (waitForWriteConcernDurationMillis > Milliseconds::zero()) {
+        pAttrs->add("waitForWriteConcernDuration", waitForWriteConcernDurationMillis);
     }
 
     if (storageStats) {
@@ -1158,6 +1176,11 @@ void OpDebug::append(OperationContext* opCtx,
 
     if (!curop.getPlanSummary().empty()) {
         b.append("planSummary", curop.getPlanSummary());
+    }
+
+    if (totalOplogSlotDurationMicros > Microseconds::zero()) {
+        b.appendNumber("totalOplogSlotDurationMicros",
+                       durationCount<Microseconds>(totalOplogSlotDurationMicros));
     }
 
     if (!execStats.isEmpty()) {
@@ -1474,6 +1497,13 @@ std::function<BSONObj(ProfileFilter::Args)> OpDebug::appendStaged(StringSet requ
     addIfNeeded("planSummary", [](auto field, auto args, auto& b) {
         if (!args.curop.getPlanSummary().empty()) {
             b.append(field, args.curop.getPlanSummary());
+        }
+    });
+
+    addIfNeeded("totalOplogSlotDurationMicros", [](auto field, auto args, auto& b) {
+        if (args.op.totalOplogSlotDurationMicros > Nanoseconds::zero()) {
+            b.appendNumber(field,
+                           durationCount<Microseconds>(args.op.totalOplogSlotDurationMicros));
         }
     });
 

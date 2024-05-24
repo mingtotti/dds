@@ -34,6 +34,7 @@
 #include "mongo/db/catalog/collection_uuid_mismatch.h"
 #include "mongo/db/concurrency/exception_util.h"
 #include "mongo/db/db_raii.h"
+#include "mongo/db/op_observer.h"
 #include "mongo/db/s/reshard_collection_coordinator.h"
 #include "mongo/logv2/log.h"
 #include "mongo/s/grid.h"
@@ -41,6 +42,62 @@
 
 
 namespace mongo {
+
+namespace {
+
+void notifyChangeStreamsOnReshardCollectionComplete(OperationContext* opCtx,
+                                                    const NamespaceString& collNss,
+                                                    const ReshardCollectionCoordinatorDocument& doc,
+                                                    const UUID& reshardUUID) {
+
+    const std::string oMessage = str::stream()
+        << "Reshard collection " << collNss << " with shard key " << doc.getKey().toString();
+
+    BSONObjBuilder cmdBuilder;
+    tassert(6590800, "Did not set old collectionUUID", doc.getOldCollectionUUID());
+    tassert(6590801, "Did not set old ShardKey", doc.getOldShardKey());
+    UUID collUUID = *doc.getOldCollectionUUID();
+    cmdBuilder.append("reshardCollection", collNss.ns());
+    reshardUUID.appendToBuilder(&cmdBuilder, "reshardUUID");
+    cmdBuilder.append("shardKey", doc.getKey());
+    cmdBuilder.append("oldShardKey", *doc.getOldShardKey());
+
+    cmdBuilder.append("unique", doc.getUnique().get_value_or(false));
+    if (doc.getNumInitialChunks()) {
+        cmdBuilder.append("numInitialChunks", doc.getNumInitialChunks().get());
+    }
+    if (doc.getCollation()) {
+        cmdBuilder.append("collation", doc.getCollation().get());
+    }
+
+    if (doc.getZones()) {
+        BSONArrayBuilder zonesBSON(cmdBuilder.subarrayStart("zones"));
+        for (const auto& zone : *doc.getZones()) {
+            zonesBSON.append(zone.toBSON());
+        }
+        zonesBSON.doneFast();
+    }
+
+    auto const serviceContext = opCtx->getClient()->getServiceContext();
+
+    const auto cmd = cmdBuilder.obj();
+
+    writeConflictRetry(opCtx, "ReshardCollection", NamespaceString::kRsOplogNamespace.ns(), [&] {
+        AutoGetOplog oplogWrite(opCtx, OplogAccessMode::kWrite);
+        WriteUnitOfWork uow(opCtx);
+        serviceContext->getOpObserver()->onInternalOpMessage(opCtx,
+                                                             collNss,
+                                                             collUUID,
+                                                             BSON("msg" << oMessage),
+                                                             cmd,
+                                                             boost::none,
+                                                             boost::none,
+                                                             boost::none,
+                                                             boost::none);
+        uow.commit();
+    });
+}
+}  // namespace
 
 ReshardCollectionCoordinator::ReshardCollectionCoordinator(ShardingDDLCoordinatorService* service,
                                                            const BSONObj& initialState)
@@ -130,6 +187,20 @@ ExecutorFuture<void> ReshardCollectionCoordinator::_runImpl(
                     checkCollectionUUIDMismatch(opCtx, nss(), *coll, _doc.getCollectionUUID());
                 }
 
+                const auto cmOld = uassertStatusOK(
+                    Grid::get(opCtx)->catalogCache()->getShardedCollectionRoutingInfoWithRefresh(
+                        opCtx, nss()));
+
+                if (_persistCoordinatorDocument) {
+                    StateDoc newDoc(_doc);
+                    newDoc.setOldShardKey(cmOld.getShardKeyPattern().getKeyPattern().toBSON());
+                    newDoc.setOldCollectionUUID(cmOld.getUUID());
+                    _doc = _updateStateDocument(opCtx, std::move(newDoc));
+                } else {
+                    _doc.setOldShardKey(cmOld.getShardKeyPattern().getKeyPattern().toBSON());
+                    _doc.setOldCollectionUUID(cmOld.getUUID());
+                }
+
                 ConfigsvrReshardCollection configsvrReshardCollection(nss(), _doc.getKey());
                 configsvrReshardCollection.setDbName(nss().db());
                 configsvrReshardCollection.setUnique(_doc.getUnique());
@@ -150,6 +221,16 @@ ExecutorFuture<void> ReshardCollectionCoordinator::_runImpl(
                             configsvrReshardCollection.toBSON({}), opCtx->getWriteConcern()),
                         Shard::RetryPolicy::kIdempotent));
                 uassertStatusOK(Shard::CommandResponse::getEffectiveStatus(std::move(cmdResponse)));
+
+                // Report command completion to the oplog.
+                const auto cm = uassertStatusOK(
+                    Grid::get(opCtx)->catalogCache()->getShardedCollectionRoutingInfoWithRefresh(
+                        opCtx, nss()));
+
+                if (_doc.getOldCollectionUUID() && _doc.getOldCollectionUUID() != cm.getUUID()) {
+                    notifyChangeStreamsOnReshardCollectionComplete(
+                        opCtx, nss(), _doc, cm.getUUID());
+                }
             }))
         .onError([this, anchor = shared_from_this()](const Status& status) {
             LOGV2_ERROR(6206401,

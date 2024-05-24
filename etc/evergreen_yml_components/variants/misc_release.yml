@@ -8,12 +8,12 @@ buildvariants:
   - amazon2-test
   expansions:
     test_flags: >-
-      --excludeWithAnyTags=SERVER-34286,incompatible_with_amazon_linux
+      --excludeWithAnyTags=SERVER-34286,incompatible_with_amazon_linux,requires_latch_analyzer --enableEnterpriseTests=off
     push_path: linux
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: x86_64-amazon2
-    compile_flags: --ssl MONGO_DISTMOD=amazon2 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=amazon2 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
     multiversion_platform: amazon2
     multiversion_edition: targeted
     has_packages: true
@@ -25,6 +25,9 @@ buildvariants:
     large_distro_name: amazon2-large
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - amazon2-build
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - amazon2-build
   - name: .aggfuzzer .common
@@ -53,15 +56,13 @@ buildvariants:
 - name: enterprise-amazon2
   display_name: "Enterprise Amazon Linux 2"
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - amazon2-test
   expansions:
     additional_package_targets: archive-mongocryptd archive-mongocryptd-debug
     # TODO BUILD-13887 should fix uses_pykmip incompatibility.
     test_flags: >-
-      --excludeWithAnyTags=SERVER-34286,incompatible_with_amazon_linux,uses_pykmip
+      --excludeWithAnyTags=SERVER-34286,incompatible_with_amazon_linux,uses_pykmip,requires_latch_analyzer
     push_path: linux
     push_bucket: downloads.10gen.com
     push_name: linux
@@ -78,6 +79,9 @@ buildvariants:
     scons_cache_scope: shared
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - amazon2-build
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - amazon2-build
   - name: compile_integration_and_test_parallel_stream_TG
@@ -102,7 +106,6 @@ buildvariants:
   - name: .sharding .txns !.csrs
   - name: slow1_gen
   - name: snmp
-  - name: .stitch
   - name: .crypt
   - name: .publish_crypt
   - name: .publish
@@ -118,8 +121,8 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: aarch64-amazon2
-    compile_flags: --ssl MONGO_DISTMOD=amazon2 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
-    test_flags: --excludeWithAnyTags=incompatible_with_amazon_linux
+    compile_flags: --ssl MONGO_DISTMOD=amazon2 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
+    test_flags: --excludeWithAnyTags=incompatible_with_amazon_linux,requires_latch_analyzer --enableEnterpriseTests=off
     has_packages: true
     packager_script: packager.py
     packager_arch: aarch64
@@ -129,6 +132,9 @@ buildvariants:
     large_distro_name: amazon2-arm64-large
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - amazon2-arm64-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - amazon2-arm64-large
   - name: aggregation
@@ -155,8 +161,6 @@ buildvariants:
 - name: enterprise-amazon2-arm64
   display_name: "Enterprise Amazon Linux 2 arm64"
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - amazon2-arm64-small
   expansions:
@@ -168,7 +172,7 @@ buildvariants:
     compile_flags: --ssl MONGO_DISTMOD=amazon2 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
     crypt_task_compile_flags: SHLINKFLAGS_EXTRA="-Wl,-Bsymbolic -Wl,--no-gnu-unique" CCFLAGS="-fno-gnu-unique"
     # TODO BUILD-13887 should fix uses_pykmip incompatibility.
-    test_flags: --excludeWithAnyTags=incompatible_with_amazon_linux,requires_ldap_pool,uses_pykmip,requires_v4_0
+    test_flags: --excludeWithAnyTags=incompatible_with_amazon_linux,requires_ldap_pool,uses_pykmip,requires_v4_0,requires_latch_analyzer
     has_packages: true
     multiversion_platform: amazon2
     multiversion_edition: enterprise
@@ -182,6 +186,9 @@ buildvariants:
     scons_cache_scope: shared
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - amazon2-arm64-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - amazon2-arm64-large
   - name: compile_integration_and_test_parallel_stream_TG
@@ -254,7 +261,6 @@ buildvariants:
   - name: .sharding .txns
   - name: .sharding .common
   - name: snmp
-  - name: .stitch
   - name: .crypt
     distros:
     - amazon2-arm64-large
@@ -273,6 +279,202 @@ buildvariants:
   - name: vector_search_auth
   - name: vector_search_ssl
 
+- name: amazon2023
+  display_name: Amazon Linux 2023
+  cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
+  run_on:
+  - amazon2023.0-small
+  expansions:
+    push_path: linux
+    push_bucket: downloads.mongodb.org
+    push_name: linux
+    push_arch: x86_64-amazon2023
+    compile_flags: --ssl MONGO_DISTMOD=amazon2023 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_stable_gcc.vars --modules=
+    test_flags: --excludeWithAnyTags=incompatible_with_amazon_linux,requires_external_data_source,requires_latch_analyzer --enableEnterpriseTests=off
+    has_packages: true
+    packager_script: packager.py
+    packager_arch: x86_64
+    packager_distro: amazon2023
+    repo_edition: org
+    scons_cache_scope: shared
+    large_distro_name: amazon2023.0-large
+    compile_variant: amazon2023
+  tasks:
+  - name: compile_test_and_package_serial_TG
+    distros:
+    - amazon2023.0-large
+  - name: .aggfuzzer .common !.multiversion
+  - name: aggregation
+  - name: .auth !.audit !.multiversion
+  - name: causally_consistent_jscore_txns_passthrough
+  - name: .misc_js !.parallel
+  - name: .concurrency .common
+    distros:
+    - amazon2023.0-large
+  - name: concurrency_replication_causal_consistency_gen
+  - name: disk_wiredtiger
+  - name: .jscore .common
+  - name: .jstestfuzz .common
+  - name: libunwind_tests
+  - name: .logical_session_cache .one_sec
+  - name: replica_sets_gen
+  - name: .replica_sets .common
+  - name: .sharding .jscore !.wo_snapshot !.multi_stmt
+  - name: .sharding .common !.csrs !.multiversion
+  - name: .sharding .txns
+  - name: .ssl
+  - name: .stitch
+  - name: .publish
+  - name: generate_buildid_to_debug_symbols_mapping
+
+- name: enterprise-amazon2023
+  display_name: "Enterprise Amazon Linux 2023"
+  cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
+  run_on:
+  - amazon2023.0-small
+  expansions:
+    additional_package_targets: archive-mongocryptd archive-mongocryptd-debug archive-mh archive-mh-debug
+    push_path: linux
+    push_bucket: downloads.10gen.com
+    push_name: linux
+    push_arch: x86_64-enterprise-amazon2023
+    compile_flags: --ssl MONGO_DISTMOD=amazon2023 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_stable_gcc.vars --enterprise-features="audit,encryptdb,fcbis,fips,fle,hot_backups,inmemory,kerberos,vector_search,ldap,live_import,mongohouse,queryable,sasl,search,serverless"
+    crypt_task_compile_flags: SHLINKFLAGS_EXTRA="-Wl,-Bsymbolic -Wl,--no-gnu-unique" CCFLAGS="-fno-gnu-unique"
+    # TODO BUILD-13887 should fix uses_pykmip incompatibility.
+    test_flags: --excludeWithAnyTags=incompatible_with_amazon_linux,requires_ldap_pool,uses_pykmip,requires_v4_0,requires_external_data_source,requires_latch_analyzer
+    has_packages: true
+    multiversion_platform: amazon2023
+    multiversion_edition: enterprise
+    multiversion_architecture: x86_64
+    packager_script: packager_enterprise.py
+    packager_arch: x86_64
+    packager_distro: amazon2023
+    repo_edition: enterprise
+    scons_cache_scope: shared
+    compile_variant: enterprise-amazon2023
+  tasks:
+  - name: compile_test_and_package_serial_TG
+    distros:
+    - amazon2023.0-large
+  - name: .aggfuzzer .common !.multiversion
+  - name: aggregation
+  - name: audit
+  - name: .auth !.multiversion
+  - name: causally_consistent_jscore_txns_passthrough
+  - name: .encrypt !.aggregation
+  - name: .jscore .common
+  - name: .jstestfuzz .common
+  - name: libunwind_tests
+  - name: .logical_session_cache .one_sec
+  - name: noPassthrough_gen
+  - name: noPassthroughWithMongod_gen
+  - name: .replica_sets .common
+  - name: sasl
+  - name: serial_run
+  - name: .sharding .jscore !.wo_snapshot !.multi_stmt
+  - name: .sharding .txns !.csrs
+  - name: slow1_gen
+  - name: .publish
+  - name: generate_buildid_to_debug_symbols_mapping
+
+- name: amazon2023-arm64
+  display_name: Amazon Linux 2023 arm64
+  cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
+  run_on:
+  - amazon2023.0-arm64-small
+  expansions:
+    push_path: linux
+    push_bucket: downloads.mongodb.org
+    push_name: linux
+    push_arch: aarch64-amazon2023
+    compile_flags: --ssl MONGO_DISTMOD=amazon2023 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_stable_gcc.vars --modules=
+    test_flags: --excludeWithAnyTags=incompatible_with_amazon_linux,requires_external_data_source,requires_latch_analyzer --enableEnterpriseTests=off
+    has_packages: true
+    packager_script: packager.py
+    packager_arch: aarch64
+    packager_distro: amazon2023
+    repo_edition: org
+    scons_cache_scope: shared
+    large_distro_name: amazon2023.0-arm64-large
+    compile_variant: amazon2023-arm64
+  tasks:
+  - name: compile_test_and_package_serial_TG
+    distros:
+    - amazon2023.0-arm64-large
+  - name: aggregation
+  - name: .auth !.audit !.multiversion
+  - name: causally_consistent_jscore_txns_passthrough
+  - name: .misc_js !.parallel
+  - name: .concurrency .common
+    distros:
+    - amazon2023.0-arm64-large
+  - name: concurrency_replication_causal_consistency_gen
+  - name: disk_wiredtiger
+  - name: .jscore .common
+  - name: .jstestfuzz .common
+  - name: .logical_session_cache .one_sec
+  - name: replica_sets_gen
+  - name: .replica_sets .common
+  - name: .sharding .txns
+  - name: .sharding .common !.csrs !.multiversion
+  - name: .ssl
+  - name: .stitch
+  - name: .publish
+  - name: generate_buildid_to_debug_symbols_mapping
+
+- name: enterprise-amazon2023-arm64
+  display_name: "Enterprise Amazon Linux 2023 arm64"
+  cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
+  run_on:
+  - amazon2023.0-arm64-small
+  expansions:
+    additional_package_targets: archive-mongocryptd archive-mongocryptd-debug archive-mh archive-mh-debug
+    push_path: linux
+    push_bucket: downloads.10gen.com
+    push_name: linux
+    push_arch: aarch64-enterprise-amazon2023
+    compile_flags: --ssl MONGO_DISTMOD=amazon2023 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_stable_gcc.vars --enterprise-features="audit,encryptdb,fcbis,fips,fle,hot_backups,inmemory,kerberos,vector_search,ldap,live_import,mongohouse,queryable,sasl,search,serverless"
+    crypt_task_compile_flags: SHLINKFLAGS_EXTRA="-Wl,-Bsymbolic -Wl,--no-gnu-unique" CCFLAGS="-fno-gnu-unique"
+    # TODO BUILD-13887 should fix uses_pykmip incompatibility.
+    test_flags: --excludeWithAnyTags=incompatible_with_amazon_linux,requires_ldap_pool,uses_pykmip,requires_v4_0,requires_external_data_source,requires_latch_analyzer
+    has_packages: true
+    multiversion_platform: amazon2023
+    multiversion_edition: enterprise
+    multiversion_architecture: aarch64
+    packager_script: packager_enterprise.py
+    packager_arch: aarch64
+    packager_distro: amazon2023
+    repo_edition: enterprise
+    scons_cache_scope: shared
+    compile_variant: enterprise-amazon2023-arm64
+  tasks:
+  - name: compile_test_and_package_serial_TG
+    distros:
+    - amazon2023.0-arm64-large
+  - name: .aggfuzzer !.multiversion
+  - name: audit
+  - name: auth_audit_gen
+  - name: auth_gen
+  - name: causally_consistent_jscore_txns_passthrough
+  - name: .encrypt !.sharding !.replica_sets !.aggregation !.jscore
+  - name: external_auth
+  - name: external_auth_aws
+  - name: .jscore .common !.decimal !.sharding
+  - name: jsCore_txns_large_txns_format
+  - name: .jstestfuzz .common
+  - name: .logical_session_cache .one_sec
+  - name: replica_sets_auth_gen
+  - name: replica_sets_jscore_passthrough
+  - name: .replica_sets .multi_oplog
+  - name: sasl
+  - name: search
+  - name: search_auth
+  - name: search_ssl
+  - name: sharding_auth_audit_gen
+  - name: sharding_auth_gen
+  - name: .publish
+  - name: generate_buildid_to_debug_symbols_mapping
+
 - name: debian10
   display_name: Debian 10
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
@@ -283,7 +485,8 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: x86_64-debian10
-    compile_flags: --ssl MONGO_DISTMOD=debian10 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=debian10 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
+    test_flags: --enableEnterpriseTests=off --excludeWithAnyTags=requires_latch_analyzer
     multiversion_platform: linux_x86_64
     multiversion_edition: base
     multiversion_platform_42_or_later: debian10
@@ -297,6 +500,9 @@ buildvariants:
     large_distro_name: debian10-build
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - debian10-build
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - debian10-build
   - name: .aggfuzzer .common
@@ -324,8 +530,6 @@ buildvariants:
 - name: enterprise-debian10-64
   display_name: Enterprise Debian 10
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - debian10-test
   expansions:
@@ -347,8 +551,12 @@ buildvariants:
     repo_edition: enterprise
     scons_cache_scope: shared
     large_distro_name: debian10-build
+    test_flags: --excludeWithAnyTags=requires_latch_analyzer
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - debian10-build
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - debian10-build
   - name: .aggfuzzer .common
@@ -366,7 +574,6 @@ buildvariants:
   - name: sasl
   - name: sharding_auth_gen
   - name: snmp
-  - name: .stitch
   - name: .crypt
   - name: .publish_crypt
   - name: .publish
@@ -382,7 +589,8 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: x86_64-debian11
-    compile_flags: --ssl MONGO_DISTMOD=debian11 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=debian11 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
+    test_flags: --enableEnterpriseTests=off --excludeWithAnyTags=requires_latch_analyzer
     multiversion_platform: linux_x86_64
     multiversion_edition: base
     multiversion_platform_42_or_later: debian11
@@ -398,6 +606,9 @@ buildvariants:
   - name: compile_test_and_package_serial_TG
     distros:
     - debian11-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
+    distros:
+    - debian11-build
   - name: .aggfuzzer .common
   - name: aggregation
   - name: aggregation_auth
@@ -423,8 +634,6 @@ buildvariants:
 - name: enterprise-debian11-64
   display_name: Enterprise Debian 11
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - debian11-small
   expansions:
@@ -446,8 +655,12 @@ buildvariants:
     repo_edition: enterprise
     scons_cache_scope: shared
     large_distro_name: debian11-large
+    test_flags: --excludeWithAnyTags=requires_latch_analyzer
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - debian11-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - debian11-large
   - name: .aggfuzzer .common !.multiversion
@@ -462,7 +675,6 @@ buildvariants:
   - name: sasl
   - name: sharding_auth_gen
   - name: snmp
-  - name: .stitch
   - name: .crypt
   - name: .publish_crypt
   - name: .publish
@@ -478,7 +690,8 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: x86_64-rhel70
-    compile_flags: --ssl MONGO_DISTMOD=rhel70 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=rhel70 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
+    test_flags: --enableEnterpriseTests=off --excludeWithAnyTags=requires_latch_analyzer
     multiversion_platform: rhel70
     multiversion_edition: targeted
     has_packages: true
@@ -490,6 +703,9 @@ buildvariants:
     large_distro_name: rhel70
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - rhel70-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - rhel70-large
   - name: aggregation
@@ -522,7 +738,8 @@ buildvariants:
   run_on:
   - rhel76-test
   expansions:
-    compile_flags: --ssl MONGO_DISTMOD=rhel70 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=rhel70 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
+    test_flags: --enableEnterpriseTests=off --excludeWithAnyTags=requires_latch_analyzer
   tasks:
   - name: compile_and_archive_dist_test_then_package_TG
     distros:
@@ -539,11 +756,11 @@ buildvariants:
   expansions:
     resmoke_jobs_factor: 1
     disable_shared_scons_cache: true
-    compile_flags: MONGO_DISTMOD=rhel80 --opt=on -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: MONGO_DISTMOD=rhel80 --opt=on -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
     tooltags: ""
     build_mongoreplay: true
     test_flags: >-
-      --excludeWithAnyTags=requires_os_access
+      --excludeWithAnyTags=requires_os_access,requires_latch_analyzer --enableEnterpriseTests=off
   tasks:
   - name: compile_and_archive_dist_test_then_package_TG
     distros:
@@ -562,7 +779,8 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: x86_64-rhel80
-    compile_flags: --ssl MONGO_DISTMOD=rhel80 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=rhel80 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
+    test_flags: --enableEnterpriseTests=off --excludeWithAnyTags=requires_latch_analyzer
     multiversion_platform: rhel80
     multiversion_edition: targeted
     has_packages: true
@@ -574,6 +792,9 @@ buildvariants:
     large_distro_name: rhel80-build
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - rhel80-build
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - rhel80-build
   - name: aggregation
@@ -602,8 +823,6 @@ buildvariants:
 - name: enterprise-rhel-80-64-bit
   display_name: "Enterprise RHEL 8.0"
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - rhel80-small
   expansions: &enterprise-rhel-80-64-bit-expansions
@@ -627,8 +846,12 @@ buildvariants:
     target_resmoke_time: 10
     max_sub_suites: 3
     large_distro_name: rhel80-medium
+    test_flags: --excludeWithAnyTags=requires_latch_analyzer
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - rhel80-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - rhel80-large
   - name: compile_integration_and_test_parallel_stream_TG
@@ -696,7 +919,6 @@ buildvariants:
   - name: .sharding .txns
   - name: .sharding .common
   - name: snmp
-  - name: .stitch
   - name: .crypt
     distros:
     - rhel80-large
@@ -726,7 +948,7 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: aarch64-rhel82
-    compile_flags: --ssl MONGO_DISTMOD=rhel82 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=rhel82 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
     has_packages: true
     packager_script: packager.py
     packager_arch: aarch64
@@ -734,9 +956,12 @@ buildvariants:
     repo_edition: org
     scons_cache_scope: shared
     large_distro_name: rhel82-arm64-large
-    test_flags: --excludeWithAnyTags=requires_increased_memlock_limits
+    test_flags: --excludeWithAnyTags=requires_increased_memlock_limits,requires_latch_analyzer --enableEnterpriseTests=off
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - rhel82-arm64-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - rhel82-arm64-large
   - name: aggregation
@@ -763,8 +988,6 @@ buildvariants:
 - name: enterprise-rhel-82-arm64
   display_name: "Enterprise RHEL 8.2 arm64"
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - rhel82-arm64-small
   expansions:
@@ -781,8 +1004,12 @@ buildvariants:
     packager_distro: rhel82
     repo_edition: enterprise
     scons_cache_scope: shared
+    test_flags: --excludeWithAnyTags=requires_latch_analyzer
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - rhel82-arm64-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - rhel82-arm64-large
   - name: .aggfuzzer !.multiversion
@@ -808,7 +1035,6 @@ buildvariants:
   - name: sharding_auth_audit_gen
   - name: sharding_auth_gen
   - name: snmp
-  - name: .stitch
   - name: .crypt
     distros:
     - rhel82-arm64-large
@@ -829,7 +1055,8 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: x86_64-rhel90
-    compile_flags: --ssl MONGO_DISTMOD=rhel90 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=rhel90 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
+    test_flags: --enableEnterpriseTests=off --excludeWithAnyTags=requires_latch_analyzer
     multiversion_platform: rhel90
     multiversion_edition: targeted
     has_packages: true
@@ -841,6 +1068,9 @@ buildvariants:
     large_distro_name: rhel90-large
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - rhel90-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - rhel90-large
   - name: aggregation
@@ -869,8 +1099,6 @@ buildvariants:
 - name: enterprise-rhel-90-64-bit
   display_name: "Enterprise RHEL 9.0"
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - rhel90-small
   expansions: &enterprise-rhel-90-64-bit-expansions
@@ -889,8 +1117,12 @@ buildvariants:
     packager_distro: rhel90
     repo_edition: enterprise
     scons_cache_scope: shared
+    test_flags: --excludeWithAnyTags=requires_latch_analyzer
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - rhel90-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - rhel90-large
   - name: compile_build_tools_next_TG
@@ -932,7 +1164,6 @@ buildvariants:
   - name: sharding_auth_audit_gen
   - name: sharding_auth_gen
   - name: snmp
-  - name: .stitch
   - name: .crypt
   - name: .publish_crypt
   - name: unittest_shell_hang_analyzer_gen
@@ -953,7 +1184,8 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: aarch64-rhel90
-    compile_flags: --ssl MONGO_DISTMOD=rhel90 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=rhel90 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
+    test_flags: --enableEnterpriseTests=off --excludeWithAnyTags=requires_latch_analyzer
     has_packages: true
     packager_script: packager.py
     packager_arch: aarch64
@@ -963,6 +1195,9 @@ buildvariants:
     large_distro_name: rhel90-arm64-large
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - rhel90-arm64-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - rhel90-arm64-large
   - name: aggregation
@@ -989,8 +1224,6 @@ buildvariants:
 - name: enterprise-rhel-90-arm64
   display_name: "Enterprise RHEL 9.0 arm64"
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - rhel90-arm64-small
   expansions:
@@ -1007,8 +1240,12 @@ buildvariants:
     packager_distro: rhel90
     repo_edition: enterprise
     scons_cache_scope: shared
+    test_flags: --excludeWithAnyTags=requires_latch_analyzer
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - rhel90-arm64-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - rhel90-arm64-large
   - name: .aggfuzzer !.multiversion
@@ -1034,7 +1271,6 @@ buildvariants:
   - name: sharding_auth_audit_gen
   - name: sharding_auth_gen
   - name: snmp
-  - name: .stitch
   - name: .crypt
     distros:
     - rhel90-arm64-large
@@ -1055,7 +1291,7 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: x86_64-suse12
-    compile_flags: --ssl MONGO_DISTMOD=suse12 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=suse12 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
     multiversion_platform: suse12
     multiversion_edition: targeted
     has_packages: true
@@ -1064,10 +1300,13 @@ buildvariants:
     packager_distro: suse12
     repo_edition: org
     scons_cache_scope: shared
-    test_flags: --excludeWithAnyTags=requires_increased_memlock_limits
+    test_flags: --excludeWithAnyTags=requires_increased_memlock_limits,requires_latch_analyzer --enableEnterpriseTests=off
     large_distro_name: suse12-sp5-large
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - suse12-sp5-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - suse12-sp5-large
   - name: .aggfuzzer .common
@@ -1097,8 +1336,6 @@ buildvariants:
 - name: enterprise-suse12-64
   display_name: Enterprise SLES 12
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - suse12-sp5-small
   expansions:
@@ -1117,8 +1354,12 @@ buildvariants:
     packager_distro: suse12
     repo_edition: enterprise
     scons_cache_scope: shared
+    test_flags: --excludeWithAnyTags=requires_latch_analyzer
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - suse12-sp5-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - suse12-sp5-large
   - name: .aggfuzzer .common
@@ -1133,7 +1374,6 @@ buildvariants:
   - name: sasl
   - name: sharding_auth_gen
   - name: snmp
-  - name: .stitch
   - name: .crypt
     distros:
     - suse12-sp5-large
@@ -1144,8 +1384,6 @@ buildvariants:
 - name: enterprise-suse15-64
   display_name: Enterprise SLES 15
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - suse15-test
   expansions:
@@ -1162,8 +1400,12 @@ buildvariants:
     packager_distro: suse15
     repo_edition: enterprise
     scons_cache_scope: shared
+    test_flags: --excludeWithAnyTags=requires_latch_analyzer
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - suse15-build
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - suse15-build
   - name: .aggfuzzer .common !.multiversion
@@ -1178,7 +1420,6 @@ buildvariants:
   - name: sasl
   - name: sharding_auth_gen
   - name: snmp
-  - name: .stitch
   - name: .crypt
   - name: .publish_crypt
   - name: .publish
@@ -1194,7 +1435,7 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: x86_64-suse15
-    compile_flags: --ssl MONGO_DISTMOD=suse15 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=suse15 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
     multiversion_platform: linux_x86_64
     multiversion_edition: base
     multiversion_platform_42_or_later: suse15
@@ -1205,10 +1446,13 @@ buildvariants:
     packager_distro: suse15
     repo_edition: org
     scons_cache_scope: shared
-    test_flags: --excludeWithAnyTags=requires_increased_memlock_limits
+    test_flags: --excludeWithAnyTags=requires_increased_memlock_limits,requires_latch_analyzer --enableEnterpriseTests=off
     large_distro_name: suse15-build
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - suse15-build
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - suse15-build
   - name: .aggfuzzer .common !.multiversion
@@ -1243,10 +1487,10 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: x86_64-ubuntu1804
-    compile_flags: --ssl --ocsp-stapling=off MONGO_DISTMOD=ubuntu1804 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl --ocsp-stapling=off MONGO_DISTMOD=ubuntu1804 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
     multiversion_platform: ubuntu1804
     multiversion_edition: targeted
-    test_flags: --excludeWithAnyTags=requires_ocsp_stapling
+    test_flags: --excludeWithAnyTags=requires_ocsp_stapling,requires_latch_analyzer --enableEnterpriseTests=off
     has_packages: true
     packager_script: packager.py
     packager_arch: x86_64
@@ -1256,6 +1500,9 @@ buildvariants:
     large_distro_name: ubuntu1804-build
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - ubuntu1804-build
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - ubuntu1804-build
   - name: .aggfuzzer .common
@@ -1288,8 +1535,6 @@ buildvariants:
 - name: enterprise-ubuntu1804-64
   display_name: Enterprise Ubuntu 18.04
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - ubuntu1804-test
   stepback: false
@@ -1303,7 +1548,7 @@ buildvariants:
     crypt_task_compile_flags: SHLINKFLAGS_EXTRA="-Wl,-Bsymbolic -Wl,--no-gnu-unique" CCFLAGS="-fno-gnu-unique"
     multiversion_platform: ubuntu1804
     multiversion_edition: enterprise
-    test_flags: --excludeWithAnyTags=requires_ocsp_stapling
+    test_flags: --excludeWithAnyTags=requires_ocsp_stapling,requires_latch_analyzer
     has_packages: true
     packager_script: packager_enterprise.py
     packager_arch: x86_64
@@ -1313,6 +1558,9 @@ buildvariants:
     large_distro_name: ubuntu1804-build
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - ubuntu1804-build
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - ubuntu1804-build
   - name: compile_build_tools_next_TG
@@ -1353,8 +1601,6 @@ buildvariants:
 - name: enterprise-ubuntu1804-arm64
   display_name: Enterprise Ubuntu 18.04 arm64
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - ubuntu1804-arm64-build
   expansions:
@@ -1365,7 +1611,7 @@ buildvariants:
     push_arch: aarch64-enterprise-ubuntu1804
     compile_flags: --ssl --ocsp-stapling=off MONGO_DISTMOD=ubuntu1804 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
     crypt_task_compile_flags: SHLINKFLAGS_EXTRA="-Wl,-Bsymbolic -Wl,--no-gnu-unique" CCFLAGS="-fno-gnu-unique"
-    test_flags: --excludeWithAnyTags=requires_ocsp_stapling
+    test_flags: --excludeWithAnyTags=requires_ocsp_stapling,requires_latch_analyzer
     resmoke_jobs_max: 4 # Avoid starting too many mongod's on ARM test servers
     has_packages: true
     packager_script: packager_enterprise.py
@@ -1379,6 +1625,7 @@ buildvariants:
     scons_cache_scope: shared
   tasks:
   - name: compile_test_and_package_serial_TG
+  - name: compile_test_and_package_parallel_unittest_stream_TG
   - name: aggregation
   - name: aggregation_wildcard_fuzzer_gen
   - name: .auth !.audit !.multiversion !.jscore
@@ -1396,7 +1643,6 @@ buildvariants:
   - name: sharding_gen
   - name: sharding_jscore_passthrough
   - name: .ssl
-  - name: .stitch
   - name: .crypt
   - name: .publish_crypt
   - name: .publish
@@ -1412,8 +1658,8 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: aarch64-ubuntu1804
-    compile_flags: --ssl --ocsp-stapling=off MONGO_DISTMOD=ubuntu1804 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
-    test_flags: --excludeWithAnyTags=requires_ocsp_stapling
+    compile_flags: --ssl --ocsp-stapling=off MONGO_DISTMOD=ubuntu1804 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
+    test_flags: --excludeWithAnyTags=requires_ocsp_stapling,requires_latch_analyzer --enableEnterpriseTests=off
     resmoke_jobs_max: 8 # Avoid starting too many mongod's on ARM test servers
     has_packages: true
     packager_script: packager.py
@@ -1427,6 +1673,7 @@ buildvariants:
     scons_cache_scope: shared
   tasks:
   - name: compile_test_and_package_serial_TG
+  - name: compile_test_and_package_parallel_unittest_stream_TG
   - name: jsCore
   - name: replica_sets_jscore_passthrough
   - name: .publish
@@ -1443,7 +1690,7 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: x86_64-ubuntu2204
-    compile_flags: --ssl MONGO_DISTMOD=ubuntu2204 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=ubuntu2204 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
     multiversion_platform: ubuntu2204
     multiversion_edition: targeted
     has_packages: true
@@ -1453,9 +1700,12 @@ buildvariants:
     repo_edition: org
     scons_cache_scope: shared
     large_distro_name: ubuntu2204-large
-    test_flags: --excludeWithAnyTags=requires_increased_memlock_limits
+    test_flags: --excludeWithAnyTags=requires_increased_memlock_limits,requires_latch_analyzer --enableEnterpriseTests=off
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - ubuntu2204-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - ubuntu2204-large
   - name: .aggfuzzer .common !.multiversion
@@ -1491,7 +1741,8 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: x86_64-ubuntu2004
-    compile_flags: --ssl MONGO_DISTMOD=ubuntu2004 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=ubuntu2004 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
+    test_flags: --enableEnterpriseTests=off --excludeWithAnyTags=requires_latch_analyzer
     multiversion_platform: ubuntu2004
     multiversion_edition: targeted
     has_packages: true
@@ -1503,6 +1754,9 @@ buildvariants:
     large_distro_name: ubuntu2004-large
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - ubuntu2004-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - ubuntu2004-large
   - name: .aggfuzzer .common !.multiversion
@@ -1530,8 +1784,6 @@ buildvariants:
 - name: enterprise-ubuntu2004-64
   display_name: Enterprise Ubuntu 20.04
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - ubuntu2004-small
   stepback: false
@@ -1552,8 +1804,12 @@ buildvariants:
     repo_edition: enterprise
     scons_cache_scope: shared
     large_distro_name: ubuntu2004-large
+    test_flags: --excludeWithAnyTags=requires_latch_analyzer
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - ubuntu2004-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - ubuntu2004-large
   - name: .crypt
@@ -1581,8 +1837,6 @@ buildvariants:
 - name: enterprise-ubuntu2204-64
   display_name: Enterprise Ubuntu 22.04
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - ubuntu2204-small
   stepback: false
@@ -1603,8 +1857,12 @@ buildvariants:
     repo_edition: enterprise
     scons_cache_scope: shared
     large_distro_name: ubuntu2204-large
+    test_flags: --excludeWithAnyTags=requires_latch_analyzer
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - ubuntu2204-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - ubuntu2204-large
   - name: .crypt
@@ -1632,8 +1890,6 @@ buildvariants:
 - name: enterprise-ubuntu2004-arm64
   display_name: Enterprise Ubuntu 20.04 arm64
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - ubuntu2004-arm64-large
   expansions:
@@ -1655,8 +1911,10 @@ buildvariants:
     multiversion_architecture_42_or_later: aarch64
     multiversion_edition: enterprise
     scons_cache_scope: shared
+    test_flags: --excludeWithAnyTags=requires_latch_analyzer
   tasks:
   - name: compile_test_and_package_serial_TG
+  - name: compile_test_and_package_parallel_unittest_stream_TG
   - name: aggregation
   - name: aggregation_wildcard_fuzzer_gen
   - name: .auth !.audit !.multiversion !.jscore
@@ -1674,7 +1932,6 @@ buildvariants:
   - name: sharding_gen
   - name: sharding_jscore_passthrough
   - name: .ssl
-  - name: .stitch
   - name: .crypt
   - name: .publish_crypt
   - name: .publish
@@ -1690,7 +1947,8 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: aarch64-ubuntu2004
-    compile_flags: --ssl MONGO_DISTMOD=ubuntu2004 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=ubuntu2004 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
+    test_flags: --enableEnterpriseTests=off --excludeWithAnyTags=requires_latch_analyzer
     resmoke_jobs_max: 8 # Avoid starting too many mongod's on ARM test servers
     has_packages: true
     packager_script: packager.py
@@ -1704,6 +1962,7 @@ buildvariants:
     scons_cache_scope: shared
   tasks:
   - name: compile_test_and_package_serial_TG
+  - name: compile_test_and_package_parallel_unittest_stream_TG
   - name: jsCore
   - name: replica_sets_jscore_passthrough
   - name: .publish
@@ -1713,8 +1972,6 @@ buildvariants:
 - name: enterprise-ubuntu2204-arm64
   display_name: Enterprise Ubuntu 22.04 arm64
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - ubuntu2204-arm64-large
   expansions:
@@ -1736,8 +1993,10 @@ buildvariants:
     multiversion_architecture_42_or_later: aarch64
     multiversion_edition: enterprise
     scons_cache_scope: shared
+    test_flags: --excludeWithAnyTags=requires_latch_analyzer
   tasks:
   - name: compile_test_and_package_serial_TG
+  - name: compile_test_and_package_parallel_unittest_stream_TG
   - name: aggregation
   - name: aggregation_wildcard_fuzzer_gen
   - name: .auth !.audit !.multiversion !.jscore
@@ -1755,7 +2014,6 @@ buildvariants:
   - name: sharding_gen
   - name: sharding_jscore_passthrough
   - name: .ssl
-  - name: .stitch
   - name: .crypt
   - name: .publish_crypt
   - name: .publish
@@ -1771,7 +2029,8 @@ buildvariants:
     push_bucket: downloads.mongodb.org
     push_name: linux
     push_arch: aarch64-ubuntu2204
-    compile_flags: --ssl MONGO_DISTMOD=ubuntu2204 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    compile_flags: --ssl MONGO_DISTMOD=ubuntu2204 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars --modules=
+    test_flags: --enableEnterpriseTests=off --excludeWithAnyTags=requires_latch_analyzer
     resmoke_jobs_max: 8 # Avoid starting too many mongod's on ARM test servers
     has_packages: true
     packager_script: packager.py
@@ -1785,6 +2044,7 @@ buildvariants:
     scons_cache_scope: shared
   tasks:
   - name: compile_test_and_package_serial_TG
+  - name: compile_test_and_package_parallel_unittest_stream_TG
   - name: jsCore
   - name: replica_sets_jscore_passthrough
   - name: .publish
@@ -1807,15 +2067,18 @@ buildvariants:
     multiversion_platform_44_or_later: windows
     multiversion_edition: base
     content_type: application/zip
-    compile_flags: --ssl MONGO_DISTMOD=windows -j$(bc <<< "$(grep -c '^processor' /proc/cpuinfo) / 1.5") --win-version-min=win10
+    compile_flags: --ssl MONGO_DISTMOD=windows -j$(bc <<< "$(grep -c '^processor' /proc/cpuinfo) / 1.5") --win-version-min=win10 --modules=
     num_scons_link_jobs_available: 0.25
     python: '/cygdrive/c/python/python37/python.exe'
     ext: zip
     scons_cache_scope: shared
     large_distro_name: windows-vsCurrent-large
-    test_flags: &windows_common_test_excludes --excludeWithAnyTags=incompatible_with_windows_tls
+    test_flags: &windows_common_test_excludes --excludeWithAnyTags=incompatible_with_windows_tls,requires_latch_analyzer --enableEnterpriseTests=off
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - windows-vsCurrent-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - windows-vsCurrent-large
   - name: .aggfuzzer
@@ -1850,8 +2113,6 @@ buildvariants:
 - name: enterprise-windows
   display_name: "Enterprise Windows"
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - windows-vsCurrent-small
   expansions:
@@ -1877,6 +2138,9 @@ buildvariants:
     exec_timeout_secs: 14400 # 3 hour timeout
   tasks:
   - name: compile_test_and_package_serial_TG
+    distros:
+    - windows-vsCurrent-large
+  - name: compile_test_and_package_parallel_unittest_stream_TG
     distros:
     - windows-vsCurrent-large
   - name: .aggfuzzer
@@ -1909,7 +2173,6 @@ buildvariants:
   - name: .sharding .txns
   - name: .sharding .common !.csrs
   - name: .ssl
-  - name: .stitch
   - name: .updatefuzzer
   - name: push
 
@@ -1922,45 +2185,28 @@ buildvariants:
   run_on:
   - macos-1100
   expansions:
-    test_flags: --excludeWithAnyTags=incompatible_with_macos
+    test_flags: --excludeWithAnyTags=incompatible_with_macos,requires_latch_analyzer --enableEnterpriseTests=off
     push_path: osx
     push_bucket: downloads.mongodb.org
     push_name: macos
     push_arch: x86_64
     compile_env: DEVELOPER_DIR=/Applications/Xcode13.app
-    compile_flags: --ssl -j$(sysctl -n hw.logicalcpu) --libc++ --variables-files=etc/scons/xcode_macosx.vars
+    compile_flags: --ssl -j$(sysctl -n hw.logicalcpu) --libc++ --variables-files=etc/scons/xcode_macosx.vars --modules=
     resmoke_jobs_max: 6
   tasks:
   - name: compile_test_and_package_serial_TG
+  - name: compile_test_and_package_parallel_unittest_stream_TG
   - name: compile_build_tools_next_TG
-  - name: .aggregation !.auth !.encrypt !.unwind
+  - name: aggregation
   - name: auth_gen
-  - name: .causally_consistent !.sharding
-  - name: .change_streams !.secondary_reads
+  - name: change_streams
   - name: .misc_js
-  - name: .concurrency !.ubsan !.no_txns !.debug_only !.kill_terminate
   - name: disk_wiredtiger
-  - name: initial_sync_fuzzer_gen
-  - name: .jscore .common !.auth
-  - name: jsCore_txns_large_txns_format
-  - name: .jstestfuzz .causal
-  - name: .jstestfuzz .interrupt
-  - name: .jstestfuzz .common
-  - name: .jstestfuzz .session
+  - name: .jscore .common !.auth !.sharding
   - name: .logical_session_cache .one_sec
-  - name: .query_fuzzer
-  - name: .read_write_concern !.linearize
   - name: replica_sets_gen
-  - name: replica_sets_kill_secondaries_jscore_passthrough
-  - name: replica_sets_large_txns_format_gen
   - name: .replica_sets .common !.auth
-  - name: retryable_writes_jscore_passthrough_gen
-  - name: .rollbackfuzzer
-  - name: session_jscore_passthrough
-  - name: .sharding .jscore !.wo_snapshot !.multi_stmt
-  - name: .sharding .txns
   - name: .ssl
-  - name: .stitch
   - name: push
 
 - name: macos-arm64
@@ -1969,56 +2215,37 @@ buildvariants:
   run_on:
   - macos-1100-arm64
   expansions:
-    test_flags: --excludeWithAnyTags=incompatible_with_macos
+    test_flags: --excludeWithAnyTags=incompatible_with_macos,requires_latch_analyzer --enableEnterpriseTests=off
     push_path: osx
     push_bucket: downloads.mongodb.org
     push_name: macos
     push_arch: arm64
     compile_env: DEVELOPER_DIR=/Applications/Xcode13.app
-    compile_flags: --ssl -j$(sysctl -n hw.logicalcpu) --libc++ --variables-files=etc/scons/xcode_macosx_arm.vars
+    compile_flags: --ssl -j$(sysctl -n hw.logicalcpu) --libc++ --variables-files=etc/scons/xcode_macosx_arm.vars --modules=
     resmoke_jobs_max: 6
   tasks:
   - name: compile_test_and_package_serial_TG
+  - name: compile_test_and_package_parallel_unittest_stream_TG
   - name: compile_build_tools_next_TG
-  - name: .aggregation !.auth !.encrypt !.unwind
+  - name: aggregation
   - name: auth_gen
-  - name: .causally_consistent !.sharding
-  - name: .change_streams !.secondary_reads
+  - name: change_streams
   - name: .misc_js
-  - name: .concurrency !.ubsan !.no_txns !.debug_only !.kill_terminate
   - name: disk_wiredtiger
-  - name: initial_sync_fuzzer_gen
-  - name: .jscore .common !.auth
-  - name: jsCore_txns_large_txns_format
-  - name: .jstestfuzz .causal
-  - name: .jstestfuzz .interrupt
-  - name: .jstestfuzz .common
-  - name: .jstestfuzz .session
+  - name: .jscore .common !.auth !.sharding
   - name: .logical_session_cache .one_sec
-  - name: .query_fuzzer
-  - name: .read_write_concern !.linearize
   - name: replica_sets_gen
-  - name: replica_sets_kill_secondaries_jscore_passthrough
-  - name: replica_sets_large_txns_format_gen
   - name: .replica_sets .common !.auth
-  - name: retryable_writes_jscore_passthrough_gen
-  - name: .rollbackfuzzer
-  - name: session_jscore_passthrough
-  - name: .sharding .jscore !.wo_snapshot !.multi_stmt
-  - name: .sharding .txns
   - name: .ssl
-  - name: .stitch
   - name: push
 
 - name: enterprise-macos
   display_name: Enterprise macOS
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - macos-1100
   expansions:
-    test_flags: --excludeWithAnyTags=incompatible_with_macos,requires_gcm
+    test_flags: --excludeWithAnyTags=incompatible_with_macos,requires_gcm,requires_latch_analyzer
     additional_package_targets: archive-mongocryptd archive-mongocryptd-debug archive-mh archive-mh-debug
     push_path: osx
     push_bucket: downloads.10gen.com
@@ -2029,17 +2256,14 @@ buildvariants:
     resmoke_jobs_max: 6
   tasks:
   - name: compile_test_and_package_serial_TG
+  - name: compile_test_and_package_parallel_unittest_stream_TG
   - name: compile_build_tools_next_TG
   - name: audit
   - name: auth_audit_gen
-  - name: causally_consistent_jscore_txns_passthrough
   - name: .encrypt !.replica_sets !.sharding !.aggregation !.jscore
-  - name: .jscore .common !.decimal !.sharding
-  - name: .jstestfuzz .common
   - name: .logical_session_cache .one_sec
   - name: mqlrun
   - name: replica_sets_auth_gen
-  - name: replica_sets_jscore_passthrough
   - name: sasl
   - name: push
   - name: .crypt
@@ -2048,12 +2272,10 @@ buildvariants:
 - name: enterprise-macos-arm64
   display_name: Enterprise macOS arm64
   cron: "0 4 * * *" # From the ${project_nightly_cron} parameter.
-  modules:
-  - enterprise
   run_on:
   - macos-1100-arm64
   expansions:
-    test_flags: --excludeWithAnyTags=incompatible_with_macos,requires_gcm
+    test_flags: --excludeWithAnyTags=incompatible_with_macos,requires_gcm,requires_latch_analyzer
     additional_package_targets: archive-mongocryptd archive-mongocryptd-debug archive-mh archive-mh-debug
     push_path: osx
     push_bucket: downloads.10gen.com
@@ -2064,18 +2286,67 @@ buildvariants:
     resmoke_jobs_max: 6
   tasks:
   - name: compile_test_and_package_serial_TG
+  - name: compile_test_and_package_parallel_unittest_stream_TG
   - name: compile_build_tools_next_TG
   - name: audit
   - name: auth_audit_gen
-  - name: causally_consistent_jscore_txns_passthrough
-  - name: .encrypt !.replica_sets !.sharding !.aggregation !.jscore
   - name: .jscore .common !.decimal !.sharding
-  - name: .jstestfuzz .common
+  - name: fle
+  - name: fle2
   - name: .logical_session_cache .one_sec
   - name: mqlrun
   - name: replica_sets_auth_gen
-  - name: replica_sets_jscore_passthrough
   - name: sasl
   - name: push
   - name: .crypt
   - name: .publish_crypt
+
+- name: amazon-linux2-arm64-try-sbe-engine
+  display_name: Amazon Linux 2 arm64 Query Patch Only (trySbeEngine)
+  cron: "0 4 * * 0" # From the ${project_weekly_cron} parameter.
+  run_on:
+  - amazon2-arm64-small
+  expansions:
+    additional_package_targets: archive-mongocryptd archive-mongocryptd-debug archive-mh archive-mh-debug
+    push_path: linux
+    push_bucket: downloads.10gen.com
+    push_name: linux
+    push_arch: aarch64-enterprise-amazon2
+    compile_flags: --ssl MONGO_DISTMOD=amazon2 -j$(grep -c ^processor /proc/cpuinfo) --variables-files=etc/scons/mongodbtoolchain_v3_gcc.vars
+    crypt_task_compile_flags: SHLINKFLAGS_EXTRA="-Wl,-Bsymbolic -Wl,--no-gnu-unique" CCFLAGS="-fno-gnu-unique"
+    test_flags: >-
+      --mongodSetParameters="{featureFlagSbeFull: true}"
+      --excludeWithAnyTags=resource_intensive,incompatible_with_amazon_linux,sbe_incompatible
+    has_packages: true
+    multiversion_platform: amazon2
+    multiversion_edition: enterprise
+    multiversion_architecture: arm64
+    multiversion_architecture_42_or_later: aarch64
+    multiversion_skip_install_for_40: "true"
+    packager_script: packager_enterprise.py
+    packager_arch: aarch64
+    packager_distro: amazon2
+    repo_edition: enterprise
+    scons_cache_scope: shared
+    large_distro_name: amazon2-arm64-large
+  tasks:
+  - name: compile_and_archive_dist_test_then_package_TG
+    distros:
+    - amazon2-arm64-large
+  - name: aggregation_mongos_passthrough
+  - name: aggregation_sharded_collections_passthrough
+  - name: aggregation_one_shard_sharded_collections
+  - name: aggregation
+  - name: aggregation_disabled_optimization
+  - name: noPassthrough_gen
+  - name: noPassthroughWithMongod_gen
+  - name: jsCore
+    distros:
+    - amazon2-arm64-large
+  - name: replica_sets_jscore_passthrough_gen
+  - name: sharded_collections_jscore_passthrough_gen
+  - name: sharding_jscore_passthrough
+  - name: burn_in_tests_gen
+  - name: concurrency_gen
+  - name: concurrency_replication_gen
+  - name: concurrency_sharded_replication_gen
