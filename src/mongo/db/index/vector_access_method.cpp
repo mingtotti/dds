@@ -48,6 +48,7 @@
 #include "mongo/db/dbdirectclient.h"
 #include "mongo/db/index/expression_keys_private.h"
 #include "mongo/db/index/index_descriptor.h"
+#include "mongo/db/index/vector_index_gen.h"
 #include "mongo/db/index/vector_index_hnsw.h"
 #include "mongo/db/repl/storage_interface.h"
 #include "mongo/logv2/log.h"
@@ -576,6 +577,7 @@ Status VectorAccessMethod::BulkBuilderImpl::commit(OperationContext* opCtx) {
 ThreadPool::Options VectorAccessMethod::BulkBuilderImpl::_getThreadPoolOptions() {
     ThreadPool::Options options;
     options.poolName = "VectorIndexRebuild";
+    options.maxThreads = gVectorIndexBuildThreadCount.load();
     options.onCreateThread = [](const std::string& threadName) {
         Client::initThread(threadName.c_str());
     };

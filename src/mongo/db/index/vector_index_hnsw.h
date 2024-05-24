@@ -97,8 +97,10 @@ protected:
 
     std::string _dumpData(const void* data, size_t size);
 
-    hnswlib::tableint _insert(const std::unique_ptr<float[]> &vec, const RecordId& loc);
-    void _resize();
+    hnswlib::tableint _insert(const std::unique_ptr<float[]> &vec,
+                              const RecordId& loc,
+                              std::shared_lock<std::shared_mutex>& lock);
+    void _resize(size_t lastMaxElements);
 
     // created node ID, deleted node ID
     std::tuple<const HNSWNodeIDSet&, const HNSWNodeIDSet&> _getChangedNodeIDSet(OperationContext* opCtx);
@@ -108,6 +110,10 @@ protected:
     std::atomic<uint64_t> _innerVersion{0};
     Timestamp _oplogTimestamp;
     std::unique_ptr<HNSWIndex> _index;
+
+    // to protect resize session
+    std::mutex _resizeLock;
+
     std::shared_mutex _writeLock;
     std::shared_mutex _readLock;
 };

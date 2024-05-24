@@ -175,7 +175,8 @@ Status VectorIndexHNSW::insert(OperationContext* opCtx,
                                const std::unique_ptr<float[]> &vec,
                                const RecordId& loc,
                                const InsertDeleteOptions& options) {
-    hnswlib::tableint nodeID = _insert(vec, loc);
+    std::shared_lock<std::shared_mutex> sLock(_writeLock);
+    hnswlib::tableint nodeID = _insert(vec, loc, sLock);
     if (opCtx->recoveryUnit()->isActive()) {
         auto change = opCtx->recoveryUnit()->getUniqueChange<VectorIndexHNSWChange>();
         invariant(change);
@@ -194,7 +195,8 @@ Status VectorIndexHNSW::insert(OperationContext* opCtx,
 Status VectorIndexHNSW::insertForRebuild(OperationContext* opCtx,
                                          const std::unique_ptr<float[]> &vec,
                                          const RecordId& loc) {
-    hnswlib::tableint nodeID = _insert(vec, loc);
+    std::shared_lock<std::shared_mutex> sLock(_writeLock);
+    hnswlib::tableint nodeID = _insert(vec, loc, sLock);
     _index->setCreatedTS(nodeID, hnswlib::kMinTimestamp);
     return Status::OK();
 }
@@ -203,11 +205,8 @@ void VectorIndexHNSW::remove(OperationContext* opCtx,
                              const CollectionPtr& collection,
                              const RecordId& loc,
                              const InsertDeleteOptions& options) {
-    hnswlib::tableint nodeID = 0;
-    {
-        std::shared_lock<std::shared_mutex> slock(_writeLock);
-        nodeID = _index->getInternalIdByLabel(loc.getLong());
-    }
+    std::shared_lock<std::shared_mutex> slock(_writeLock);
+    hnswlib::tableint nodeID = _index->getInternalIdByLabel(loc.getLong());
     if (opCtx->recoveryUnit()->isActive()) {
         auto change = opCtx->recoveryUnit()->getUniqueChange<VectorIndexHNSWChange>();
         invariant(change);
@@ -215,7 +214,7 @@ void VectorIndexHNSW::remove(OperationContext* opCtx,
     } else {
         _index->setDeletedTS(nodeID, hnswlib::kMinTimestamp);
     }
-    _innerVersion.fetch_add(1);
+    ++_innerVersion;
     if (MONGO_unlikely(afterRemoveHNSWVectorIndex.shouldFail())) {
         uassert(ErrorCodes::InternalError,
                 "FailPoint on afterRemoveHNSWVectorIndex", false);
@@ -230,10 +229,10 @@ Status VectorIndexHNSW::update(OperationContext* opCtx,
     const auto& [createdIDSet, deletedIDSet] = _getChangedNodeIDSet(opCtx);
     bool inplaceUpdate = false;
     hnswlib::tableint deletedNodeID = 0, createdNodeID = 0;
+    std::shared_lock<std::shared_mutex> sLock(_writeLock);
     while (true) {
         try
         {
-            std::shared_lock<std::shared_mutex> sLock(_writeLock);
             deletedNodeID = _index->getInternalIdByLabel(loc.getLong());
             if (opCtx->recoveryUnit()->isActive() &&
                 createdIDSet.count(deletedNodeID) > 0) {
@@ -248,7 +247,9 @@ Status VectorIndexHNSW::update(OperationContext* opCtx,
         }
         catch (HNSWIndex::resize_error &e)
         {
-            _resize();
+            sLock.unlock();
+            _resize(e.cur_max_elements_);
+            sLock.lock();
             continue;
         }
         break;
@@ -263,7 +264,7 @@ Status VectorIndexHNSW::update(OperationContext* opCtx,
             _index->setCreatedTS(createdNodeID, hnswlib::kMinTimestamp);
         }
     }
-    _innerVersion.fetch_add(1);
+    ++_innerVersion;
     if (MONGO_unlikely(afterUpdateHNSWVectorIndex.shouldFail())) {
         return Status(ErrorCodes::InternalError,
                       "FailPoint on afterUpdateHNSWVectorIndex");
@@ -430,7 +431,7 @@ void VectorIndexHNSW::truncate(OperationContext* opCtx,
     interface->truncateAll(opCtx).ignore();
     _index = _createIndex(_definition);
     uassert(ErrorCodes::InternalError, "Out of memory while building hnsw index", _index);
-    _innerVersion.fetch_add(1);
+    ++_innerVersion;
 }
 
 void VectorIndexHNSW::getStats(OperationContext* opCtx, MutableDocument& res) {
@@ -463,24 +464,30 @@ void VectorIndexHNSW::getStats(OperationContext* opCtx, MutableDocument& res) {
 
 void VectorIndexHNSW::commitForCreatedIDSet(const HNSWNodeIDSet& createdIDSet,
                                             const Timestamp& ts) {
+    std::shared_lock<std::shared_mutex> sLock(_writeLock);
     hnswlib::timestamp t = ts.asULL();
     for (auto nodeID : createdIDSet) {
         _index->setCreatedTS(nodeID, t);
     }
+    ++_innerVersion;
 }
 
 void VectorIndexHNSW::commitForDeletedIDSet(const HNSWNodeIDSet& deletedSet,
                                             const Timestamp& ts) {
+    std::shared_lock<std::shared_mutex> sLock(_writeLock);
     hnswlib::timestamp t = ts.asULL();
     for (auto nodeID : deletedSet) {
         _index->setDeletedTS(nodeID, t);
     }
+    ++_innerVersion;
 }
 
 void VectorIndexHNSW::rollbackForUpdatedIDMap(const HNSWNodeIDMap& updatedIDMap) {
+    std::shared_lock<std::shared_mutex> sLock(_writeLock);
     for (auto [label, nodeID] : updatedIDMap) {
         _index->setLabel(label, nodeID);
     }
+    ++_innerVersion;
 }
 
 std::tuple<const VectorIndexHNSW::HNSWNodeIDSet&, const VectorIndexHNSW::HNSWNodeIDSet&>
@@ -721,35 +728,41 @@ std::string VectorIndexHNSW::_dumpData(const void* data, size_t size) {
 }
 
 hnswlib::tableint VectorIndexHNSW::_insert(const std::unique_ptr<float[]> &vec,
-                                           const RecordId& loc) {
+                                           const RecordId& loc,
+                                           std::shared_lock<std::shared_mutex>& lock) {
     hnswlib::tableint nodeID = 0;
     while (true) {
-        try
-        {
-            std::shared_lock<std::shared_mutex> sLock(_writeLock);
+        try {
             nodeID = _index->addPoint(vec.get(), loc.getLong());
-        }
-        catch (HNSWIndex::resize_error &e)
-        {
-            _resize();
+        } catch (HNSWIndex::resize_error &e) {
+            lock.unlock();
+            _resize(e.cur_max_elements_);
+            lock.lock();
             continue;
         }
         break;
     }
-    _innerVersion.fetch_add(1);
+    ++_innerVersion;
     return nodeID;
 }
 
-void VectorIndexHNSW::_resize() {
+void VectorIndexHNSW::_resize(size_t lastMaxElements) {
+    std::unique_lock<std::mutex> lk(_resizeLock);
+    if (_index->getMaxElements() > lastMaxElements ||
+        _index->getMaxElements() > _index->getCurrentElementCount()) {
+        // already resize
+        return;
+    }
+
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
-    if (_index->getMaxElements() == _index->getCurrentElementCount()) {
-        if (_index->getMaxElements() < kResizeStep) {
-            _index->resizeIndex(_index->getMaxElements() << 1);
-        } else {
-            _index->resizeIndex(_index->getMaxElements() + kResizeStep);
-        }
+    size_t newSize = 0;
+    if (_index->getMaxElements() < kResizeStep) {
+        newSize = _index->getMaxElements() << 1;
+    } else {
+        newSize = _index->getMaxElements() + kResizeStep;
     }
+    _index->resizeIndex(newSize);
 }
 
 }  // namespace mongo

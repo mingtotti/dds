@@ -1375,7 +1375,14 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
     }
 
 
-    class resize_error : public std::exception {};
+    class resize_error : public std::exception {
+    public:
+        resize_error(size_t cur_max_elements)
+            : std::exception(), cur_max_elements_(cur_max_elements) {}
+
+    public:
+        size_t cur_max_elements_ = 0;
+    };
 
     tableint addPointToLevel(const void *data_point, labeltype label, int level) {
         tableint cur_c = 0;
@@ -1408,7 +1415,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
             }
 
             if (cur_element_count >= max_elements_) {
-                throw resize_error();
+                throw resize_error(max_elements_);
             }
 
             cur_c = cur_element_count;
