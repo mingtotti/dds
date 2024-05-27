@@ -135,6 +135,9 @@ void MultiIndexBlock::abortIndexBuild(OperationContext* opCtx,
             // This cleans up all index builds. Because that may need to write, it is done inside of
             // a WUOW. Nothing inside this block can fail, and it is made fatal if it does.
             for (size_t i = 0; i < _indexes.size(); i++) {
+                if (_indexes[i].bulk) {
+                    _indexes[i].bulk->onAbort(opCtx);
+                }
                 _indexes[i].block->fail(opCtx, collection.getWritableCollection());
             }
 

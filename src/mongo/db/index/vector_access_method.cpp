@@ -132,6 +132,8 @@ public:
 
     IndexStateInfo persistDataForShutdown() final;
 
+    virtual void onAbort(OperationContext* opCtx) final;
+
 private:
     ThreadPool::Options _getThreadPoolOptions();
 
@@ -485,6 +487,14 @@ IndexStateInfo VectorAccessMethod::BulkBuilderImpl::persistDataForShutdown() {
     IndexStateInfo stateInfo;
     stateInfo.setNumKeys(_keysInserted);
     return stateInfo;
+}
+
+void VectorAccessMethod::BulkBuilderImpl::onAbort(OperationContext* opCtx) {
+    if (_threadPoolStarted) {
+        _threadPool.shutdown();
+        _threadPool.join();
+        _threadPoolStarted = false;
+    }
 }
 
 Status VectorAccessMethod::BulkBuilderImpl::commit(

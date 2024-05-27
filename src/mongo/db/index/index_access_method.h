@@ -233,6 +233,8 @@ public:
          */
         virtual IndexStateInfo persistDataForShutdown() = 0;
 
+        virtual void onAbort(OperationContext* opCtx) {}
+
     protected:
         static void countNewBuildInStats();
         static void countResumedBuildInStats();
