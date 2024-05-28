@@ -668,8 +668,8 @@ function stop(){
 
         while true
         do
-            pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
             local is_stoping=`ps -ef | grep "${yaml}" | grep "\-\-shutdown"`
+            pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
             if [[ "${pid}" != "" && "${is_stoping}" == "" && "${mongo_type}" == "" ]]; then
                 echo "[ERROR] Failed to stop node \"${PORT}\"" >&2
                 restore_guard "${yaml}"
