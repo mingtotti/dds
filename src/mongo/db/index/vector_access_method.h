@@ -50,6 +50,7 @@ public:
     virtual bool needCache() const override {
         return true;
     }
+    virtual bool isCacheEmpty() const override;
     virtual void getStats(OperationContext* opCtx, MutableDocument& res) override;
 
     VectorIndexInterface::SearchResult searchKnn(OperationContext* opCtx, const VectorSearchSpec &request);
@@ -60,7 +61,8 @@ public:
 
     Status insertForRebuild(OperationContext* opCtx,
                             const BSONObj& obj,
-                            const RecordId& loc);
+                            const RecordId& loc,
+                            bool replaceOnDuplicated);
     Status optimizeForRebuild(OperationContext* opCtx);
 
     std::shared_ptr<VectorIndexInterface>& getInterface() {

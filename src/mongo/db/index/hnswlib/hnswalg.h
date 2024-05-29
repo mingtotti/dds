@@ -1156,7 +1156,10 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
     * Adds point. Updates the point if it is already in the index.
     * If replacement of deleted elements is enabled: replaces previously deleted point if any, updating it with new point
     */
-    tableint addPoint(const void *data_point, labeltype label, bool replace_deleted = false) {
+    tableint addPoint(const void *data_point,
+                      labeltype label,
+                      bool replace_deleted = false,
+                      bool replace_on_duplicated = false) {
         if ((allow_replace_deleted_ == false) && (replace_deleted == true)) {
             throw std::runtime_error("Replacement of deleted elements is disabled in constructor");
         }
@@ -1164,7 +1167,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         // lock all operations with element by label
         std::unique_lock <std::mutex> lock_label(getLabelOpMutex(label));
         if (!replace_deleted) {
-            return addPointToLevel(data_point, label, -1);
+            return addPointToLevel(data_point, label, -1, replace_on_duplicated);
         }
         // check if there is vacant place
         tableint internal_id_replaced;
@@ -1179,7 +1182,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         // if there is no vacant place then add or update point
         // else add point to vacant place
         if (!is_vacant_place) {
-            addPointToLevel(data_point, label, -1);
+            internal_id_replaced = addPointToLevel(data_point, label, -1, replace_on_duplicated);
         } else {
             // we assume that there are no concurrent operations on deleted element
             labeltype label_replaced = getExternalLabel(internal_id_replaced);
@@ -1384,30 +1387,25 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         size_t cur_max_elements_ = 0;
     };
 
-    tableint addPointToLevel(const void *data_point, labeltype label, int level) {
+    tableint addPointToLevel(const void *data_point, labeltype label, int level, bool replace_on_duplicated) {
         tableint cur_c = 0;
         tableint prev_node_id= 0;
         {
             // Checking if the element with the same label already exists
             // if so, updating it *instead* of creating a new element.
             std::unique_lock <std::mutex> lock_table(label_lookup_lock);
-            /* do not update already existed point
-            auto search = label_lookup_.find(label);
-            if (search != label_lookup_.end()) {
-                // Labels get from record for dds, should not be here
-                assert(0);
-                tableint existingInternalId = search->second;
-                if (allow_replace_deleted_) {
-                    if (isDeletedTSSet(existingInternalId)) {
-                        throw std::runtime_error("Can't use addPoint to update deleted elements if replacement of deleted elements is enabled.");
+            if (replace_on_duplicated) {
+                auto search = label_lookup_.find(label);
+                if (search != label_lookup_.end()) {
+                    tableint existingInternalId = search->second;
+                    bool needUpdate = 0 != memcmp(getDataByInternalId(existingInternalId), data_point, data_size_);
+                    lock_table.unlock();
+                    if (needUpdate) {
+                        updatePoint(data_point, existingInternalId, 1.0);
                     }
+                    return existingInternalId;
                 }
-                lock_table.unlock();
-
-                updatePoint(data_point, existingInternalId, 1.0);
-                return existingInternalId;
             }
-            */
 
             auto search = label_lookup_.find(label);
             if (search != label_lookup_.end()) {

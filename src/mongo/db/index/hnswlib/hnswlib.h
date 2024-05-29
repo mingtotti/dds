@@ -211,7 +211,10 @@ class SpaceInterface {
 template<typename dist_t>
 class AlgorithmInterface {
  public:
-    virtual tableint addPoint(const void *datapoint, labeltype label, bool replace_deleted = false) = 0;
+    virtual tableint addPoint(const void *data_point,
+                              labeltype label,
+                              bool replace_deleted = false,
+                              bool replace_on_duplicated = false) = 0;
 
     virtual std::priority_queue<std::pair<dist_t, labeltype>>
         searchKnn(const void*, size_t,

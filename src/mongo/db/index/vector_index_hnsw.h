@@ -50,7 +50,8 @@ public:
                           const InsertDeleteOptions& options) override;
     virtual Status insertForRebuild(OperationContext* opCtx,
                                     const std::unique_ptr<float[]> &vec,
-                                    const RecordId& loc) override;
+                                    const RecordId& loc,
+                                    bool replaceOnDuplicated) override;
     virtual Status optimizeForRebuild(OperationContext* opCtx) override;
 
     virtual void remove(OperationContext* opCtx,
@@ -82,6 +83,8 @@ public:
         return _oplogTimestamp;
     }
 
+
+    virtual bool isCacheEmpty() const override;
     virtual void getStats(OperationContext* opCtx, MutableDocument& res) override;
 
     void commitForCreatedIDSet(const HNSWNodeIDSet& createdIDSet,
@@ -100,7 +103,8 @@ protected:
 
     hnswlib::tableint _insert(const std::unique_ptr<float[]> &vec,
                               const RecordId& loc,
-                              std::shared_lock<std::shared_mutex>& lock);
+                              std::shared_lock<std::shared_mutex>& lock,
+                              bool replaceOnDuplicated);
     void _resize(size_t lastMaxElements);
 
     // created node ID, deleted node ID

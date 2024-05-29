@@ -176,7 +176,7 @@ Status VectorIndexHNSW::insert(OperationContext* opCtx,
                                const RecordId& loc,
                                const InsertDeleteOptions& options) {
     std::shared_lock<std::shared_mutex> sLock(_writeLock);
-    hnswlib::tableint nodeID = _insert(vec, loc, sLock);
+    hnswlib::tableint nodeID = _insert(vec, loc, sLock, false);
     if (opCtx->recoveryUnit()->isActive()) {
         auto change = opCtx->recoveryUnit()->getUniqueChange<VectorIndexHNSWChange>();
         invariant(change);
@@ -194,9 +194,10 @@ Status VectorIndexHNSW::insert(OperationContext* opCtx,
 
 Status VectorIndexHNSW::insertForRebuild(OperationContext* opCtx,
                                          const std::unique_ptr<float[]> &vec,
-                                         const RecordId& loc) {
+                                         const RecordId& loc,
+                                         bool replaceOnDuplicated) {
     std::shared_lock<std::shared_mutex> sLock(_writeLock);
-    hnswlib::tableint nodeID = _insert(vec, loc, sLock);
+    hnswlib::tableint nodeID = _insert(vec, loc, sLock, replaceOnDuplicated);
     _index->setCreatedTS(nodeID, hnswlib::kMinTimestamp);
     return Status::OK();
 }
@@ -439,6 +440,10 @@ void VectorIndexHNSW::truncate(OperationContext* opCtx,
     _index = _createIndex(_definition);
     uassert(ErrorCodes::InternalError, "Out of memory while building hnsw index", _index);
     ++_innerVersion;
+}
+
+bool VectorIndexHNSW::isCacheEmpty() const {
+    return _index->getCurrentElementCount() == 0;
 }
 
 void VectorIndexHNSW::getStats(OperationContext* opCtx, MutableDocument& res) {
@@ -736,11 +741,12 @@ std::string VectorIndexHNSW::_dumpData(const void* data, size_t size) {
 
 hnswlib::tableint VectorIndexHNSW::_insert(const std::unique_ptr<float[]> &vec,
                                            const RecordId& loc,
-                                           std::shared_lock<std::shared_mutex>& lock) {
+                                           std::shared_lock<std::shared_mutex>& lock,
+                                           bool replaceOnDuplicated) {
     hnswlib::tableint nodeID = 0;
     while (true) {
         try {
-            nodeID = _index->addPoint(vec.get(), loc.getLong());
+            nodeID = _index->addPoint(vec.get(), loc.getLong(), false, replaceOnDuplicated);
         } catch (HNSWIndex::resize_error &e) {
             lock.unlock();
             _resize(e.cur_max_elements_);

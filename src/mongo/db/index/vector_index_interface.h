@@ -60,7 +60,8 @@ public:
                             const InsertDeleteOptions& options) = 0;
     virtual Status insertForRebuild(OperationContext* opCtx,
                                     const std::unique_ptr<float[]> &vec,
-                                    const RecordId& loc) = 0;
+                                    const RecordId& loc,
+                                    bool replaceOnDuplicated) = 0;
     virtual Status optimizeForRebuild(OperationContext* opCtx) = 0;
     virtual void remove(OperationContext* opCtx,
                         const CollectionPtr& collection,
@@ -90,6 +91,7 @@ public:
 
     virtual Timestamp getLoadedTimestamp() = 0;
 
+    virtual bool isCacheEmpty() const = 0;
     virtual void getStats(OperationContext* opCtx, MutableDocument& res) = 0;
 
 protected:

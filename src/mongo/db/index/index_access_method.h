@@ -85,6 +85,9 @@ public:
     virtual bool needCache() const {
         return false;
     }
+    virtual bool isCacheEmpty() const {
+        return true;
+    }
     virtual void getStats(OperationContext* opCtx, MutableDocument& res) {}
 
     /**

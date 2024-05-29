@@ -139,6 +139,7 @@ private:
 
 private:
     VectorAccessMethod* _iam = nullptr;
+    bool _replaceOnDuplicated = true;
     int64_t _keysInserted = 0;
     std::mutex _statusMutex;
     Status _builderStatus = Status::OK();
@@ -254,6 +255,10 @@ void VectorAccessMethod::onFlush(OperationContext* opCtx) {
 void VectorAccessMethod::onBackup(OperationContext* opCtx) {
     _index->save(opCtx, _newInterface);
     SortedDataIndexAccessMethod::onBackup(opCtx);
+}
+
+bool VectorAccessMethod::isCacheEmpty() const {
+    return _index->isCacheEmpty();
 }
 
 void VectorAccessMethod::getStats(OperationContext* opCtx, MutableDocument& res) {
@@ -404,7 +409,8 @@ Status VectorAccessMethod::_rebuild(OperationContext* opCtx,
 
 Status VectorAccessMethod::insertForRebuild(OperationContext* opCtx,
                                             const BSONObj& obj,
-                                            const RecordId& loc) {
+                                            const RecordId& loc,
+                                            bool replaceOnDuplicated) {
     auto data = _generateVector(obj);
     if (!data.isOK()) {  // Change report error code for create index operation
         auto status = data.getStatus();
@@ -419,7 +425,7 @@ Status VectorAccessMethod::insertForRebuild(OperationContext* opCtx,
         }
         return status;
     }
-    return _index->insertForRebuild(opCtx, data.getValue(), loc);
+    return _index->insertForRebuild(opCtx, data.getValue(), loc, replaceOnDuplicated);
 }
 
 Status VectorAccessMethod::optimizeForRebuild(OperationContext* opCtx) {
@@ -511,6 +517,9 @@ Status VectorAccessMethod::BulkBuilderImpl::insert(OperationContext* opCtx,
                                                    const BSONObj& obj,
                                                    const RecordId& loc) {
     if (!_threadPoolStarted) {
+        if (_iam->needCache()) {
+            _replaceOnDuplicated = !_iam->isCacheEmpty();
+        }
         _threadPool.startup();
         _threadPoolStarted = true;
     }
@@ -536,7 +545,7 @@ Status VectorAccessMethod::BulkBuilderImpl::insert(OperationContext* opCtx,
             return;
         }
         auto opCtx = Client::getCurrent()->getOperationContext();
-        status = _iam->insertForRebuild(opCtx, recordData, recordID);
+        status = _iam->insertForRebuild(opCtx, recordData, recordID, _replaceOnDuplicated);
         if (!status.isOK()) {
             std::unique_lock<std::mutex> lock(_statusMutex);
             if (_builderStatus.isOK()) {
