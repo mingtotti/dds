@@ -375,24 +375,32 @@ function start(){
             exec_cmd_with_pid "${command} &"
         fi
         sleep 3
-        #local is_not_init_mongos=`ps -ef | grep -w "${JOB_PIDS[0]}" | grep mongos | wc -l`
-        if [ "${JOB_PIDS[0]}" == "" ]; then
-            pid=`ps -ef | grep "${yaml}" | grep -v "grep" | awk '{print $2}'`
-            if [ "${pid}" == "" ]; then
-                echo "[ERROR] Failed to start node \"${PORT}\"" >&2
-                remove_guard "${yaml}"
-                exit 7
+        local time=3
+        while true
+        do
+            #local is_not_init_mongos=`ps -ef | grep -w "${JOB_PIDS[0]}" | grep mongos | wc -l`
+            if [ "${JOB_PIDS[0]}" == "" ]; then
+                pid=`ps -ef | grep "${yaml}" | grep -v "grep" | awk '{print $2}'`
+                if [ "${pid}" == "" ]; then
+                    echo "[ERROR] Failed to start node \"${PORT}\"" >&2
+                    remove_guard "${yaml}"
+                    exit 7
+                else
+                    echo "[INFO] \"${PORT}\" is successfully started"
+                fi
+                break
+            elif [ `ps -ef | grep -w "${JOB_PIDS[0]}" | grep -v "grep" | grep -E "mongos|mongod" | wc -l` -gt 1 ]; then
+                # exit with code 7 if time is greater or equal then 30
+                test $time -ge 30 && echo "[WARNING] \"${PORT}\" may be an waiting node" && exit 7
+                sleep 1
+                time=$((time + 1))
             else
+                wait ${JOB_PIDS[0]}
+                test $? -ne 0 && echo "[ERROR] Failed to start node \"${PORT}\"" >&2 && remove_guard "${yaml}" && exit 7
                 echo "[INFO] \"${PORT}\" is successfully started"
+                break
             fi
-        elif [ `ps -ef | grep -w "${JOB_PIDS[0]}" | grep -v "grep" | grep -E "mongos|mongod" | wc -l` -gt 1 ]; then
-            echo "[WARNING] \"${PORT}\" may be an waiting node"
-            echo "[INFO] \"${PORT}\" is successfully started"
-        else
-            wait ${JOB_PIDS[0]}
-            test $? -ne 0 && echo "[ERROR] Failed to start node \"${PORT}\"" >&2 && remove_guard "${yaml}" && exit 7
-            echo "[INFO] \"${PORT}\" is successfully started"
-        fi
+        done
         return 0
     fi
     local mongos=()
