@@ -66,6 +66,7 @@ CGROUP_CPU=
 CGROUP_MEMORY_MB=
 CGROUP_CURRENT_CPU=
 CGROUP_CURRENT_MEMORY_MB=
+CGROUP_CURRENT_MEMORY_MB_SOFT=
 
 CONF_DEPLOYS_PATH=
 CONF_COMP_PATH=
@@ -368,7 +369,7 @@ function start(){
         else
             if [ -f "${CONF_LIMITS_PATH}/${PORT}.yaml" ]; then
                 load_limit ${PORT}
-                if [ ${CGROUP_CURRENT_CPU} -ne 0 ] || [ ${CGROUP_CURRENT_MEMORY_MB} -ne 0 ]; then
+                if [ ${CGROUP_CURRENT_CPU} -ne 0 ] || [ ${CGROUP_CURRENT_MEMORY_MB} -ne 0 ] || [ ${CGROUP_CURRENT_MEMORY_MB_SOFT} -ne 0 ]; then
                     echo "[ERROR] Failed to start node \"${PORT}\" with limits, cgroup tools are not installed" >&2 && exit 7
                 fi
             fi
@@ -583,7 +584,7 @@ function start_one(){
     else
         if [ -f "${CONF_LIMITS_PATH}/${port}.yaml" ]; then
             load_limit ${port}
-            if [ ${CGROUP_CURRENT_CPU} -ne 0 ] || [ ${CGROUP_CURRENT_MEMORY_MB} -ne 0 ]; then
+            if [ ${CGROUP_CURRENT_CPU} -ne 0 ] || [ ${CGROUP_CURRENT_MEMORY_MB} -ne 0 ] || [ ${CGROUP_CURRENT_MEMORY_MB_SOFT} -ne 0 ]; then
                 JOB_PIDS[$JOB_COUNT]=""
                 JOB_COUNT=$((JOB_COUNT + 1))
                 echo "[ERROR] Failed to start node \"${port}\" with limits, cgroup tools are not installed" >&2 && return 7
@@ -927,6 +928,7 @@ readonly LIST_LOG_TYPE="logtype"
 readonly LIST_LOG_PATH="logpath"
 readonly LIST_CPU="cpu_limit"
 readonly LIST_MEMORY="memory_limit"
+readonly LIST_MEMORY_SOFT="memory_soft_limit"
 readonly LIST_DEPLOY_VERSION="version"
 readonly LIST_DEPLOY_TAG="tag"
 
@@ -935,8 +937,8 @@ function print_list_fields(){
         printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-10s\n" \
                 $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH $LIST_DEPLOY_VERSION $LIST_DEPLOY_TAG
     else
-        printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %-30s %-10s %-10s\n" \
-                $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH $LIST_CPU $LIST_MEMORY $LIST_LOG_TYPE $LIST_LOG_PATH $LIST_DEPLOY_VERSION $LIST_DEPLOY_TAG
+        printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %-30s %-10s %-10s %-12s\n" \
+                $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH $LIST_CPU $LIST_MEMORY $LIST_LOG_TYPE $LIST_LOG_PATH $LIST_DEPLOY_VERSION $LIST_DEPLOY_TAG $LIST_MEMORY_SOFT
     fi
 }
 
@@ -1091,7 +1093,7 @@ function list_one(){
         printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath $deploy_version $deploy_tag
     else
         load_limit ${port}
-        printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %-30s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} $logtype $logpath $deploy_version $deploy_tag
+        printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %-30s %-10s %-10s %-12s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} $logtype $logpath $deploy_version $deploy_tag ${CGROUP_CURRENT_MEMORY_MB_SOFT}
     fi
 }
 
@@ -1841,13 +1843,18 @@ function set_cgroup(){
     local cgroup_name=$1
     local cpu_input=$2
     local memory_input=$3
+    local memory_soft_input=$4
     local cpu_quota="max"
     local memory_quota="max"
+    local memory_soft_quota="max"
     if [ ${cpu_input} -ne 0 ]; then
         cpu_quota=`expr ${cpu_input} \* 100000`
     fi
     if [ ${memory_input} -ne 0 ]; then
         memory_quota=`expr ${memory_input} \* 1024 \* 1024`
+    fi
+    if [ ${memory_soft_input} -ne 0 ]; then
+        memory_soft_quota=`expr ${memory_soft_input} \* 1024 \* 1024`
     fi
     if [ "${CGROUP_VERSION}" == "v1" ]; then
         if [ "${cpu_quota}" == "max" ]; then
@@ -1855,6 +1862,9 @@ function set_cgroup(){
         fi
         if [ "${memory_quota}" == "max" ]; then
             memory_quota=9223372036854771712
+        fi
+        if [ "${memory_soft_quota}" == "max" ]; then
+            memory_soft_quota=9223372036854771712
         fi
         # set cpu quota
         exec_cmd "cgset -r cpu.cfs_period_us=100000 ${cgroup_name}"
@@ -1867,10 +1877,16 @@ function set_cgroup(){
             echo "[WARNING] Failed to set CPU quota ${cpu_quota} for group ${cgroup_name}"
             return 1
         fi
-        # set memory quota
+        # set memory limit
         exec_cmd "cgset -r memory.limit_in_bytes=${memory_quota} ${cgroup_name}"
         if [ $? -ne 0 ]; then
-            echo "[WARNING] Failed to set memory quota ${memory_quota} for group ${cgroup_name}"
+            echo "[WARNING] Failed to set memory limit ${memory_quota} for group ${cgroup_name}"
+            return 1
+        fi
+        # set memory soft limit
+        exec_cmd "cgset -r memory.soft_limit_in_bytes=${memory_soft_quota} ${cgroup_name}"
+        if [ $? -ne 0 ]; then
+            echo "[WARNING] Failed to set memory soft limit ${memory_soft_quota} for group ${cgroup_name}"
             return 1
         fi
         # disable oom killer
@@ -1886,10 +1902,16 @@ function set_cgroup(){
             echo "[WARNING] Failed to set CPU quota ${cpu_quota} for group ${cgroup_name}"
             return 1
         fi
-        # set memory quota
+        # set memory limit
         exec_cmd "cgset -r memory.max=${memory_quota} ${cgroup_name}"
         if [ $? -ne 0 ]; then
-            echo "[WARNING] Failed to set memory quota ${memory_quota} for group ${cgroup_name}"
+            echo "[WARNING] Failed to set memory limit ${memory_quota} for group ${cgroup_name}"
+            return 1
+        fi
+        # set memory soft limit
+        exec_cmd "cgset -r memory.high=${memory_soft_quota} ${cgroup_name}"
+        if [ $? -ne 0 ]; then
+            echo "[WARNING] Failed to set memory soft limit ${memory_soft_quota} for group ${cgroup_name}"
             return 1
         fi
         # disable oom killer affects whole group
@@ -1909,6 +1931,7 @@ function create_cgroup(){
     local cgroup_name=$1
     local cpu_input=$2
     local memory_input=$3
+    local memory_soft_input=$4
     exec_cmd "cgcreate -t \"${DDS_USER}:${DDS_USER_GROUP}\" -a \"${DDS_USER}:${DDS_USER_GROUP}\" -s 1664 -g cpu:${cgroup_name} 1>/dev/null 2>&1"
     if [ $? -ne 0 ]; then
         echo "[WARNING] Failed to create cgroup cpu:${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
@@ -1919,7 +1942,7 @@ function create_cgroup(){
         echo "[WARNING] Failed to create cgroup memory:${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
         return 1
     fi
-    set_cgroup ${cgroup_name} ${cpu_input} ${memory_input}
+    set_cgroup ${cgroup_name} ${cpu_input} ${memory_input} ${memory_soft_input}
     if [ $? -ne 0 ]; then
         return 1
     fi
@@ -1944,6 +1967,7 @@ function load_limit(){
     local yaml="${CONF_LIMITS_PATH}/${port}.yaml"
     CGROUP_CURRENT_CPU=0
     CGROUP_CURRENT_MEMORY_MB=0
+    CGROUP_CURRENT_MEMORY_MB_SOFT=0
     ls "${yaml}" > /dev/null 2>&1
     if [ $? -eq 0 ]; then
         # file format
@@ -1957,6 +1981,10 @@ function load_limit(){
         if [ "${CGROUP_CURRENT_MEMORY_MB}" == "" ]; then
             CGROUP_CURRENT_MEMORY_MB=0
         fi
+        CGROUP_CURRENT_MEMORY_MB_SOFT=`grep -E "^ *memory-soft *: *" "${yaml}" | sed 's/ *memory-soft *: *\([0-9]*\) *$/\1/'`
+        if [ "${CGROUP_CURRENT_MEMORY_MB_SOFT}" == "" ]; then
+            CGROUP_CURRENT_MEMORY_MB_SOFT=0
+        fi
     fi
 }
 
@@ -1965,6 +1993,7 @@ function save_limit(){
     local yaml="${CONF_LIMITS_PATH}/${port}.yaml"
     local cpu=${2}
     local memory=${3}
+    local memory_soft=${4}
     exec_cmd "touch ${yaml}"
     if [ $? -ne 0 ]; then
         echo "[ERROR] Failed to create file \"${yaml}\"" >&2
@@ -1973,8 +2002,10 @@ function save_limit(){
     # file format
     # cpu: xxx
     # memory: xxx
+    # memory-soft: xxx
     echo "cpu: ${cpu}" > "${yaml}"
     echo "memory: ${memory}" >> "${yaml}"
+    echo "memory-soft: ${memory_soft}" >> "${yaml}"
     return 0
 }
 
@@ -2001,7 +2032,7 @@ function start_with_cgroup() {
     local command=${2}
     local silent=${3}
     load_limit ${port}
-    if [ ${CGROUP_CURRENT_CPU} -eq 0 ] && [ ${CGROUP_CURRENT_MEMORY_MB} -eq 0 ]; then
+    if [ ${CGROUP_CURRENT_CPU} -eq 0 ] && [ ${CGROUP_CURRENT_MEMORY_MB} -eq 0 ] && [ ${CGROUP_CURRENT_MEMORY_MB_SOFT} -eq 0 ]; then
         # no limit
         if [ "${silent}" == "true" ]; then
             exec_cmd_with_pid "${command} 1>/dev/null 2>&1 &"
@@ -2011,7 +2042,7 @@ function start_with_cgroup() {
     else
         # make sure cgroup exists
         local cgroup_name="sdb_dds/dds_${port}"
-        create_cgroup ${cgroup_name} ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB}
+        create_cgroup ${cgroup_name} ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} ${CGROUP_CURRENT_MEMORY_MB_SOFT}
         if [ $? -ne 0 ]; then
             JOB_PIDS[$JOB_COUNT]=""
             JOB_COUNT=$((JOB_COUNT + 1))
@@ -2030,8 +2061,8 @@ function start_with_cgroup() {
 
 function limit() {
     # check inputs
-    if [ "${CGROUP_CPU}" == "" -a "${CGROUP_MEMORY_MB}" == "" ]; then
-        echo "[ERROR] \"limit\" needs to be used with \"--cpu\" or \"--memory-mb\"" >&2 && exit 3
+    if [ "${CGROUP_CPU}" == "" -a "${CGROUP_MEMORY_MB}" == "" -a "${CGROUP_MEMORY_MB_SOFT}" == "" ]; then
+        echo "[ERROR] \"limit\" needs to be used with \"--cpu\", \"--memory-mb\" or \"--memory-mb-soft\"" >&2 && exit 3
     fi
     if [ "${CGROUP_CPU}" != "" ]; then
         check_cgroup_value "--cpu" ${CGROUP_CPU}
@@ -2040,6 +2071,10 @@ function limit() {
     if [ "${CGROUP_MEMORY_MB}" != "" ]; then
         check_cgroup_value "--memory-mb" ${CGROUP_MEMORY_MB}
         test $? -ne 0 && echo "[ERROR] Failed to check value --memory-mb" >&2 && exit 3
+    fi
+    if [ "${CGROUP_MEMORY_MB_SOFT}" != "" ]; then
+        check_cgroup_value "--memory-mb-soft" ${CGROUP_MEMORY_MB_SOFT}
+        test $? -ne 0 && echo "[ERROR] Failed to check value --memory-mb-soft" >&2 && exit 3
     fi
     # check cgroup tools
     if [ "${CGROUP_TOOLS}" == "false" ]; then
@@ -2084,8 +2119,15 @@ function limit_one(){
     if [ "${CGROUP_MEMORY_MB}" != "" ]; then
         CGROUP_CURRENT_MEMORY_MB=${CGROUP_MEMORY_MB}
     fi
+    if [ "${CGROUP_MEMORY_MB_SOFT}" != "" ]; then
+        CGROUP_CURRENT_MEMORY_MB_SOFT=${CGROUP_MEMORY_MB_SOFT}
+    fi
+    # compare soft limit and hard limit
+    if [ ${CGROUP_CURRENT_MEMORY_MB} -ne 0 -a ${CGROUP_CURRENT_MEMORY_MB_SOFT} -ne 0 -a ${CGROUP_CURRENT_MEMORY_MB_SOFT} -gt ${CGROUP_CURRENT_MEMORY_MB} ]; then
+        echo "[WARNING] The soft memory limit is greater than the hard memory limit for node \"${port}\"" >&2
+    fi
     # update limits on cgroup
-    create_cgroup "${cgroup_name}" ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB}
+    create_cgroup "${cgroup_name}" ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} ${CGROUP_CURRENT_MEMORY_MB_SOFT}
     if [ $? -ne 0 ]; then
         echo "[ERROR] Failed to set limit for node \"${port}\"" >&2
         return 1
@@ -2101,7 +2143,7 @@ function limit_one(){
         fi
     fi
     # save new settings to limit file
-    save_limit ${port} ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB}
+    save_limit ${port} ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} ${CGROUP_CURRENT_MEMORY_MB_SOFT}
     if [ $? -ne 0 ]; then
         echo "[ERROR] Failed to save limit for node \"${port}\"" >&2
         return 1
@@ -2154,7 +2196,7 @@ function unlimit_one(){
             return 1
         fi
         # unlimit cgroup
-        set_cgroup "${cgroup_name}" 0 0
+        set_cgroup "${cgroup_name}" 0 0 0
         if [ $? -ne 0 ]; then
             echo "[WARNING] Failed to set limit for node \"${port}\"" >&2
             return 1
@@ -2339,7 +2381,7 @@ function show_help(){
     echo "sdb_dds_ctl initrt <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--configdb=<\"REPLNAME/HOST:PORT[,HOST:PORT,...]\">]"
     echo "                   [--deploy-version=<VERSION>] [--deploy-tag=<TAG>]"
     echo "sdb_dds_ctl remove <--port=<PORT>>"
-    echo "sdb_dds_ctl limit <--port=<PORT>|--all> [--cpu=<CPU>] [--memory-mb=<MEMORY>]"
+    echo "sdb_dds_ctl limit <--port=<PORT>|--all> [--cpu=<CPU>] [--memory-mb=<MEMORY>] [--memory-mb-soft=<MEMORY>]"
     echo "sdb_dds_ctl unlimit <--port=<PORT>|--all>"
     echo "sdb_dds_ctl rotatelog [--logszlimitmb=<LOGSIZE>] [--lognumlimit=<LOGNUM>]"
     echo "sdb_dds_ctl switch <--port=<PORT>|--all> <--deploy-version=<VERSION>>"
@@ -2379,7 +2421,8 @@ function show_help(){
     echo "   [ --configdb ]                         used in \"initrt\", sepcify the config db replname, the host and the port of all nodes in the config db for router to use"
     echo "                                          the format like --configdb=\"REPLNAME/HOST:PORT[,HOST:PORT,...]\""
     echo "   [ --cpu ]                              used in \"limit\", declare the CPU cores used by node"
-    echo "   [ --memory-mb ]                        used in \"limit\", declare the memory limit used by node"
+    echo "   [ --memory-mb ]                        used in \"limit\", declare the memory hard limit used by node"
+    echo "   [ --memory-mb-soft ]                   used in \"limit\", declare the memory soft limit used by node"
     echo "   [ --logszlimitmb ]                     used in \"rotatelog\", log files that exceed the size limit will be rotated, default 256MB"
     echo "   [ --lognumlimit  ]                     used in \"rotatelog\", the oldest log files will be removed if the number of rotated log files exceeds the limit"
     echo "   [ --deploy-version ]                   used in \"switch|init|initdb|initrt|prune\", specify the version to switch, deploy or prune"
@@ -2400,6 +2443,7 @@ configsvr_first_use="true"
 allnodes_first_use="true"
 cpu_first_use="true"
 memory_mb_first_use="true"
+memory_mb_soft_first_use="true"
 logszlimitmb_first_use="true"
 lognumlimit_first_use="true"
 deploy_version_first_use="true"
@@ -2425,7 +2469,7 @@ function check_first_use(){
 PARAMETER_COUNT=$#
 test $# -eq 0 && { show_help && exit 1; }
 
-ARGS=`getopt -o hvl --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,logszlimitmb:,lognumlimit:,cpu:,memory-mb:,deploy-version:,deploy-tag:,help,version,long -n "${ME}" -- "$@"`
+ARGS=`getopt -o hvl --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,logszlimitmb:,lognumlimit:,cpu:,memory-mb:,memory-mb-soft:,deploy-version:,deploy-tag:,help,version,long -n "${ME}" -- "$@"`
 rc=$?
 test $rc -ne 0 && exit $rc
 
@@ -2505,6 +2549,10 @@ do
                                             ;;
         --memory-mb )                       CGROUP_MEMORY_MB="${2}"
                                             check_first_use "memory_mb"
+                                            shift 2
+                                            ;;
+        --memory-mb-soft )                  CGROUP_MEMORY_MB_SOFT="${2}"
+                                            check_first_use "memory_mb_soft"
                                             shift 2
                                             ;;
         --logszlimitmb )                    LOG_FILE_SZ_LIMIT_MB="${2}"

@@ -32,7 +32,10 @@
 
 namespace mongo::cgroup_util {
 
+void initCGroup();
 boost::optional<double> getCPUQuotaInCore();
 boost::optional<std::int64_t> getMemoryLimitInBytes();
+boost::optional<double> getCPUSoftQuotaInCore();
+boost::optional<std::int64_t> getMemorySoftLimitInBytes();
 
 }  // namespace mongo::cgroup_util

@@ -184,5 +184,16 @@ void logCommonStartupWarnings(const ServerGlobalParams& serverParams) {
                       "softMemoryLimitMB"_attr = softMemoryLimitMB,
                       "hardMemoryLimitMB"_attr = static_cast<double>(*hardMemoryLimit) / (1024 * 1024));
     }
+
+    // chcek between soft memory limit and hard memory limit
+    boost::optional<std::int64_t> softMemoryLimitCGroup = cgroup_util::getMemorySoftLimitInBytes();
+    if ((softMemoryLimitCGroup && *softMemoryLimitCGroup > 0) &&
+        (hardMemoryLimit && *hardMemoryLimit > 0) &&
+        (*hardMemoryLimit < *softMemoryLimitCGroup)) {
+        LOGV2_OPTIONS(7000061, {logv2::LogTag::kStartupWarnings},
+                      "The soft memory limit by cgroup exceeds the hard memory limit",
+                      "softMemoryLimitMB"_attr = static_cast<double>(*softMemoryLimitCGroup) / (1024 * 1024),
+                      "hardMemoryLimitMB"_attr = static_cast<double>(*hardMemoryLimit) / (1024 * 1024));
+    }
 }
 }  // namespace mongo

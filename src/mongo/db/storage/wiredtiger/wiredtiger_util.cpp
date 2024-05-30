@@ -1310,6 +1310,11 @@ size_t WiredTigerUtil::getCacheSizeMBWithMemoryLimitChecks(double requestedCache
     // check cache size against soft and hard memory limits
     std::uint64_t softMemoryLimitMB = gSoftMemoryLimitMB.load();
     boost::optional<std::int64_t> hardMemoryLimit = cgroup_util::getMemoryLimitInBytes();
+    boost::optional<std::int64_t> cgroupSoftMemoryLimit = cgroup_util::getMemorySoftLimitInBytes();
+    LOGV2_INFO(7000000, "Checking WiredTiger cache size against memory limits",
+               "cacheSizeMB"_attr = cacheMB,
+               "softMemoryLimitMB"_attr = softMemoryLimitMB,
+               "hardMemoryLimitMB"_attr = hardMemoryLimit);
     // check soft memory limit
     if (softMemoryLimitMB > 0 && softMemoryLimitMB < cacheMB) {
         LOGV2_OPTIONS(7000062, {logv2::LogTag::kStartupWarnings},
@@ -1325,6 +1330,15 @@ size_t WiredTigerUtil::getCacheSizeMBWithMemoryLimitChecks(double requestedCache
                       "The WiredTiger cache size exceeds the hard memory limit",
                       "cacheSizeMB"_attr = cacheMB,
                       "hardMemoryLimitMB"_attr = static_cast<double>(*hardMemoryLimit) / (1024 * 1024));
+    }
+    // check cgroup soft memory limit
+    if (cgroupSoftMemoryLimit &&
+        *cgroupSoftMemoryLimit > 0 &&
+        static_cast<std::uint64_t>(*cgroupSoftMemoryLimit) < cacheMB * 1024 * 1024) {
+        LOGV2_OPTIONS(7000063, {logv2::LogTag::kStartupWarnings},
+                      "The WiredTiger cache size exceeds the soft memory limit by cgroup",
+                      "cacheSizeMB"_attr = cacheMB,
+                      "softMemoryLimitMB"_attr = static_cast<double>(*cgroupSoftMemoryLimit) / (1024 * 1024));
     }
     return cacheMB;
 }

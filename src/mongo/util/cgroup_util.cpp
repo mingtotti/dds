@@ -27,12 +27,16 @@
  *    it in the license file.
  */
 
+#include <atomic>
 #include <cstring>
 #include <filesystem>
 #include <libcgroup.h>
+#include <mutex>
 
-#include "mongo/util/cgroup_util.h"
+#include "mongo/platform/atomic_word.h"
+#include "mongo/platform/mutex.h"
 #include "mongo/platform/process_id.h"
+#include "mongo/util/cgroup_util.h"
 
 namespace mongo::cgroup_util {
 
@@ -55,15 +59,7 @@ public:
     }
 
     ~CGroupGuard() {
-        _controller = nullptr;
-        if (_path) {
-            free(_path);
-            _path = nullptr;
-        }
-        if (_ptr) {
-            cgroup_free(&_ptr);
-            _ptr = nullptr;
-        }
+        _reset();
     }
 
     cg_version_t getVersion() {
@@ -76,9 +72,14 @@ public:
 
 protected:
     void _reset() {
-        if (_path) {
-            free(_path);
-            _path = nullptr;
+        _controller = nullptr;
+        if (_pidPath) {
+            free(_pidPath);
+            _pidPath = nullptr;
+        }
+        if (_cgroupPath) {
+            free(_cgroupPath);
+            _cgroupPath = nullptr;
         }
         if (_ptr) {
             cgroup_free(&_ptr);
@@ -87,25 +88,24 @@ protected:
         _version = cg_version_t::CGROUP_UNK;
     }
 
-    bool _initVersion(const char* controller) {
-        if (cgroup_get_controller_version(controller, &_version)) {
+    bool _initVersion(const char* controllerName) {
+        if (cgroup_get_controller_version(controllerName, &_version)) {
             return false;
         }
         return true;
     }
 
-    bool _initControllerPath(const char* controller) {
+    bool _initControllerPath(const char* controllerName) {
         FILE* pidFD = NULL;
         bool isUnified = (_version == CGROUP_V2);
-        char* path = NULL;
 
         pid_t pid = ProcessId::getCurrent().toNative();
 
-        if (asprintf(&path, "/proc/%d/cgroup", pid) <= 0) {
+        if (asprintf(&_pidPath, "/proc/%d/cgroup", pid) <= 0) {
             return false;
         }
 
-        pidFD = fopen(path, "re");
+        pidFD = fopen(_pidPath, "re");
         if (!pidFD) {
             return false;
         }
@@ -132,7 +132,7 @@ protected:
                         continue;
                     break;
                 }
-                _path = strdup(cgroupPath);
+                _cgroupPath = strdup(cgroupPath);
                 break;
             } else {
                 int ret = fscanf(pidFD, "%d:%[^:]:%4096s\n", &num, controllers, cgroupPath);
@@ -143,8 +143,8 @@ protected:
                 char* token = nullptr;
                 token = strtok_r(controllers, ",", &savedptr);
                 while (token) {
-                    if (strncmp(controller, token, strlen(controller) + 1) == 0) {
-                        _path = strdup(cgroupPath);
+                    if (strncmp(controllerName, token, strlen(controllerName) + 1) == 0) {
+                        _cgroupPath = strdup(cgroupPath);
                         break;
                     }
                     token = strtok_r(NULL, ",", &savedptr);
@@ -153,14 +153,14 @@ protected:
         }
 
         fclose(pidFD);
-        if (!_path) {
+        if (!_cgroupPath) {
             return false;
         }
         return true;
     }
 
     bool _initCGroup() {
-        _ptr = cgroup_new_cgroup(_path);
+        _ptr = cgroup_new_cgroup(_cgroupPath);
         if (!_ptr) {
             return false;
         }
@@ -171,7 +171,8 @@ protected:
     }
 
 private:
-    char* _path = nullptr;
+    char* _pidPath = nullptr;
+    char* _cgroupPath = nullptr;
     cgroup* _ptr = nullptr;
     cg_version_t _version = cg_version_t::CGROUP_UNK;
     cgroup_controller* _controller = nullptr;
@@ -179,12 +180,20 @@ private:
 
 }  // namespace
 
+void initCGroup() {
+    static bool s_isCGroupInited = false;
+    if (!s_isCGroupInited) {
+        cgroup_init();
+        s_isCGroupInited = true;
+    }
+}
+
 boost::optional<double> getCPUQuotaInCore() {
     CGroupGuard guard("cpu");
     cg_version_t version = guard.getVersion();
     cgroup_controller* controller = guard.getController();
     if (!controller) {
-        return {};
+        return boost::none;
     }
     double result = 0.0;
     bool isUnlimited = false;
@@ -235,7 +244,7 @@ boost::optional<double> getCPUQuotaInCore() {
         }
     }
     if (isUnlimited) {
-        return {};
+        return boost::none;
     }
     return result;
 }
@@ -245,7 +254,7 @@ boost::optional<std::int64_t> getMemoryLimitInBytes() {
     cg_version_t version = guard.getVersion();
     cgroup_controller* controller = guard.getController();
     if (!controller) {
-        return {};
+        return boost::none;
     }
 
     std::int64_t result = 0;
@@ -278,7 +287,54 @@ boost::optional<std::int64_t> getMemoryLimitInBytes() {
         }
     }
     if (isUnlimited) {
-        return {};
+        return boost::none;
+    }
+    return result;
+}
+
+boost::optional<double> getCPUSoftQuotaInCore() {
+    return boost::none;
+}
+
+boost::optional<std::int64_t> getMemorySoftLimitInBytes() {
+    CGroupGuard guard("memory");
+    cg_version_t version = guard.getVersion();
+    cgroup_controller* controller = guard.getController();
+    if (!controller) {
+        return boost::none;
+    }
+
+    std::int64_t result = 0;
+    bool isUnlimited = false;
+    switch (version) {
+        case CGROUP_V1: {
+            if (cgroup_get_value_int64(controller, "memory.soft_limit_in_bytes", &result)) {
+                // Failed to get value, assume unlimited
+                isUnlimited = true;
+            } else {
+                // For v1, a large value means unlimited
+                static constexpr int64_t max_bytes_on_v1 = 9000000000000000000;
+                if (result >= max_bytes_on_v1) {
+                    isUnlimited = true;
+                }
+            }
+            break;
+        }
+        case CGROUP_V2: {
+            if (cgroup_get_value_int64(controller, "memory.high", &result)) {
+                // Failed to get value, assume unlimited
+                isUnlimited = true;
+            }
+            break;
+        }
+        default: {
+            // Unknown cgroup version, assume unlimited
+            isUnlimited = true;
+            break;
+        }
+    }
+    if (isUnlimited) {
+        return boost::none;
     }
     return result;
 }
