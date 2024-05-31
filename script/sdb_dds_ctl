@@ -649,11 +649,13 @@ function stop(){
         test `echo "${pid}" | wc -l` -gt 1 && pid=`echo $pid` && is_uninit="true"
 
         prepare_remove_guard "${yaml}"
-        test $? -ne 0 && echo "[ERROR] Failed to stop node \"${PORT}\"" && return 8
+        rc=$?
+        test $rc -ne 0 && echo "[ERROR] Failed to stop node \"${PORT}\", reason: failed to prepare remove guard, rc: ${rc}" && return 8
 
         if [ "${STOP_BY_FORCE}" == "true" ]; then
             exec_cmd "kill -9 $pid > /dev/null 2>&1"
-            test $? -ne 0 && echo "[ERROR] Failed to stop node \"${PORT}\"" && restore_guard "${yaml}" && return 8
+            rc=$?
+            test $rc -ne 0 && echo "[ERROR] Failed to stop node \"${PORT}\", reason: failed to execute force stop command, rc: ${rc}" && restore_guard "${yaml}" && return 8
             echo "[INFO] \"${PORT}\" is successfully stopped"
             remove_guard "${yaml}"
             return 0
@@ -672,14 +674,14 @@ function stop(){
             exec_cmd "kill -15 $pid &"
         fi
         rc=$?
-        test $rc -ne 0 && echo "[ERROR] Failed to stop node \"${PORT}\"" >&2 && restore_guard "${yaml}" && return 8
+        test $rc -ne 0 && echo "[ERROR] Failed to stop node \"${PORT}\", reason: failed to execute stop command, rc: ${rc}" >&2 && restore_guard "${yaml}" && return 8
 
         while true
         do
             local is_stoping=`ps -ef | grep "${yaml}" | grep "\-\-shutdown"`
             pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
             if [[ "${pid}" != "" && "${is_stoping}" == "" && "${mongo_type}" == "" ]]; then
-                echo "[ERROR] Failed to stop node \"${PORT}\"" >&2
+                echo "[ERROR] Failed to stop node \"${PORT}\", reason: node is still running in pid ${pid}" >&2
                 restore_guard "${yaml}"
                 exit 8
             fi
@@ -824,8 +826,8 @@ function stop(){
         while true
         do
             local check_list=`ps -ef | grep "${CONF_LOCAL_PATH}/${local_port}.yaml" | grep -v "grep"`
-            local mongod_is_alive=`echo "${check_list}" | grep -v "\-\-shutdown"`
-            local mongod_is_stoping=`echo "${check_list}" | grep "\-\-shutdown"`
+            local mongod_is_alive=`echo "${check_list}" | grep -v "\-\-shutdown" | awk '{print $2}'`
+            local mongod_is_stoping=`echo "${check_list}" | grep "\-\-shutdown" | awk '{print $2}'`
             local is_mongos=`echo "${check_list}" | grep "mongos"`
             if [[ "${mongod_is_alive}" == "" ]]; then
                 echo "[INFO] \"${local_port}\" is successfully stopped"
@@ -834,7 +836,7 @@ function stop(){
                 break
             fi
             if [[ "${mongod_is_stoping}" == "" && "${mongod_is_alive}" != "" && "${is_mongos}" == "" ]]; then
-                echo "[ERROR] Failed to stop node \"${local_port}\"" >&2
+                echo "[ERROR] Failed to stop node \"${local_port}\", reason: node is still running in pid ${mongod_is_alive}" >&2
                 echo "[ERROR] Please check you user and run \"sdb_dds_ctl stop --port=${local_port}\" to get more informations" >&2
                 restore_guard "${CONF_LOCAL_PATH}/${local_port}.yaml"
                 rc=8
@@ -875,7 +877,8 @@ function stop_one(){
 
     if [ "${STOP_BY_FORCE}" == "true" ]; then
         exec_cmd "kill -9 $pid > /dev/null 2>&1"
-        test $? -ne 0 && echo "[ERROR] Failed to stop node \"${port}\"" >&2 && restore_guard "${yaml}" && return 8
+        rc=$?
+        test $rc -ne 0 && echo "[ERROR] Failed to stop node \"${port}\", reason: failed to execute force stop command, rc: ${rc}" >&2 && restore_guard "${yaml}" && return 8
         remove_guard "${yaml}"
         echo "[INFO] \"${port}\" is successfully stopped"
         return 0
