@@ -251,8 +251,7 @@ if (typeof _threadInject != "undefined") {
             // This test requires latches to be enabled, which isn't true for all variants.
             "latch_analyzer.js",
             "currentop_waiting_for_latch.js",
-            "basicPlus.js",
-            "basic.js"
+            "query/internal_strip_invalid_assignment.js"
         ]);
 
         // Get files, including files in subdirectories.
