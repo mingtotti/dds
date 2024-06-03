@@ -22,6 +22,7 @@
 #   19    failed to switch version for node
 #   20    failed to tag for node
 #   21    failed to prune deploy version binaries
+#   22    failed to get file lock
 
 ME=$(basename "$0")
 CONFIG_FILE=
@@ -2466,6 +2467,56 @@ function check_first_use(){
     fi
 }
 
+FLOCK_TIMEOUT=30
+FLOCK_GLOBAL_FD=
+FLOCK_GLOBAL_LOCKED="false"
+
+function entry_flock(){
+    local mode=$1
+    local need_lock="false"
+    if [[ ${mode} == "init" || \
+          ${mode} == "initdb" || \
+          ${mode} == "initrt" || \
+          ${mode} == "remove" || \
+          ${mode} == "start" || \
+          ${mode} == "stop" || \
+          ${mode} == "limit" || \
+          ${mode} == "unlimit" || \
+          ${mode} == "switch" || \
+          ${mode} == "tag" || \
+          ${mode} == "prune" ]]; then
+        need_lock="true"
+    fi
+    # create lock file
+    local lock_path=${INSTALL_PATH}/conf/locks
+    local lock_file=${lock_path}/sdb_dds_ctl.lock
+    if [ ! -f "${lock_file}" ]; then
+        exec_cmd "mkdir -p ${lock_path} && touch ${lock_file}"
+        test $? -ne 0 && echo "[ERROR] Failed to create file lock" >&2 && exit 22
+    fi
+    exec {FLOCK_GLOBAL_FD}>${lock_file}
+    # add trap to release lock
+    trap "exit_flock" EXIT
+    # lock
+    if [ "${need_lock}" == "true" ]; then
+        if flock -x -w ${FLOCK_TIMEOUT} ${FLOCK_GLOBAL_FD}; then
+            FLOCK_GLOBAL_LOCKED="true"
+        else
+            echo "[ERROR] Failed to get file lock" >&2
+            exit 22
+        fi
+    fi
+}
+
+function exit_flock(){
+    if [[ "${FLOCK_GLOBAL_LOCKED}" == "true" ]]; then
+        # unlock
+        flock -u ${FLOCK_GLOBAL_FD} 1>/dev/null 2>&1
+    fi
+    # close lock file
+    exec {FLOCK_GLOBAL_FD}<&-
+}
+
 ##################################
 #    main entry
 ##################################
@@ -2604,6 +2655,7 @@ check_path
 
 #process other argument
 MODE="${1}"
+entry_flock ${MODE}
 case "${MODE}" in
     init )      check_init
                 shift 1
@@ -2657,5 +2709,5 @@ case "${MODE}" in
                 ;;
 esac
 
-$MODE
+$MODE {FLOCK_GLOBAL_FD}<&-
 exit $?

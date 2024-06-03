@@ -200,7 +200,7 @@ def pack_dds(opt_mgr):
     os.makedirs(dds_path, mode=0o755)
 
     dirs = ['bin', 'conf/local', 'conf/guard', 'conf/limits', 'conf/deploys',
-            'lib', 'script', 'licenses']
+            'conf/locks', 'lib', 'script', 'licenses']
     for dir in dirs:
         os.makedirs(os.path.join(dds_path, dir), mode=0o755)
 
@@ -262,6 +262,11 @@ def pack_dds(opt_mgr):
         for file in files:
             file_path = os.path.join(root, file)
             os.chmod(file_path, 0o644)
+
+    # create lock file
+    lock_file = os.path.join(dds_path, 'conf', 'locks', 'sdb_dds_ctl.lock')
+    open(lock_file, 'w').close()
+    chmod(lock_file, '0644')
 
     # make tar file
     print_log("Start making dds tar file")
