@@ -304,7 +304,7 @@ function start_guard(){
 
     while true
     do
-        sleep 1
+        sleep 5
         check_cgroup
         get_guard_list
         keep_node_alive
