@@ -679,14 +679,9 @@ function stop(){
 
         while true
         do
-            local is_stoping=`ps -ef | grep "${yaml}" | grep "\-\-shutdown"`
+            local is_stoping=`ps -ef | grep "${yaml}" | grep "\-\-shutdown" | awk '{print $2}'`
             pid=`ps -ef | grep "${yaml}" | grep -v "grep" | grep -v "\-\-shutdown" | awk '{print $2}'`
-            if [[ "${pid}" != "" && "${is_stoping}" == "" && "${mongo_type}" == "" ]]; then
-                echo "[ERROR] Failed to stop node \"${PORT}\", reason: node is still running in pid ${pid}" >&2
-                restore_guard "${yaml}"
-                exit 8
-            fi
-            if [[ "${pid}" == "" ]]; then
+            if [[ "${pid}" == "" && "${is_stoping}" == "" ]]; then
                 echo "[INFO] \"${PORT}\" is successfully stopped"
                 remove_guard "${yaml}"
                 rc=$?
@@ -695,6 +690,12 @@ function stop(){
             sleep 1
             time=$((time + 1))
             if [ $time -eq $TIMEOUTLIMIT ]; then
+                if [ "${pid}" != "" ]; then
+                    echo "[WARNING] node \"${PORT}\" is still running in pid ${pid}" >&2
+                fi
+                if [ "${is_stoping}" != "" ]; then
+                    echo "[WARNING] node \"${PORT}\" is still stopping in pid ${is_stoping}" >&2
+                fi
                 echo "[WARNING] Stop node \"${PORT}\" takes a long time, please use \"sdb_dds_ctl list\" check whether the node is stopped" >&2
                 remove_guard "${yaml}"
                 rc=8
@@ -829,22 +830,19 @@ function stop(){
             local check_list=`ps -ef | grep "${CONF_LOCAL_PATH}/${local_port}.yaml" | grep -v "grep"`
             local mongod_is_alive=`echo "${check_list}" | grep -v "\-\-shutdown" | awk '{print $2}'`
             local mongod_is_stoping=`echo "${check_list}" | grep "\-\-shutdown" | awk '{print $2}'`
-            local is_mongos=`echo "${check_list}" | grep "mongos"`
-            if [[ "${mongod_is_alive}" == "" ]]; then
+            if [[ "${mongod_is_alive}" == "" && "${mongod_is_stoping}" == "" ]]; then
                 echo "[INFO] \"${local_port}\" is successfully stopped"
                 remove_guard "${CONF_LOCAL_PATH}/${local_port}.yaml"
                 time=0
                 break
             fi
-            if [[ "${mongod_is_stoping}" == "" && "${mongod_is_alive}" != "" && "${is_mongos}" == "" ]]; then
-                echo "[ERROR] Failed to stop node \"${local_port}\", reason: node is still running in pid ${mongod_is_alive}" >&2
-                echo "[ERROR] Please check you user and run \"sdb_dds_ctl stop --port=${local_port}\" to get more informations" >&2
-                restore_guard "${CONF_LOCAL_PATH}/${local_port}.yaml"
-                rc=8
-                time=0
-                break
-            fi
             if [ $time -eq $TIMEOUTLIMIT ]; then
+                if [ "${mongod_is_alive}" != "" ]; then
+                    echo "[WARNING] node \"${local_port}\" is still running in pid ${mongod_is_alive}" >&2
+                fi
+                if [ "${mongod_is_stoping}" != "" ]; then
+                    echo "[WARNING] node \"${local_port}\" is still stopping in pid ${mongod_is_stoping}" >&2
+                fi
                 echo "[WARNING] Stop node \"${local_port}\" takes a long time, please use \"sdb_dds_ctl list\" check whether the node is stopped" >&2
                 remove_guard "${CONF_LOCAL_PATH}/${local_port}.yaml"
                 rc=8
