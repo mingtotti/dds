@@ -1951,14 +1951,20 @@ function create_cgroup(){
 
 function remove_cgroup(){
     local cgroup_name=$1
+    local res=0
     # remove cgroup for user
-    exec_cmd "cgdelete -g cpu:${cgroup_name} -g memory:${cgroup_name} 1>/dev/null 2>&1"
-    local res=$?
-    # 96 means not exist
-    if [ ${res} -ne 0 -a ${res} -ne 96 ]; then
-        echo "[WARNING] Failed to remove cgroup ${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
-        return 1
+    exec_cmd "cgdelete -g cpu:${cgroup_name} 1>/dev/null 2>&1"
+    res=$?
+    # check return code, 96 means not exist, new version may return 93 for not exist
+    if [ ${res} -ne 0 -a ${res} -ne 96 -a ${res} -ne 93 ]; then
+        echo "[WARNING] Failed to remove cpu cgroup ${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}, rc: ${res}"
     fi
+    exec_cmd "cgdelete -g memory:${cgroup_name} 1>/dev/null 2>&1"
+    res=$?
+    if [ ${res} -ne 0 -a ${res} -ne 96 -a ${res} -ne 93 ]; then
+        echo "[WARNING] Failed to remove memory cgroup ${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}, rc: ${res}"
+    fi
+    # we can ignore errors
     return 0
 }
 
