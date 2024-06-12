@@ -173,11 +173,18 @@ env.Library(
     ],
 )
 
-env.Library(
+curOpEnv = env.Clone()
+if curOpEnv['MONGO_ALLOCATOR'] in ['tcmalloc', 'tcmalloc-experimental']:
+    curOpEnv.Append(
+        CPPDEFINES=[
+            'MONGO_HAVE_GPERFTOOLS_TCMALLOC'
+        ]
+    )
+
+curOpEnv.Library(
     target='curop',
     source=[
         'curop.cpp',
-
     ],
     LIBDEPS=[
         '$BUILD_DIR/mongo/bson/mutable/mutable_bson',

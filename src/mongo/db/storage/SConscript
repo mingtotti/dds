@@ -469,7 +469,16 @@ env.Library(
     ],
 )
 
-env.Library(
+oomEnv = env.Clone()
+useTCMalloc = oomEnv['MONGO_ALLOCATOR'] in ['tcmalloc', 'tcmalloc-experimental']
+if useTCMalloc:
+    oomEnv.Append(
+        CPPDEFINES=[
+            'MONGO_HAVE_GPERFTOOLS_TCMALLOC'
+        ]
+    )
+
+oomEnv.Library(
     target='oom_flow_control',
     source=[
         'oom_flow_control.cpp',
@@ -483,7 +492,7 @@ env.Library(
         '$BUILD_DIR/mongo/db/concurrency/lock_manager',
         '$BUILD_DIR/mongo/db/server_options_core',
         '$BUILD_DIR/mongo/db/service_context',
-        '$BUILD_DIR/mongo/util/tcmalloc_set_parameter',
+        '$BUILD_DIR/mongo/util/tcmalloc_set_parameter' if useTCMalloc else [],
         'oom_flow_control_parameters',
     ],
 )

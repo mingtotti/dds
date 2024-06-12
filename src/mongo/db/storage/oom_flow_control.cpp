@@ -34,7 +34,6 @@
 #include "mongo/db/storage/oom_flow_control.h"
 
 #include <algorithm>
-#include <gperftools/malloc_extension.h>
 #include <fmt/format.h>
 #include <limits>
 
@@ -45,8 +44,12 @@
 #include "mongo/db/storage/flow_control_parameters_gen.h"
 #include "mongo/db/storage/oom_flow_control_parameters_gen.h"
 #include "mongo/db/storage/oom_flow_control_parameters.h"
-#include "mongo/util/tcmalloc_set_parameter.h"
 #include "mongo/logv2/log.h"
+
+#if defined(MONGO_HAVE_GPERFTOOLS_TCMALLOC)
+#include "mongo/util/tcmalloc_set_parameter.h"
+#include <gperftools/malloc_extension.h>
+#endif
 
 #define DEBUG_LOG_LEVEL 4
 
@@ -59,7 +62,10 @@ const auto getOOMFlowControl = ServiceContext::declareDecoration<std::unique_ptr
 OOMFlowControl::OOMFlowControl()
     : ServerStatusSection("oomFlowControl") {
     _lastTargetWriteTicketsPermitted.store(FlowControl::kMaxTickets);
+    _lastTargetReadTicketsPermitted.store(FlowControl::kMaxTickets);
+#if defined(MONGO_HAVE_GPERFTOOLS_TCMALLOC)
     syncTCMallocParameters();
+#endif
 }
 
 OOMFlowControl::~OOMFlowControl() {
@@ -109,6 +115,7 @@ void OOMFlowControl::updateLockAcquisitions(std::int64_t curIXLockAcquisitions,
     _lastISLockAcquisitions = curISLockAcquisitions;
 }
 
+#if defined(MONGO_HAVE_GPERFTOOLS_TCMALLOC)
 void OOMFlowControl::updateNumTickets() {
     uint64_t softLimit = gSoftMemoryLimitMB.load();
     size_t usedSizeFromTCMalloc = 0;
@@ -249,6 +256,11 @@ void OOMFlowControl::updateNumTickets() {
         _lastTargetReadTicketsPermitted.store(FlowControl::kMaxTickets);
     }
 }
+#else
+void OOMFlowControl::updateNumTickets() {
+    _dismissRisk(kNoTcmalloc);
+}
+#endif
 
 BSONObj OOMFlowControl::generateSection(OperationContext* opCtx,
                                         const BSONElement& configElement) const {
@@ -279,6 +291,7 @@ std::tuple<std::int64_t, std::int64_t> OOMFlowControl::_getLocksUsedLastPeriod()
     return std::make_tuple(ixRet, isRet);
 }
 
+#if defined(MONGO_HAVE_GPERFTOOLS_TCMALLOC)
 void OOMFlowControl::_dismissRisk(OOMFlowControl::DismissReason reason,
                                   uint64_t usedSize,
                                   uint64_t softLimit) {
@@ -300,10 +313,20 @@ void OOMFlowControl::_dismissRisk(OOMFlowControl::DismissReason reason,
                        "usedSizeMB"_attr = usedSize,
                        "softLimitMB"_attr = softLimit);
             break;
+        case kNoTcmalloc:
+            break;
         }
     }
     _lastTargetWriteTicketsPermitted.store(FlowControl::kMaxTickets);
     _lastTargetReadTicketsPermitted.store(FlowControl::kMaxTickets);
 }
+#else
+void OOMFlowControl::_dismissRisk(OOMFlowControl::DismissReason reason,
+                                  uint64_t usedSize,
+                                  uint64_t softLimit) {
+    _lastTargetWriteTicketsPermitted.store(FlowControl::kMaxTickets);
+    _lastTargetReadTicketsPermitted.store(FlowControl::kMaxTickets);
+}
+#endif
 
 }  // namespace mongo

@@ -62,7 +62,9 @@
 #include "mongo/util/system_tick_source.h"
 #include <mongo/db/stats/timer_stats.h>
 
+#if defined(MONGO_HAVE_GPERFTOOLS_TCMALLOC)
 #include <gperftools/malloc_extension.h>
+#endif
 
 namespace mongo {
 
@@ -288,6 +290,7 @@ void CurOp::_finishInit(OperationContext* opCtx, CurOpStack* stack) {
     }
 }
 
+#if defined(MONGO_HAVE_GPERFTOOLS_TCMALLOC)
 CurOp::CurOp(OperationContext* opCtx)
 : _memoryAllocatedSizeReference(
     MallocExtension::instance()->GetThreadAllocatedSizeReference()),
@@ -313,6 +316,25 @@ CurOp::CurOp(OperationContext* opCtx, CurOpStack* stack)
     _memoryReleasedSizeBeforeOp = _memoryReleasedSizeReference;
     _finishInit(opCtx, stack);
 }
+#else
+CurOp::CurOp(OperationContext* opCtx)
+: _memoryAllocatedSizeReference(_memoryAllocatedSizeBeforeOp),
+  _memoryReleasedSizeReference(_memoryReleasedSizeBeforeOp) {
+    // If this is a sub-operation, we store the snapshot of lock stats as the base lock stats of the
+    // current operation.
+    if (_parent != nullptr)
+        _lockStatsBase = opCtx->lockState()->getLockerInfo(boost::none)->stats;
+
+    // Add the CurOp object onto the stack of active CurOp objects.
+    _finishInit(opCtx, &_curopStack(opCtx));
+}
+
+CurOp::CurOp(OperationContext* opCtx, CurOpStack* stack)
+: _memoryAllocatedSizeReference(_memoryAllocatedSizeBeforeOp),
+  _memoryReleasedSizeReference(_memoryReleasedSizeBeforeOp) {
+    _finishInit(opCtx, stack);
+}
+#endif
 
 CurOp::~CurOp() {
     if (parent() != nullptr)

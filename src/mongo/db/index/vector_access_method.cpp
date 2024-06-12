@@ -86,7 +86,7 @@ static StatusWith<std::unique_ptr<float[]>> getVector(
             };
         }
     }
-    return vec;
+    return std::move(vec);
 }
 }
 

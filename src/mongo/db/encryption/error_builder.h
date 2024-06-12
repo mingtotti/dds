@@ -55,6 +55,17 @@ public:
         _builder.append("reason", reason.toBSON());
     }
 
+
+    ErrorBuilder& append(const StringData& name, const std::string& value) {
+        _builder.append(name, StringData(value));
+        return *this;
+    }
+
+    ErrorBuilder& append(const StringData& name, const char* value) {
+        _builder.append(name, StringData(value));
+        return *this;
+    }
+
     ErrorBuilder& append(const StringData& name, const StringData& value) {
         _builder.append(name, value);
         return *this;

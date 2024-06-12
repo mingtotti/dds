@@ -84,6 +84,7 @@ private:
         kUnlimited,
         kFailedToGetHeapSize,
         kMemoryUsageBelowSoftLimit,
+        kNoTcmalloc
     };
 
     void _dismissRisk(DismissReason reason,
