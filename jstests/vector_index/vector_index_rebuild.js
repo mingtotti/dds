@@ -1,0 +1,28 @@
+(function() {
+"use strict";
+load('jstests/vector_index/libs/common.js');
+
+var coll = assertDropAndRecreateCollection(db, "test_rebuild");
+for(var k=0;k<5;k++) {
+    var data=[]
+    for(var i=0;i<1000;i++) {
+        var vec=[]
+        for(var j=0;j<128;j++) {
+            vec.push(Math.random())
+        }
+        data.push({_id:k*1000+i,a:vec})
+    }
+    coll.insert(data);
+}
+db.runCommand({
+    createIndexes:"test_rebuild",
+    indexes:[{
+        key:{a:"vector"},
+        name:"a",
+        vectorSearchDefinition:{
+            numDimensions:NumberInt(128),
+            similarity:"cosine"
+        }
+    }]
+});
+}());
