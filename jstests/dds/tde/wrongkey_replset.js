@@ -27,14 +27,16 @@
     var primary = rs.getPrimary();
     fillData(primary);
     var secondary = rs.getSecondary();
-    var hashesOrig = computeHashes(secondary);
 
     // Create backup.
     var backupPath = backup(secondary);
 
     // Ensure we can still write after backup has finished
-    // and the data written doesn't affect backed up values.
+    // and the data written should affect the restored values.
     fillData(primary, 500);
+    // wait replication
+    rs.awaitReplication();
+    var hashesOrig = computeHashes(secondary);
 
     // Stop the instance
     rs.stop(secondary);
@@ -47,7 +49,7 @@
         enableEncryption: '',
         encryptionKeyFile: TestData.keyFileWrong,
         encryptionCipherMode: TestData.cipherMode,
-    }, true));
+    }, true, true));
 
     // Start with the correct key - ensure it succeeds and DBHash is correct
     print("Start from backup with the correct key");
@@ -60,10 +62,14 @@
             encryptionKeyFile: TestData.keyFileGood,
             encryptionCipherMode: TestData.cipherMode,
         },
-        true);
+        true, true);
+
+    // wait replication
+    rs.awaitReplication();
+    rs.awaitSecondaryNodes();
 
     var hashesBackup = computeHashes(secondary);
     assert.hashesEq(hashesOrig, hashesBackup);
 
-    rs.stopSet();;
+    rs.stopSet();
 })();

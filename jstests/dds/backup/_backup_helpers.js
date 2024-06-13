@@ -51,6 +51,8 @@ assert.hashesEq = function(orig, backup) {
     for (var i = 0, len = orig.length; i < len; i++) {
         var hashOrig = orig[i];
         var hashBackup = backup[i];
-        assert.eq(hashOrig.md5, hashBackup.md5, 'original and backup hashes don\'t match');
+        assert.eq(hashOrig.md5, hashBackup.md5,
+            'original and backup hashes don\'t match, ' +
+            'origin: ' + tojson(hashOrig) + ', backup: ' + tojson(hashBackup));
     }
 }
