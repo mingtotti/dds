@@ -57,6 +57,7 @@ DEFAULTS = {
     "backup_on_restart_dir": None,
     "buildlogger_url": "https://logkeeper2.build.10gen.cc",
     "continue_on_failure": False,
+    "address_sanitizer": False,
     "dbpath_prefix": None,
     "dbtest_executable": None,
     "dry_run": None,
@@ -351,6 +352,9 @@ EXCLUDED_TAG = "__TEMPORARILY_DISABLED__"
 
 # If true, then a test failure or error will cause resmoke.py to exit and not run any more tests.
 FAIL_FAST = None
+
+# Executes all programs with valgrind.
+ADDRESS_SANITIZER = False
 
 FUZZ_MONGOD_CONFIGS = False
 CONFIG_FUZZ_SEED = None

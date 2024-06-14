@@ -66,6 +66,9 @@ def parse_arguments():
                             help='Execute the use case accorging to the specified json format config file. '
                                  'Other parameters do not take effect when specifying a config file. '
                                  'Suites defaults to all. Execute testFile specified by use case.')
+    
+    run_parser.add_argument('--addressSanitizer', action='store_true',
+                            help='Executes all programs with address sanitizer.')
 
     run_parser.add_argument('--suitesUseRegex', action='store_true',
                             help='Specify that suites support the use of regular expressions.')
@@ -99,6 +102,9 @@ def generate_run_command(args, extra_args):
 
     if args.alwaysUseLogFiles:
         command.append(f'--alwaysUseLogFiles')
+    
+    if args.addressSanitizer:
+        command.append(f'--addressSanitizer')
 
     if args.suites is not None:
         if args.suites == 'all':
@@ -126,6 +132,7 @@ def generate_run_command(args, extra_args):
     added_parameters.append('configfile')
     added_parameters.append('alwaysUseLogFiles')
     added_parameters.append('suitesUseRegex')
+    added_parameters.append('addressSanitizer')
     args_dict = vars(args)
     for key, value in args_dict.items():
         if value is not None and key not in added_parameters:

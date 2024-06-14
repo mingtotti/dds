@@ -546,6 +546,9 @@ class RunPlugin(PluginInterface):
         parser.add_argument("--continueOnFailure", action="store_true", dest="continue_on_failure",
                             help="Executes all tests in all suites, even if some of them fail.")
 
+        parser.add_argument("--addressSanitizer", action="store_true", dest="address_sanitizer",
+                            help="Executes all programs with address sanitizer.")
+
         parser.add_argument("--dbtest", dest="dbtest_executable", metavar="PATH",
                             help="The path to the dbtest executable for resmoke to use.")
 

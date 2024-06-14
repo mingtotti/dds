@@ -28,6 +28,11 @@ def make_process(*args, **kwargs):
     if config.INSTALL_DIR is not None:
         env_vars["INSTALL_DIR"] = config.INSTALL_DIR
 
+    if config.ADDRESS_SANITIZER:
+        env_vars['ASAN_OPTIONS'] = "detect_leaks=1:abort_on_error=1:disable_coredump=1:" \
+                                   "unmap_shadow_on_exit=1:malloc_context_size=20"
+        env_vars['ASAN_SYMBOLIZER_PATH'] = "/opt/mongodbtoolchain/v4/bin/llvm-symbolizer"
+
     env_vars["PATH"] = os.pathsep.join(path)
     kwargs["env_vars"] = env_vars
     return process_cls(*args, **kwargs)

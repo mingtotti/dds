@@ -1,0 +1,11 @@
+{
+    "suites": "memory_detected$",
+    "jobs": 12,
+    "installDir": "/opt/sequoiadds/bin",
+    "dbpathPrefix": "/data/db",
+    "alwaysUseLogFiles": false,
+    "continueOnFailure": true,
+    "suitesUseRegex": true,
+    "cleanData": true,
+    "addressSanitizer": true
+}

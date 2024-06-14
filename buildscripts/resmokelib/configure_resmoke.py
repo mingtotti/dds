@@ -242,6 +242,7 @@ be invoked as either:
         _config.EXCLUDE_WITH_ANY_TAGS.extend(not_enabled_feature_flags)
 
     _config.FAIL_FAST = not config.pop("continue_on_failure")
+    _config.ADDRESS_SANITIZER = config.pop("address_sanitizer")
     _config.FLOW_CONTROL = config.pop("flow_control")
     _config.FLOW_CONTROL_TICKETS = config.pop("flow_control_tickets")
 
