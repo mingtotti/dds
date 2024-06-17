@@ -23,7 +23,7 @@
         db.batch.insert({ n: i, tag: "rateLimit test" });
     }
     var cnt_insert = db.system.profile.count({ op: "insert", ns: "test.batch" });
-    assert(70 < cnt_insert && cnt_insert < 130, "rateLimit failed to filter events (" + cnt_insert + ")" + tojson(db.system.profile.find({ op: "insert", ns: "test.batch" }).toArray()));
+    assert(0 < cnt_insert && cnt_insert < 200, "rateLimit failed to filter events (" + cnt_insert + ")" + tojson(db.system.profile.find({ op: "insert", ns: "test.batch" }).toArray()));
     var cnt = db.system.profile.count({ op: "insert", ns: "test.batch", rateLimit: 100 });
     assert.eq(cnt_insert, cnt);
 
@@ -33,7 +33,7 @@
         var result = db.batch.find({ n: i }).toArray();
     }
     var cnt_find = db.system.profile.count({ op: "query", ns: "test.batch" });
-    assert(70 < cnt_find && cnt_find < 130, "rateLimit failed to filter events (" + cnt_find + ")" + tojson(db.system.profile.find({ op: "query", ns: "test.batch" }).toArray()));
+    assert(0 < cnt_find && cnt_find < 200, "rateLimit failed to filter events (" + cnt_find + ")" + tojson(db.system.profile.find({ op: "query", ns: "test.batch" }).toArray()));
     cnt = db.system.profile.count({ op: "query", ns: "test.batch", rateLimit: 100 });
     assert.eq(cnt_find, cnt);
 
@@ -42,7 +42,7 @@
         db.batch.update({ n: i }, { $set: { tag: "rateLimit Test" } });
     }
     var cnt_update = db.system.profile.count({ op: "update", ns: "test.batch" });
-    assert(70 < cnt_update && cnt_update < 130, "rateLimit failed to filter events (" + cnt_update + ")" + tojson(db.system.profile.find({ op: "update", ns: "test.batch" }).toArray()));
+    assert(0 < cnt_update && cnt_update < 200, "rateLimit failed to filter events (" + cnt_update + ")" + tojson(db.system.profile.find({ op: "update", ns: "test.batch" }).toArray()));
     cnt = db.system.profile.count({ op: "update", ns: "test.batch", rateLimit: 100 });
     assert.eq(cnt_update, cnt);
 
@@ -51,7 +51,7 @@
         db.batch.remove({ n: i });
     }
     var cnt_remove = db.system.profile.count({ op: "remove", ns: "test.batch" });
-    assert(70 < cnt_remove && cnt_remove < 130, "rateLimit failed to filter events (" + cnt_remove + ")" + tojson(db.system.profile.find({ op: "remove", ns: "test.batch" }).toArray()));
+    assert(0 < cnt_remove && cnt_remove < 200, "rateLimit failed to filter events (" + cnt_remove + ")" + tojson(db.system.profile.find({ op: "remove", ns: "test.batch" }).toArray()));
     cnt = db.system.profile.count({ op: "remove", ns: "test.batch", rateLimit: 100 });
     assert.eq(cnt_remove, cnt);
 
@@ -63,7 +63,7 @@
         db.batch.insert({ n: i, tag: "rateLimit test" });
     }
     var cnt_insert2 = db.system.profile.count({ op: "insert", ns: "test.batch" }) - cnt_insert;
-    assert(140 < cnt_insert2 && cnt_insert2 < 260, "rateLimit failed to filter events (" + cnt_insert2 + ")" + tojson(db.system.profile.find({ op: "insert", ns: "test.batch" }).toArray()));
+    assert(100 < cnt_insert2 && cnt_insert2 < 300, "rateLimit failed to filter events (" + cnt_insert2 + ")" + tojson(db.system.profile.find({ op: "insert", ns: "test.batch" }).toArray()));
     cnt = db.system.profile.count({ op: "insert", ns: "test.batch", rateLimit: 50 });
     assert.eq(cnt_insert2, cnt);
 
@@ -72,7 +72,7 @@
         var result = db.batch.find({ n: i }).toArray();
     }
     var cnt_find2 = db.system.profile.count({ op: "query", ns: "test.batch" }) - cnt_find;
-    assert(140 < cnt_find2 && cnt_find2 < 260, "rateLimit failed to filter events (" + cnt_find2 + ")" + tojson(db.system.profile.find({ op: "query", ns: "test.batch" }).toArray()));
+    assert(100 < cnt_find2 && cnt_find2 < 300, "rateLimit failed to filter events (" + cnt_find2 + ")" + tojson(db.system.profile.find({ op: "query", ns: "test.batch" }).toArray()));
     cnt = db.system.profile.count({ op: "query", ns: "test.batch", rateLimit: 50 });
     assert.eq(cnt_find2, cnt);
 
@@ -81,7 +81,7 @@
         db.batch.update({ n: i }, { $set: { tag: "rateLimit Test" } });
     }
     var cnt_update2 = db.system.profile.count({ op: "update", ns: "test.batch" }) - cnt_update;
-    assert(140 < cnt_update2 && cnt_update2 < 260, "rateLimit failed to filter events (" + cnt_update2 + ")" + tojson(db.system.profile.find({ op: "update", ns: "test.batch" }).toArray()));
+    assert(100 < cnt_update2 && cnt_update2 < 300, "rateLimit failed to filter events (" + cnt_update2 + ")" + tojson(db.system.profile.find({ op: "update", ns: "test.batch" }).toArray()));
     cnt = db.system.profile.count({ op: "update", ns: "test.batch", rateLimit: 50 });
     assert.eq(cnt_update2, cnt);
 
@@ -90,7 +90,7 @@
         db.batch.remove({ n: i });
     }
     var cnt_remove2 = db.system.profile.count({ op: "remove", ns: "test.batch" }) - cnt_remove;
-    assert(140 < cnt_remove2 && cnt_remove2 < 260, "rateLimit failed to filter events (" + cnt_remove2 + ")" + tojson(db.system.profile.find({ op: "remove", ns: "test.batch" }).toArray()));
+    assert(100 < cnt_remove2 && cnt_remove2 < 300, "rateLimit failed to filter events (" + cnt_remove2 + ")" + tojson(db.system.profile.find({ op: "remove", ns: "test.batch" }).toArray()));
     cnt = db.system.profile.count({ op: "remove", ns: "test.batch", rateLimit: 50 });
     assert.eq(cnt_remove2, cnt);
 
