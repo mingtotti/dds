@@ -2467,7 +2467,7 @@ function check_first_use(){
     fi
 }
 
-FLOCK_TIMEOUT=30
+FLOCK_TIMEOUT=120
 FLOCK_GLOBAL_FD=
 FLOCK_GLOBAL_LOCKED="false"
 
