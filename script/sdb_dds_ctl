@@ -2419,7 +2419,7 @@ function show_help(){
     echo "   [ --configfile ]                       used in \"init\", specify yaml file to init a node"
 #    echo "   [ --role ]                             used in \"list\", specify node role"
     echo "   [ --dbpath ]                           used in \"initdb|initrt\", sepcify an empty path to store data and log"
-    echo "   [ --bindip ]                           used in \"initdb|initrt\", sepcify which hosts can access this node, default 0.0.0.0"
+    echo "   [ --bindip ]                           used in \"initdb|initrt\", sepcify ip address to be listened on by this node, default 0.0.0.0"
     echo "   [ --replname ]                         used in \"initdb\", sepcify replname, if not, will create an standalone node"
     echo "   [ --shardsvr ]                         used in \"initdb\", declare the node type is shardsvr"
     echo "   [ --configsvr ]                        used in \"initdb\", declare the node type is configsvr"
