@@ -52,6 +52,11 @@ class OptionsMgr:
             help = 'Enable pigz for rapid compression.(Need to install pigz first)'
         )
 
+        build_group.add_argument(
+            '--poc', action='store_true',
+            help = 'Pack POC-related content '
+        )
+
     def parse_args(self):
         self.args = self.__parser.parse_args()
 
@@ -72,6 +77,9 @@ class OptionsMgr:
 
     def get_pigz(self):
         return self.args.pigz
+
+    def get_poc(self):
+        return self.args.poc
 
 def init_log(log_file):
     global LOG_FILE
@@ -179,6 +187,8 @@ def check_env(opt_mgr):
     run_command('build/install/bin/mongo --version')
     if (opt_mgr.get_pigz()):
         run_command('pigz --version')
+    if (opt_mgr.get_poc()):
+        run_command('gzexe --version')
     os.umask(0o022)
 
     # get dds version
@@ -245,6 +255,14 @@ def pack_dds(opt_mgr):
     # copy ICU dir
     src_ICU_path = os.path.join(ROOT_PATH, 'src/third_party/icu4c-57.1/dict')
     copy_file(src_ICU_path, dds_path)
+
+    # copt poc file
+    if opt_mgr.get_poc():
+        copy_file(os.path.join(src_srcipt_path, "product_key_check.sh"), script_path)
+        poc_file_path = os.path.join(script_path, "product_key_check.sh")
+        run_command('gzexe {}'.format(poc_file_path))
+        remove_file(poc_file_path+'~')
+        run_command('mv {} {}'.format(poc_file_path, os.path.join(script_path, "c2RiZGRz.sh")))
 
     # change file mode
     chmod(os.path.join(dds_path, 'VERSION'), '0644')
