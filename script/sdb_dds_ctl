@@ -1191,19 +1191,10 @@ function remove_one(){
     local dbpath=`get_dbpath_from_yaml "${yaml}"`
     local systemlogpath=`get_value_of_second_key_from_yaml "${yaml}" "systemLog" "path"`
     local auditlogpath=`get_value_of_second_key_from_yaml "${yaml}" "auditLog" "path"`
+    local is_mongos=`grep -rlE '^ *configDB *:.*' "${yaml}"`
 
     remove_guard "${yaml}"
     test $? -ne 0 && return 6
-
-    exec_cmd "rm -f ${yaml}"
-    rc=$?
-    test $rc -ne 0 && echo "[ERROR] Failed to remove yaml file \"${yaml}\"" >&2 && return 6
-
-    if [ "${dbpath}" != "" ]; then
-        exec_cmd "rm -rf ${dbpath}"
-        rc=$?
-        test $rc -ne 0 && echo "[ERROR] Failed to remove dbpath \"${dbpath}\"" >&2 && return 6
-    fi
 
     remove_log "systemLog" "${systemlogpath}"
     rc=$?
@@ -1227,6 +1218,30 @@ function remove_one(){
     rc=$?
     test $rc -ne 0 && echo "[ERROR] Failed to remove node with \"${deploy_file}\"" >&2 && return 6
 
+    if [ "${is_mongos}" != "" ]; then
+        # for mongos, remove mongos.diagnostic.data
+        if [ "${systemlogpath}" != "" ]; then
+            parentlogpath=`dirname "${systemlogpath}"`
+            diagnosticpath="${parentlogpath}/mongos.diagnostic.data"
+            if [ -d "${diagnosticpath}" ]; then
+                exec_cmd "rm -rf ${diagnosticpath}"
+                rc=$?
+                test $rc -ne 0 && echo "[ERROR] Failed to remove diagnostic data \"${diagnosticpath}\"" >&2 && return 6
+            fi
+        fi
+    fi
+
+    exec_cmd "rm -f ${yaml}"
+    rc=$?
+    test $rc -ne 0 && echo "[ERROR] Failed to remove yaml file \"${yaml}\"" >&2 && return 6
+
+    if [ "${dbpath}" != "" ]; then
+        # keep directory, remove files only
+        exec_cmd "rm -rf ${dbpath}/*"
+        rc=$?
+        test $rc -ne 0 && echo "[ERROR] Failed to remove dbpath \"${dbpath}\"" >&2 && return 6
+    fi
+
     return $rc
 }
 
@@ -1236,8 +1251,8 @@ function remove_log(){
     local rc=0
 
     if [[ "${logpath}" != "" && -f "${logpath}" ]]; then
-        # remove the entire directory with where the log files reside
-        exec_cmd "rm -rf ${logpath%/*}"
+        # keep directory, remove files only
+        exec_cmd "rm -f ${logpath}*"
         rc=$?
         test $rc -ne 0 && echo "[ERROR] Failed to remove ${logname} \"${logpath%/*}\"" >&2 && return 6
     fi
