@@ -1222,7 +1222,9 @@ function remove_one(){
         # for mongos, remove mongos.diagnostic.data
         if [ "${systemlogpath}" != "" ]; then
             parentlogpath=`dirname "${systemlogpath}"`
-            diagnosticpath="${parentlogpath}/mongos.diagnostic.data"
+            logfilename=`basename "${systemlogpath}"`
+            prefixname="${logfilename%%.*}"
+            diagnosticpath="${parentlogpath}/${prefixname}.diagnostic.data"
             if [ -d "${diagnosticpath}" ]; then
                 exec_cmd "rm -rf ${diagnosticpath}"
                 rc=$?
@@ -1252,7 +1254,7 @@ function remove_log(){
 
     if [[ "${logpath}" != "" && -f "${logpath}" ]]; then
         # keep directory, remove files only
-        exec_cmd "rm -f ${logpath}*"
+        exec_cmd "rm -rf ${logpath}*"
         rc=$?
         test $rc -ne 0 && echo "[ERROR] Failed to remove ${logname} \"${logpath%/*}\"" >&2 && return 6
     fi
