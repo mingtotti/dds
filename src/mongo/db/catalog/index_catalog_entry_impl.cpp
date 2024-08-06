@@ -184,8 +184,8 @@ void IndexCatalogEntryImpl::setIsReady(bool newIsReady) {
     _isReady = newIsReady;
 }
 
-void IndexCatalogEntryImpl::setDropped() {
-    _isDropped.store(true);
+void IndexCatalogEntryImpl::setIsFrozen(bool newIsFrozen) {
+    _isFrozen = newIsFrozen;
 }
 
 void IndexCatalogEntryImpl::setMultikey(OperationContext* opCtx,

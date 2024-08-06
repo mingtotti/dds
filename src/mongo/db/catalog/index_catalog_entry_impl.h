@@ -111,7 +111,11 @@ public:
 
     void setIsReady(bool newIsReady) final;
 
-    void setDropped() final;
+    void setIsFrozen(bool newIsFrozen) final;
+
+    void setDropped() final {
+        _isDropped.store(true);
+    }
 
     bool isDropped() const final {
         return _isDropped.load();
