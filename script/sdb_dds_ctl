@@ -1198,9 +1198,16 @@ function remove_one(){
 
     remove_log "systemLog" "${systemlogpath}"
     rc=$?
-    if [[ $rc -eq 0 && "${auditlogpath}" != "" ]]; then
-        remove_log "auditLog" "${auditlogpath}"
-        rc=$?
+    if [[ $rc -eq 0 ]]; then
+        if [ "${auditlogpath}" != "" ]; then
+            remove_log "auditLog" "${auditlogpath}"
+            rc=$?
+        elif [ "${systemlogpath}" != "" ]; then
+            parentlogpath=`dirname "${systemlogpath}"`
+            auditlogpath="${parentlogpath}/auditLog.json"
+            remove_log "auditLog" "${auditlogpath}"
+            rc=$?
+        fi
     fi
 
     local limit_file="${CONF_LIMITS_PATH}/${port}.yaml"
@@ -1278,6 +1285,7 @@ function check_remove_logpath_from_yaml(){
     # check logpath
     local logpath
     logpath=`get_value_of_second_key_from_yaml "${yaml}" "${log}" "path"`
+    rc=$?
     test $? -ne 0 && echo "[ERROR] Unable to find correct ${log} path in file \"${yaml}\"" >&2 && return 6
 
     if [ "${logtype}" != "file" ] && [ "${logtype}" != "syslog" ]; then
@@ -1297,7 +1305,9 @@ function check_remove_logpath_from_yaml(){
             echo "[WARNING] The ${log} path ${logpath%/*} does not exist"
         fi
     elif [[ "${logtype}" != "syslog" ]]; then
-        echo "[ERROR] Unable to find ${log} path in file \"${yaml}\"" >&2 && return 5
+        if [[ "${log}" != "auditLog" ]]; then
+            echo "[ERROR] Unable to find ${log} path in file \"${yaml}\"" >&2 && return 5
+        fi
     fi
     return 0
 }
@@ -1319,6 +1329,7 @@ function check_init_logpath_from_yaml(){
     # check logpath
     local logpath
     logpath=`get_value_of_second_key_from_yaml "${yaml}" "${log}" "path"`
+    rc=$?
     test $rc -ne 0 && echo "[ERROR] Unable to find correct ${log} path in file \"${yaml}\"" >&2 && return 10
 
     if [ "${logtype}" != "file" ] && [ "${logtype}" != "syslog" ]; then
@@ -1341,7 +1352,9 @@ function check_init_logpath_from_yaml(){
             fi
         fi
     elif [ "${logtype}" != "syslog" ]; then
-        echo "[ERROR] Unable to find ${log} path in file \"${yaml}\"" >&2 && return 5
+        if [[ "${log}" != "auditLog" ]]; then
+            echo "[ERROR] Unable to find ${log} path in file \"${yaml}\"" >&2 && return 5
+        fi
     fi
     return 0
 }
