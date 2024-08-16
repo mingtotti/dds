@@ -398,7 +398,8 @@ function start(){
                 time=$((time + 1))
             else
                 wait ${JOB_PIDS[0]}
-                test $? -ne 0 && echo "[ERROR] Failed to start node \"${PORT}\"" >&2 && remove_guard "${yaml}" && exit 7
+                rc=$?
+                test $rc -ne 0 && echo "[ERROR] Failed to start node \"${PORT}\", rc: ${rc}" >&2 && remove_guard "${yaml}" && exit 7
                 echo "[INFO] \"${PORT}\" is successfully started"
                 break
             fi
@@ -543,8 +544,9 @@ function start(){
             continue
         fi
         wait ${JOB_PIDS[$i]}
-        if [ $? -ne 0 ]; then
-            echo "[ERROR] Failed to start node \"${port}\"" >&2
+        tmprc=$?
+        if [ $tmprc -ne 0 ]; then
+            echo "[ERROR] Failed to start node \"${port}\", rc: ${tmprc}" >&2
             echo "[ERROR] Please check you user and run \"sdb_dds_ctl start --port=${port}\" to get more informations" >&2
             remove_guard "${CONF_LOCAL_PATH}/${port}.yaml"
             rc=7
