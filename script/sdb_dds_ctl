@@ -1098,6 +1098,96 @@ function list_one(){
     fi
 }
 
+function check_reset(){
+ 
+    if [ "${PORT}" != "" ]; then
+        test "`echo "${PORT}" | grep -E '^[0-9]+$'`" == "" && echo "[ERROR] The PORT can only contain numbers" >&2 && exit 3
+        ls "${CONF_LOCAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
+        test $? -ne 0 && echo "[ERROR] Failed to find port \"${PORT}\" yaml file" >&2 && exit 9
+    else
+        echo "[WARNING] Nothing to remove" && exit 1
+    fi
+
+    # check pidfile
+    local yaml="${CONF_LOCAL_PATH}/${PORT}.yaml" 
+    ls "${CONF_GUARD_PATH}/${PORT}" > /dev/null 2>&1
+    if [ $? -eq 0 ]; then
+        local pid=`cat ${CONF_GUARD_PATH}/${PORT}`
+        local is_alive
+        is_alive=`ps -f --pid "${pid}" | grep "${yaml}"`
+        if [[ $? -eq 0 || "${is_alive}" != "" ]]; then
+            echo "[ERROR] \"${PORT}\" is running, please stop before reset." >&2 && exit 1
+        fi
+    else
+        local is_alive=`ps -ef | grep "${yaml}" | grep -E "${INSTALL_PATH}\/bin[.0-9]*\/mongo" | grep -v "\-\-shutdown"`
+        test "${is_alive}" != "" && echo "[ERROR] \"${PORT}\" is running" >&2 && exit 1
+    fi
+
+    # check node type
+    local mongo_type=`grep -E '^ *configDB *:.*' "${yaml}"`
+    if [ "${mongo_type}" != "" ]; then
+        echo "[WARNING] reset is not supported on router." && exit 1
+    fi
+}
+
+function reset(){
+  
+    local yaml
+    if [ "${PORT}" != "" ]; then      
+        yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"   
+    fi
+        
+    local auditlog=`get_value_of_second_key_from_yaml "${yaml}" "auditLog" "path"`
+    local systemlog=`get_value_of_second_key_from_yaml "${yaml}" "systemLog" "path"` 
+    local dbpath=`get_dbpath_from_yaml "${yaml}"`
+    local auditlogpathissubdir=0
+    local systemlogpathissubdir=0
+    local tmppath=${systemlogpath}
+    local exclude_str=""
+    local systemlogpath=$(dirname "${systemlog}")
+    local auditlogpath=$(dirname "${auditlog}")
+    
+
+    if [[ "${systemlogpath}" != ""${dbpath}""  &&  "${systemlogpath}" =~ ^"${dbpath}"/ ]]; then
+        systemlogpathissubdir=1
+    fi
+
+    if [[ "${auditlogpath}" != ""${dbpath}""  &&  "$auditlogpath" =~ ^"${dbpath}"/ ]]; then
+        auditlogpathissubdir=1
+    fi
+    
+
+    if [[ "${systemlogpath}" != ""${dbpath}"" && "${auditlogpath}" != ""${dbpath}""  && "${systemlogpathissubdir}" -eq 0 && "${auditlogpathissubdir}" -eq 0 ]]; then
+        exec_cmd "find ${dbpath} -mindepth 1 -maxdepth 1  ! -name diagnostic.data -exec rm -rf {} +"
+    else
+
+        local dbpathlen=${#dbpath}
+
+        if [ "$systemlogpathissubdir" -eq 1 ]; then
+            local subdir=$(echo "${systemlogpath:$dbpathlen}" | cut -d'/' -f2)
+            exclude_str="${exclude_str} ! -path \"$dbpath/$subdir\""
+        fi
+
+        if [ "$auditlogpathissubdir" -eq 1 ]; then
+            local subdir=$(echo "${auditlogpath:$dbpathlen}" | cut -d'/' -f2)
+            exclude_str="${exclude_str} ! -path \"$dbpath/$subdir\""
+        fi
+
+        if [ ""${systemlogpath}" == "${dbpath}"" ]; then
+           exclude_str="$exclude_str ! -name \"$(basename ${systemlog})\" ! -name \"$(basename ${systemlog}).*\"" 
+        fi
+        
+        if [ ""${auditlogpath}" == "${dbpath}"" ]; then
+           exclude_str="$exclude_str ! -name \"$(basename ${auditlog})\" ! -name \"$(basename ${auditlog}).*\"" 
+        fi
+
+        #exec_cmd "find ${dbpath} -mindepth 1 -maxdepth 1 ${exclude_paths} ! -name diagnostic.data -exec echo {} +"
+        exec_cmd "find ${dbpath} -mindepth 1 -maxdepth 1 ${exclude_str} ! -name diagnostic.data -exec rm -rf {} +"
+    fi 
+
+    echo "[INFO] The data file of node ${PORT} has been deleted. " && exit 0
+
+}
 function check_remove(){
     if [ "${PORT}" != "" ]; then
         test "`echo "${PORT}" | grep -E '^[0-9]+$'`" == "" && echo "[ERROR] The PORT can only contain numbers" >&2 && exit 3
@@ -2424,6 +2514,7 @@ function show_help(){
     echo "sdb_dds_ctl switch <--port=<PORT>|--all> <--deploy-version=<VERSION>>"
     echo "sdb_dds_ctl tag <--port=<PORT>> <--deploy-tag=<TAG>>"
     echo "sdb_dds_ctl prune [--deploy-version=<VERSION>]"
+    echo "sdb_dds_ctl reset <--port=<PORT>>"
     echo ""
     echo "Action"
     echo "   [ start ]                              start node"
@@ -2439,12 +2530,13 @@ function show_help(){
     echo "   [ switch ]                             switch deploy version of node"
     echo "   [ tag ]                                give a deploy tag to node"
     echo "   [ prune ]                              prune the unused version"
+    echo "   [ reset ]                              reset the node stat"
     echo ""
     echo "Command options"
     echo "-h [ --help ]                             help"
     echo "-v [ --version ]                          version"
     echo "-l [ --long ]                             used in \"list\", list more details"
-    echo "   [ --port ]                             used in \"start|stop|list|remove|initdb|initrt|switch|tag|limit|unlimit\", specify node port"
+    echo "   [ --port ]                             used in \"start|stop|list|remove|initdb|initrt|switch|tag|limit|unlimit|reset\", specify node port"
     echo "                                          default 27017 in \"initdb|initrt\""
     echo "   [ --all ]                              used in \"start|stop|switch|limit|unlimit\", specify all nodes"
     echo "   [ --force ]                            used in \"stop\", specify stop node by force"
@@ -2733,6 +2825,9 @@ case "${MODE}" in
                 shift 1
                 ;;
     prune )     check_optional_deploy_version
+                shift 1
+                ;;
+    reset )     check_reset
                 shift 1
                 ;;
     * )         echo "[ERROR] ${ME}: unrecognized operation mode \"$1\"" >&2
