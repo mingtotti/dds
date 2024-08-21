@@ -1138,14 +1138,20 @@ function reset(){
     fi
         
     local auditlog=`get_value_of_second_key_from_yaml "${yaml}" "auditLog" "path"`
-    local systemlog=`get_value_of_second_key_from_yaml "${yaml}" "systemLog" "path"` 
+    local systemlog=`get_value_of_second_key_from_yaml "${yaml}" "systemLog" "path"`
+    local keyfile=`get_value_of_second_key_from_yaml "${yaml}" "security" "keyFile"` 
+    local encryptionkey=`get_value_of_second_key_from_yaml "${yaml}" "security" "encryptionKeyFile"`
     local dbpath=`get_dbpath_from_yaml "${yaml}"`
     local auditlogpathissubdir=0
     local systemlogpathissubdir=0
-    local tmppath=${systemlogpath}
+    local keyfilepathissubdir=0
+    local encryptionkeyissubdir=0
     local exclude_str=""
+
     local systemlogpath=$(dirname "${systemlog}")
     local auditlogpath=$(dirname "${auditlog}")
+    local keyfilepath=$(dirname "${keyfile}")
+    local encryptionkeypath=$(dirname "${encryptionkey}") 
     
 
     if [[ "${systemlogpath}" != ""${dbpath}""  &&  "${systemlogpath}" =~ ^"${dbpath}"/ ]]; then
@@ -1155,38 +1161,55 @@ function reset(){
     if [[ "${auditlogpath}" != ""${dbpath}""  &&  "$auditlogpath" =~ ^"${dbpath}"/ ]]; then
         auditlogpathissubdir=1
     fi
+
+    if [[ "${keyfilepath}" != ""${dbpath}""  &&  "${keyfilepath}" =~ ^"${dbpath}"/ ]]; then
+        keyfilepathissubdir=1
+    fi
+    
+    if [[ "${encryptionkeypath}" != ""${dbpath}""  &&  "${encryptionkeypath}" =~ ^"${dbpath}"/ ]]; then
+        keyfilepathissubdir=1
+    fi
+
     
 
-    if [[ "${systemlogpath}" != ""${dbpath}"" && "${auditlogpath}" != ""${dbpath}""  && "${systemlogpathissubdir}" -eq 0 && "${auditlogpathissubdir}" -eq 0 ]]; then
-        exec_cmd "find ${dbpath} -mindepth 1 -maxdepth 1  ! -name diagnostic.data -exec rm -rf {} +"
-    else
+    local dbpathlen=${#dbpath}
+    if [ -n "$systemlog" ]; then
+        exclude_str="$exclude_str $(handle_subdir_exclusion "$dbpath" "$systemlog" "$systemlogpathissubdir")"
+    fi
 
-        local dbpathlen=${#dbpath}
+    if [ -n "$auditlog" ]; then
+        exclude_str="$exclude_str $(handle_subdir_exclusion "$dbpath" "$auditlog" "$auditlogpathissubdir")"
+    fi
 
-        if [ "$systemlogpathissubdir" -eq 1 ]; then
-            local subdir=$(echo "${systemlogpath:$dbpathlen}" | cut -d'/' -f2)
-            exclude_str="${exclude_str} ! -path \"$dbpath/$subdir\""
-        fi
+    if [ -n "$keyfile" ]; then
+        exclude_str="$exclude_str $(handle_subdir_exclusion "$dbpath" "$keyfile" "$keyfilepathissubdir")"
+    fi
 
-        if [ "$auditlogpathissubdir" -eq 1 ]; then
-            local subdir=$(echo "${auditlogpath:$dbpathlen}" | cut -d'/' -f2)
-            exclude_str="${exclude_str} ! -path \"$dbpath/$subdir\""
-        fi
-
-        if [ ""${systemlogpath}" == "${dbpath}"" ]; then
-           exclude_str="$exclude_str ! -name \"$(basename ${systemlog})\" ! -name \"$(basename ${systemlog}).*\"" 
-        fi
-        
-        if [ ""${auditlogpath}" == "${dbpath}"" ]; then
-           exclude_str="$exclude_str ! -name \"$(basename ${auditlog})\" ! -name \"$(basename ${auditlog}).*\"" 
-        fi
-
-        #exec_cmd "find ${dbpath} -mindepth 1 -maxdepth 1 ${exclude_paths} ! -name diagnostic.data -exec echo {} +"
-        exec_cmd "find ${dbpath} -mindepth 1 -maxdepth 1 ${exclude_str} ! -name diagnostic.data -exec rm -rf {} +"
-    fi 
+    if [ -n "$encryptionkey" ]; then
+        exclude_str="$exclude_str $(handle_subdir_exclusion "$dbpath" "$encryptionkey" "$keyfilepathissubdir")"
+    fi
+    
+    
+    exec_cmd "find ${dbpath} -mindepth 1 -maxdepth 1 ${exclude_str} ! -name diagnostic.data -exec rm -rf {} +"
 
     echo "[INFO] The data file of node ${PORT} has been deleted. " && exit 0
 
+}
+
+handle_subdir_exclusion() {
+    local dbpath="$1"
+    local logpath="$2"
+    local pathissubdir="$3"
+    local exclude_str_local=""
+
+    if [ "$(dirname ${logpath})" == ""${dbpath}"" ]; then
+        exclude_str_local=" ! -name \"$(basename ${logpath})\" ! -name \"$(basename ${logpath}).*\""
+    elif [ "$pathissubdir" -eq 1 ]; then
+        local subdir=$(echo "${logpath:$dbpathlen}" | cut -d'/' -f2)
+        exclude_str_local=" ! -path \"$dbpath/$subdir\""
+    fi
+
+    echo "$exclude_str_local"
 }
 function check_remove(){
     if [ "${PORT}" != "" ]; then
@@ -2530,7 +2553,7 @@ function show_help(){
     echo "   [ switch ]                             switch deploy version of node"
     echo "   [ tag ]                                give a deploy tag to node"
     echo "   [ prune ]                              prune the unused version"
-    echo "   [ reset ]                              reset the node stat"
+    echo "   [ reset ]                              reset all data of the node"
     echo ""
     echo "Command options"
     echo "-h [ --help ]                             help"
@@ -2597,19 +2620,10 @@ FLOCK_GLOBAL_LOCKED="false"
 
 function entry_flock(){
     local mode=$1
-    local need_lock="false"
-    if [[ ${mode} == "init" || \
-          ${mode} == "initdb" || \
-          ${mode} == "initrt" || \
-          ${mode} == "remove" || \
-          ${mode} == "start" || \
-          ${mode} == "stop" || \
-          ${mode} == "limit" || \
-          ${mode} == "unlimit" || \
-          ${mode} == "switch" || \
-          ${mode} == "tag" || \
-          ${mode} == "prune" ]]; then
-        need_lock="true"
+    local need_lock="true"
+    if [[ ${mode} == "list" || \
+          ${mode} == "rotatelog" ]]; then
+        need_lock="false"
     fi
     # create lock file
     local lock_path=${INSTALL_PATH}/conf/locks
