@@ -157,14 +157,18 @@ function keep_node_alive(){
 
 function create_cgroup(){
     local cgroup_name=$1
-    local cpu_quota=$2
-    local memory_quota=$3
+    local cpu_quota="max"
+    local memory_quota="max"
+    local memory_soft_quota="max"
     if [ "${CGROUP_VERSION}" == "v1" ]; then
         if [ "${cpu_quota}" == "max" ]; then
             cpu_quota=-1
         fi
         if [ "${memory_quota}" == "max" ]; then
             memory_quota=9223372036854771712
+        fi
+        if [ "${memory_soft_quota}" == "max" ]; then
+            memory_soft_quota=9223372036854771712
         fi
         # create cgroup for user
         cgcreate -t "${DDS_USER}:${DDS_USER_GROUP}" \
@@ -193,6 +197,12 @@ function create_cgroup(){
             print_log "WARNING" "Failed to set memory quota for group ${cgroup_name}"
             return 1
         fi
+        # set memory soft quota
+        cgset -r memory.soft_limit_in_bytes=${memory_soft_quota} ${cgroup_name}
+        if [ $? -ne 0 ]; then
+            print_log "WARNING" "Failed to set memory soft quota for group ${cgroup_name}"
+            return 1
+        fi
         # disable oom killer
         cgset -r memory.oom_control=1 ${cgroup_name}
         if [ $? -ne 0 ]; then
@@ -203,11 +213,13 @@ function create_cgroup(){
         # make sure has write permission to migrate process to cgroup
         chmod a+w /sys/fs/cgroup/cgroup.procs
         # create cgroup for user
+        # v2 supports cpu, memory and io controllers
         cgcreate -t "${DDS_USER}:${DDS_USER_GROUP}" \
                  -a "${DDS_USER}:${DDS_USER_GROUP}" \
                  -s 1664 \
                  -g cpu:${cgroup_name} \
-                 -g memory:${cgroup_name} 1>/dev/null 2>&1
+                 -g memory:${cgroup_name} \
+                 -g io:${cgroup_name} 1>/dev/null 2>&1
         if [ $? -ne 0 ]; then
             print_log "WARNING" "Failed to create cgroup ${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
             return 1
@@ -222,6 +234,12 @@ function create_cgroup(){
         cgset -r memory.max=${memory_quota} ${cgroup_name}
         if [ $? -ne 0 ]; then
             print_log "WARNING" "Failed to set memory quota for group ${cgroup_name}"
+            return 1
+        fi
+        # set memory soft quota
+        cgset -r memory.high=${memory_soft_quota} ${cgroup_name}
+        if [ $? -ne 0 ]; then
+            print_log "WARNING" "Failed to set memory soft quota for group ${cgroup_name}"
             return 1
         fi
         # disable oom killer affects whole group
@@ -276,7 +294,7 @@ function check_cgroup(){
     fi
     print_log "INFO" "Got cgroup version ${CGROUP_VERSION}"
     # create cgroup for sdb_dds
-    create_cgroup "sdb_dds" "max" "max"
+    create_cgroup "sdb_dds"
     if [ $? -ne 0 ]; then
         return 1
     fi

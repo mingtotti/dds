@@ -65,9 +65,14 @@ CGROUP_TOOLS="false"
 CGROUP_VERSION=
 CGROUP_CPU=
 CGROUP_MEMORY_MB=
+CGROUP_MEMORY_MB_SOFT=
+CGROUP_IO_READ_MAX_MBPS=
+CGROUP_IO_WRITE_MAX_MBPS=
 CGROUP_CURRENT_CPU=
 CGROUP_CURRENT_MEMORY_MB=
 CGROUP_CURRENT_MEMORY_MB_SOFT=
+CGROUP_CURRENT_IO_READ_MAX_MBPS=
+CGROUP_CURRENT_IO_WRITE_MAX_MBPS=
 
 CONF_DEPLOYS_PATH=
 CONF_COMP_PATH=
@@ -370,7 +375,11 @@ function start(){
         else
             if [ -f "${CONF_LIMITS_PATH}/${PORT}.yaml" ]; then
                 load_limit ${PORT}
-                if [ ${CGROUP_CURRENT_CPU} -ne 0 ] || [ ${CGROUP_CURRENT_MEMORY_MB} -ne 0 ] || [ ${CGROUP_CURRENT_MEMORY_MB_SOFT} -ne 0 ]; then
+                if [ ${CGROUP_CURRENT_CPU} -ne 0 ] || \
+                   [ ${CGROUP_CURRENT_MEMORY_MB} -ne 0 ] || \
+                   [ ${CGROUP_CURRENT_MEMORY_MB_SOFT} -ne 0 ] || \
+                   [ ${CGROUP_CURRENT_IO_READ_MAX_MBPS} -ne 0 ] || \
+                   [ ${CGROUP_CURRENT_IO_WRITE_MAX_MBPS} -ne 0 ]; then
                     echo "[ERROR] Failed to start node \"${PORT}\" with limits, cgroup tools are not installed" >&2 && exit 7
                 fi
             fi
@@ -587,7 +596,11 @@ function start_one(){
     else
         if [ -f "${CONF_LIMITS_PATH}/${port}.yaml" ]; then
             load_limit ${port}
-            if [ ${CGROUP_CURRENT_CPU} -ne 0 ] || [ ${CGROUP_CURRENT_MEMORY_MB} -ne 0 ] || [ ${CGROUP_CURRENT_MEMORY_MB_SOFT} -ne 0 ]; then
+            if [ ${CGROUP_CURRENT_CPU} -ne 0 ] || \
+               [ ${CGROUP_CURRENT_MEMORY_MB} -ne 0 ] || \
+               [ ${CGROUP_CURRENT_MEMORY_MB_SOFT} -ne 0 ] || \
+               [ ${CGROUP_CURRENT_IO_READ_MAX_MBPS} -ne 0 ] || \
+               [ ${CGROUP_CURRENT_IO_WRITE_MAX_MBPS} -ne 0 ]; then
                 JOB_PIDS[$JOB_COUNT]=""
                 JOB_COUNT=$((JOB_COUNT + 1))
                 echo "[ERROR] Failed to start node \"${port}\" with limits, cgroup tools are not installed" >&2 && return 7
@@ -930,6 +943,8 @@ readonly LIST_LOG_PATH="logpath"
 readonly LIST_CPU="cpu_limit"
 readonly LIST_MEMORY="memory_limit"
 readonly LIST_MEMORY_SOFT="memory_soft_limit"
+readonly LIST_IO_READ_MAX="io_read_max"
+readonly LIST_IO_WRITE_MAX="io_write_max"
 readonly LIST_DEPLOY_VERSION="version"
 readonly LIST_DEPLOY_TAG="tag"
 
@@ -938,8 +953,8 @@ function print_list_fields(){
         printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-10s\n" \
                 $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH $LIST_DEPLOY_VERSION $LIST_DEPLOY_TAG
     else
-        printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %-30s %-10s %-10s %-12s\n" \
-                $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH $LIST_CPU $LIST_MEMORY $LIST_LOG_TYPE $LIST_LOG_PATH $LIST_DEPLOY_VERSION $LIST_DEPLOY_TAG $LIST_MEMORY_SOFT
+        printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %-30s %-10s %-10s %-12s %-12s %-12s\n" \
+                $LIST_PID $LIST_PORT $LIST_REPLSET_NAME $LIST_CLUSTER_ROLE $LIST_TYPE $LIST_START_TIME $LIST_STATUS $LIST_DB_PATH $LIST_CPU $LIST_MEMORY $LIST_LOG_TYPE $LIST_LOG_PATH $LIST_DEPLOY_VERSION $LIST_DEPLOY_TAG $LIST_MEMORY_SOFT $LIST_IO_READ_MAX $LIST_IO_WRITE_MAX
     fi
 }
 
@@ -1094,7 +1109,7 @@ function list_one(){
         printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-10s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath $deploy_version $deploy_tag
     else
         load_limit ${port}
-        printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %-30s %-10s %-10s %-12s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} $logtype $logpath $deploy_version $deploy_tag ${CGROUP_CURRENT_MEMORY_MB_SOFT}
+        printf "%-8s %-8s %-15s %-15s %-10s %-20s %-10s %-30s %-10s %-12s %-10s %-30s %-10s %-10s %-12s %-12s %-12s\n" $pid $port $replSetName $cluster_role $type $start_time "${status}" $dbpath ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} $logtype $logpath $deploy_version $deploy_tag ${CGROUP_CURRENT_MEMORY_MB_SOFT} ${CGROUP_CURRENT_IO_READ_MAX_MBPS} ${CGROUP_CURRENT_IO_WRITE_MAX_MBPS}
     fi
 }
 
@@ -1985,13 +2000,18 @@ function check_cgroup(){
 }
 
 function set_cgroup(){
-    local cgroup_name=$1
-    local cpu_input=$2
-    local memory_input=$3
-    local memory_soft_input=$4
+    local port=$1
+    local cgroup_name=$2
+    local cpu_input=$3
+    local memory_input=$4
+    local memory_soft_input=$5
+    local io_read_max_mbps=$6
+    local io_write_max_mbps=$7
     local cpu_quota="max"
     local memory_quota="max"
     local memory_soft_quota="max"
+    local io_read_max_quota="max"
+    local io_write_max_quota="max"
     if [ ${cpu_input} -ne 0 ]; then
         cpu_quota=`expr ${cpu_input} \* 100000`
     fi
@@ -2000,6 +2020,12 @@ function set_cgroup(){
     fi
     if [ ${memory_soft_input} -ne 0 ]; then
         memory_soft_quota=`expr ${memory_soft_input} \* 1024 \* 1024`
+    fi
+    if [ ${io_read_max_mbps} -ne 0 ]; then
+        io_read_max_quota=`expr ${io_read_max_mbps} \* 1024 \* 1024`
+    fi
+    if [ ${io_write_max_mbps} -ne 0 ]; then
+        io_write_max_quota=`expr ${io_write_max_mbps} \* 1024 \* 1024`
     fi
     if [ "${CGROUP_VERSION}" == "v1" ]; then
         if [ "${cpu_quota}" == "max" ]; then
@@ -2065,6 +2091,16 @@ function set_cgroup(){
             echo "[WARNING] Failed to set memory oom group control for group ${cgroup_name}"
             return 1
         fi
+        # set I/O limit
+        # find device major and minor number
+        local device_num=$(get_device_num ${port})
+        if [ "${device_num}" != "" ]; then
+            exec_cmd "cgset -r io.max=\"${device_num} rbps=${io_read_max_quota} wbps=${io_write_max_quota} riops=max wiops=max\" ${cgroup_name}"
+            if [ $? -ne 0 ]; then
+                echo "[WARNING] Failed to set I/O limits for group ${cgroup_name} to device ${device_num}"
+                return 1
+            fi
+        fi
     else
         echo "[WARNING] cgroup version ${CGROUP_VERSION} is not supported"
         return 1
@@ -2073,10 +2109,13 @@ function set_cgroup(){
 }
 
 function create_cgroup(){
-    local cgroup_name=$1
-    local cpu_input=$2
-    local memory_input=$3
-    local memory_soft_input=$4
+    local port=$1
+    local cgroup_name=$2
+    local cpu_input=$3
+    local memory_input=$4
+    local memory_soft_input=$5
+    local io_read_max_mbps_input=$6
+    local io_write_max_mbps_input=$7
     exec_cmd "cgcreate -t \"${DDS_USER}:${DDS_USER_GROUP}\" -a \"${DDS_USER}:${DDS_USER_GROUP}\" -s 1664 -g cpu:${cgroup_name} 1>/dev/null 2>&1"
     if [ $? -ne 0 ]; then
         echo "[WARNING] Failed to create cgroup cpu:${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
@@ -2087,7 +2126,16 @@ function create_cgroup(){
         echo "[WARNING] Failed to create cgroup memory:${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}"
         return 1
     fi
-    set_cgroup ${cgroup_name} ${cpu_input} ${memory_input} ${memory_soft_input}
+    if [ ${CGROUP_VERSION} == "v2" ]; then
+        exec_cmd "cgcreate -t \"${DDS_USER}:${DDS_USER_GROUP}\" -a \"${DDS_USER}:${DDS_USER_GROUP}\" -s 1664 -g io:${cgroup_name} 1>/dev/null 2>&1"
+    fi
+    set_cgroup ${port} \
+               ${cgroup_name} \
+               ${cpu_input} \
+               ${memory_input} \
+               ${memory_soft_input} \
+               ${io_read_max_mbps_input} \
+               ${io_write_max_mbps_input}
     if [ $? -ne 0 ]; then
         return 1
     fi
@@ -2109,8 +2157,32 @@ function remove_cgroup(){
     if [ ${res} -ne 0 -a ${res} -ne 96 -a ${res} -ne 93 ]; then
         echo "[WARNING] Failed to remove memory cgroup ${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}, rc: ${res}"
     fi
+    if [ ${CGROUP_VERSION} == "v2" ]; then
+        exec_cmd "cgdelete -g io:${cgroup_name} 1>/dev/null 2>&1"
+        res=$?
+        if [ ${res} -ne 0 -a ${res} -ne 96 -a ${res} -ne 93 ]; then
+            echo "[WARNING] Failed to remove io cgroup ${cgroup_name} for user ${DDS_USER}:${DDS_USER_GROUP}, rc: ${res}"
+        fi
+    fi
     # we can ignore errors
     return 0
+}
+
+function get_device_num() {
+    local port=${1}
+    local confYaml="${CONF_LOCAL_PATH}/${port}.yaml"
+    local dbpath=`get_dbpath_from_yaml "${confYaml}"`
+    if [ "${dbpath}" == "" ]; then
+        return
+    fi
+    local device=`df "${dbpath}" | tail -n 1 | awk '{print $1}'`
+    local device_type=`lsblk -no TYPE "${device}"`
+    if [ "${device_type}" == "part" ]; then
+        device_name=`lsblk -no PKNAME "${device}"`
+        device="/dev/${device_name}"
+    fi
+    local device_num=`lsblk -no MAJ:MIN "${device}" | head -n 1`
+    echo "${device_num}"
 }
 
 function load_limit(){
@@ -2119,11 +2191,16 @@ function load_limit(){
     CGROUP_CURRENT_CPU=0
     CGROUP_CURRENT_MEMORY_MB=0
     CGROUP_CURRENT_MEMORY_MB_SOFT=0
+    CGROUP_CURRENT_IO_READ_MAX_MBPS=0
+    CGROUP_CURRENT_IO_WRITE_MAX_MBPS=0
     ls "${yaml}" > /dev/null 2>&1
     if [ $? -eq 0 ]; then
         # file format
         # cpu: xxx
         # memory: xxx
+        # memory-soft: xxx
+        # io-read-max: xxx
+        # io-write-max: xxx
         CGROUP_CURRENT_CPU=`grep -E "^ *cpu *: *" "${yaml}" | sed 's/ *cpu *: *\([0-9]*\) *$/\1/'`
         if [ "${CGROUP_CURRENT_CPU}" == "" ]; then
             CGROUP_CURRENT_CPU=0
@@ -2136,6 +2213,23 @@ function load_limit(){
         if [ "${CGROUP_CURRENT_MEMORY_MB_SOFT}" == "" ]; then
             CGROUP_CURRENT_MEMORY_MB_SOFT=0
         fi
+        # for I/O limit:
+        # - only cgroup v2 supports I/O limit
+        # - only mongod supportss I/O limit
+        if [ "${CGROUP_VERSION}" == "v2" ]; then
+            local confYaml="${CONF_LOCAL_PATH}/${port}.yaml"
+            local is_mongos=`grep -rlE '^ *configDB *:.*' "${confYaml}"`
+            if [ "${is_mongos}" == "" ]; then
+                CGROUP_CURRENT_IO_READ_MAX_MBPS=`grep -E "^ *io-read-max *: *" "${yaml}" | sed 's/ *io-read-max *: *\([0-9]*\) *$/\1/'`
+                if [ "${CGROUP_CURRENT_IO_READ_MAX_MBPS}" == "" ]; then
+                    CGROUP_CURRENT_IO_READ_MAX_MBPS=0
+                fi
+                CGROUP_CURRENT_IO_WRITE_MAX_MBPS=`grep -E "^ *io-write-max *: *" "${yaml}" | sed 's/ *io-write-max *: *\([0-9]*\) *$/\1/'`
+                if [ "${CGROUP_CURRENT_IO_WRITE_MAX_MBPS}" == "" ]; then
+                    CGROUP_CURRENT_IO_WRITE_MAX_MBPS=0
+                fi
+            fi
+        fi
     fi
 }
 
@@ -2145,6 +2239,8 @@ function save_limit(){
     local cpu=${2}
     local memory=${3}
     local memory_soft=${4}
+    local io_read_max_mbps=${5}
+    local io_write_max_mbps=${6}
     exec_cmd "touch ${yaml}"
     if [ $? -ne 0 ]; then
         echo "[ERROR] Failed to create file \"${yaml}\"" >&2
@@ -2157,6 +2253,10 @@ function save_limit(){
     echo "cpu: ${cpu}" > "${yaml}"
     echo "memory: ${memory}" >> "${yaml}"
     echo "memory-soft: ${memory_soft}" >> "${yaml}"
+    if [ "${CGROUP_VERSION}" == "v2" ]; then
+        echo "io-read-max: ${io_read_max_mbps}" >> "${yaml}"
+        echo "io-write-max: ${io_write_max_mbps}" >> "${yaml}"
+    fi
     return 0
 }
 
@@ -2178,12 +2278,26 @@ function check_cgroup_value(){
     return 0
 }
 
+function check_cgroup_version() {
+    local name=${1}
+    local expected_version=${2}
+    if [ "${CGROUP_VERSION}" != "${expected_version}" ]; then
+        echo "[ERROR] The cgroup version ${CGROUP_VERSION} is not supported for ${name}, expected ${expected_version}" >&2
+        return 1
+    fi
+    return 0
+}
+
 function start_with_cgroup() {
     local port=${1}
     local command=${2}
     local silent=${3}
     load_limit ${port}
-    if [ ${CGROUP_CURRENT_CPU} -eq 0 ] && [ ${CGROUP_CURRENT_MEMORY_MB} -eq 0 ] && [ ${CGROUP_CURRENT_MEMORY_MB_SOFT} -eq 0 ]; then
+    if [ ${CGROUP_CURRENT_CPU} -eq 0 ] && \
+       [ ${CGROUP_CURRENT_MEMORY_MB} -eq 0 ] && \
+       [ ${CGROUP_CURRENT_MEMORY_MB_SOFT} -eq 0 ] && \
+       [ ${CGROUP_CURRENT_IO_READ_MAX_MBPS} -eq 0 ] && \
+       [ ${CGROUP_CURRENT_IO_WRITE_MAX_MBPS} -eq 0 ]; then
         # no limit
         if [ "${silent}" == "true" ]; then
             exec_cmd_with_pid "${command} 1>/dev/null 2>&1 &"
@@ -2193,7 +2307,12 @@ function start_with_cgroup() {
     else
         # make sure cgroup exists
         local cgroup_name="sdb_dds/dds_${port}"
-        create_cgroup ${cgroup_name} ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} ${CGROUP_CURRENT_MEMORY_MB_SOFT}
+        create_cgroup ${port} ${cgroup_name} \
+                      ${CGROUP_CURRENT_CPU} \
+                      ${CGROUP_CURRENT_MEMORY_MB} \
+                      ${CGROUP_CURRENT_MEMORY_MB_SOFT} \
+                      ${CGROUP_CURRENT_IO_READ_MAX_MBPS} \
+                      ${CGROUP_CURRENT_IO_WRITE_MAX_MBPS}
         if [ $? -ne 0 ]; then
             JOB_PIDS[$JOB_COUNT]=""
             JOB_COUNT=$((JOB_COUNT + 1))
@@ -2212,8 +2331,12 @@ function start_with_cgroup() {
 
 function limit() {
     # check inputs
-    if [ "${CGROUP_CPU}" == "" -a "${CGROUP_MEMORY_MB}" == "" -a "${CGROUP_MEMORY_MB_SOFT}" == "" ]; then
-        echo "[ERROR] \"limit\" needs to be used with \"--cpu\", \"--memory-mb\" or \"--memory-mb-soft\"" >&2 && exit 3
+    if [ "${CGROUP_CPU}" == "" -a \
+         "${CGROUP_MEMORY_MB}" == "" -a \
+         "${CGROUP_MEMORY_MB_SOFT}" == "" -a \
+         "${CGROUP_IO_READ_MAX_MBPS}" == "" -a \
+         "${CGROUP_IO_WRITE_MAX_MBPS}" == "" ]; then
+        echo "[ERROR] \"limit\" needs to be used with \"--cpu\", \"--memory-mb\", \"--memory-mb-soft\", \"--io-read-max-mbps\" or \"--io-write-max-mbps\"" >&2 && exit 3
     fi
     if [ "${CGROUP_CPU}" != "" ]; then
         check_cgroup_value "--cpu" ${CGROUP_CPU}
@@ -2227,9 +2350,31 @@ function limit() {
         check_cgroup_value "--memory-mb-soft" ${CGROUP_MEMORY_MB_SOFT}
         test $? -ne 0 && echo "[ERROR] Failed to check value --memory-mb-soft" >&2 && exit 3
     fi
+    if [ "${CGROUP_IO_READ_MAX_MBPS}" != "" ]; then
+        check_cgroup_value "--io-read-max-mbps" ${CGROUP_IO_READ_MAX_MBPS}
+        test $? -ne 0 && echo "[ERROR] Failed to check value --io-read-max-mbps" >&2 && exit 3
+    fi
+    if [ "${CGROUP_IO_WRITE_MAX_MBPS}" != "" ]; then
+        check_cgroup_value "--io-write-max-mbps" ${CGROUP_IO_WRITE_MAX_MBPS}
+        test $? -ne 0 && echo "[ERROR] Failed to check value --io-write-max-mbps" >&2 && exit 3
+    fi
     # check cgroup tools
     if [ "${CGROUP_TOOLS}" == "false" ]; then
         echo "[ERROR] Failed to limit, cgroup tools are not installed" >&2 && exit 17
+    fi
+    if [ "${CGROUP_IO_READ_MAX_MBPS}" != "" ]; then
+        # if not set to 0, check cgroup version
+        if [ "${CGROUP_IO_READ_MAX_MBPS}" != "0" ]; then
+            check_cgroup_version "--io-read-max-mbps" "v2"
+            test $? -ne 0 && echo "[ERROR] Failed to check cgroup version for --io-read-max-mbps" >&2 && exit 3
+        fi
+    fi
+    if [ "${CGROUP_IO_WRITE_MAX_MBPS}" != "" ]; then
+        # if not set to 0, check cgroup version
+        if [ "${CGROUP_IO_WRITE_MAX_MBPS}" != "0" ]; then
+            check_cgroup_version "--io-write-max-mbps" "v2"
+            test $? -ne 0 && echo "[ERROR] Failed to check cgroup version for --io-write-max-mbps" >&2 && exit 3
+        fi
     fi
     # check limit file path
     exec_cmd "test -w ${CONF_LIMITS_PATH}"
@@ -2239,7 +2384,7 @@ function limit() {
         local yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"
         check_port_is_equal "${yaml}"
         test $? -ne 0 && echo "[ERROR] Failed to check \"${yaml}\"" >&2 && exit 17
-        limit_one ${PORT}
+        limit_one ${PORT} "report"
         test $? -ne 0 && echo "[ERROR] Failed to limit node \"${PORT}\"" >&2 && exit 17
         return 0
     fi
@@ -2252,7 +2397,7 @@ function limit() {
     for fname in "${nodes[@]}"
     do
         local port=`basename "${fname}" ".yaml"`
-        limit_one ${port}
+        limit_one ${port} "skip"
         test $? -ne 0 && echo "[ERROR] Failed to limit node \"${port}\"" >&2 && exit 17
     done
     return 0
@@ -2260,6 +2405,7 @@ function limit() {
 
 function limit_one(){
     local port=${1}
+    local errorOnIOLimit=${2}
     local cgroup_name="sdb_dds/dds_${port}"
     # load old settings
     load_limit ${port}
@@ -2273,12 +2419,51 @@ function limit_one(){
     if [ "${CGROUP_MEMORY_MB_SOFT}" != "" ]; then
         CGROUP_CURRENT_MEMORY_MB_SOFT=${CGROUP_MEMORY_MB_SOFT}
     fi
+    if [ "${CGROUP_IO_READ_MAX_MBPS}" != "" ] || [ "${CGROUP_IO_WRITE_MAX_MBPS}" != "" ]; then
+        local confYaml="${CONF_LOCAL_PATH}/${port}.yaml"
+        local is_mongos=`grep -rlE '^ *configDB *:.*' "${confYaml}"`
+        if [ "${CGROUP_IO_READ_MAX_MBPS}" != "" ]; then
+            local io_read_max_mbps=${CGROUP_IO_READ_MAX_MBPS}
+            if [ "${io_read_max_mbps}" != "0" ]; then
+                # no I/O limit for mongos, ignore or report error for mongos
+                if [ "${is_mongos}" != "" ]; then
+                    if [ "${errorOnIOLimit}" == "report" ]; then
+                        echo "[ERROR] The io-read-max-mbps cannot be set for mongos \"${port}\"" >&2
+                        return 1
+                    else
+                        io_read_max_mbps=0
+                    fi
+                fi
+            fi
+            CGROUP_CURRENT_IO_READ_MAX_MBPS=${io_read_max_mbps}
+        fi
+        if [ "${CGROUP_IO_WRITE_MAX_MBPS}" != "" ]; then
+            local io_write_max_mbps=${CGROUP_IO_WRITE_MAX_MBPS}
+            if [ "${io_write_max_mbps}" != "0" ]; then
+                # no I/O limit for mongos, ignore or report error for mongos
+                if [ "${is_mongos}" != "" ]; then
+                    if [ "${errorOnIOLimit}" == "report" ]; then
+                        echo "[ERROR] The io-write-max-mbps cannot be set for mongos \"${port}\"" >&2
+                        return 1
+                    else
+                        io_write_max_mbps=0
+                    fi
+                fi
+            fi
+            CGROUP_CURRENT_IO_WRITE_MAX_MBPS=${io_write_max_mbps}
+        fi
+    fi
     # compare soft limit and hard limit
     if [ ${CGROUP_CURRENT_MEMORY_MB} -ne 0 -a ${CGROUP_CURRENT_MEMORY_MB_SOFT} -ne 0 -a ${CGROUP_CURRENT_MEMORY_MB_SOFT} -gt ${CGROUP_CURRENT_MEMORY_MB} ]; then
         echo "[WARNING] The soft memory limit is greater than the hard memory limit for node \"${port}\"" >&2
     fi
     # update limits on cgroup
-    create_cgroup "${cgroup_name}" ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} ${CGROUP_CURRENT_MEMORY_MB_SOFT}
+    create_cgroup "${port}" "${cgroup_name}" \
+                  ${CGROUP_CURRENT_CPU} \
+                  ${CGROUP_CURRENT_MEMORY_MB} \
+                  ${CGROUP_CURRENT_MEMORY_MB_SOFT} \
+                  ${CGROUP_CURRENT_IO_READ_MAX_MBPS} \
+                  ${CGROUP_CURRENT_IO_WRITE_MAX_MBPS}
     if [ $? -ne 0 ]; then
         echo "[ERROR] Failed to set limit for node \"${port}\"" >&2
         return 1
@@ -2294,7 +2479,12 @@ function limit_one(){
         fi
     fi
     # save new settings to limit file
-    save_limit ${port} ${CGROUP_CURRENT_CPU} ${CGROUP_CURRENT_MEMORY_MB} ${CGROUP_CURRENT_MEMORY_MB_SOFT}
+    save_limit ${port} \
+               ${CGROUP_CURRENT_CPU} \
+               ${CGROUP_CURRENT_MEMORY_MB} \
+               ${CGROUP_CURRENT_MEMORY_MB_SOFT} \
+               ${CGROUP_CURRENT_IO_READ_MAX_MBPS} \
+               ${CGROUP_CURRENT_IO_WRITE_MAX_MBPS}
     if [ $? -ne 0 ]; then
         echo "[ERROR] Failed to save limit for node \"${port}\"" >&2
         return 1
@@ -2347,7 +2537,7 @@ function unlimit_one(){
             return 1
         fi
         # unlimit cgroup
-        set_cgroup "${cgroup_name}" 0 0 0
+        set_cgroup "${port}" "${cgroup_name}" 0 0 0 0 0
         if [ $? -ne 0 ]; then
             echo "[WARNING] Failed to set limit for node \"${port}\"" >&2
             return 1
@@ -2532,7 +2722,7 @@ function show_help(){
     echo "sdb_dds_ctl initrt <--dbpath=<PATH>> [--port=<PORT>] [--bindip=<IP>] [--configdb=<\"REPLNAME/HOST:PORT[,HOST:PORT,...]\">]"
     echo "                   [--deploy-version=<VERSION>] [--deploy-tag=<TAG>]"
     echo "sdb_dds_ctl remove <--port=<PORT>>"
-    echo "sdb_dds_ctl limit <--port=<PORT>|--all> [--cpu=<CPU>] [--memory-mb=<MEMORY>] [--memory-mb-soft=<MEMORY>]"
+    echo "sdb_dds_ctl limit <--port=<PORT>|--all> [--cpu=<CPU>] [--memory-mb=<MEMORY>] [--memory-mb-soft=<MEMORY>] [--io-read-max-mbps=<MBPS>] [--io-write-max-mbps=<MBPS>]"
     echo "sdb_dds_ctl unlimit <--port=<PORT>|--all>"
     echo "sdb_dds_ctl rotatelog [--logszlimitmb=<LOGSIZE>] [--lognumlimit=<LOGNUM>]"
     echo "sdb_dds_ctl switch <--port=<PORT>|--all> <--deploy-version=<VERSION>>"
@@ -2576,6 +2766,8 @@ function show_help(){
     echo "   [ --cpu ]                              used in \"limit\", declare the CPU cores used by node"
     echo "   [ --memory-mb ]                        used in \"limit\", declare the memory hard limit used by node"
     echo "   [ --memory-mb-soft ]                   used in \"limit\", declare the memory soft limit used by node"
+    echo "   [ --io-read-max-mbps ]                 used in \"limit\", declare the I/O read max bandwidth limit used by db node, only effective in cgroup v2"
+    echo "   [ --io-write-max-mbps ]                used in \"limit\", declare the I/O write max bandwidth limit used by db node, only effective in cgroup v2"
     echo "   [ --logszlimitmb ]                     used in \"rotatelog\", log files that exceed the size limit will be rotated, default 256MB"
     echo "   [ --lognumlimit  ]                     used in \"rotatelog\", the oldest log files will be removed if the number of rotated log files exceeds the limit"
     echo "   [ --deploy-version ]                   used in \"switch|init|initdb|initrt|prune\", specify the version to switch, deploy or prune"
@@ -2597,6 +2789,8 @@ allnodes_first_use="true"
 cpu_first_use="true"
 memory_mb_first_use="true"
 memory_mb_soft_first_use="true"
+io_read_max_first_use="true"
+io_write_max_mbps_first_use="true"
 logszlimitmb_first_use="true"
 lognumlimit_first_use="true"
 deploy_version_first_use="true"
@@ -2663,7 +2857,7 @@ function exit_flock(){
 PARAMETER_COUNT=$#
 test $# -eq 0 && { show_help && exit 1; }
 
-ARGS=`getopt -o hvl --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,logszlimitmb:,lognumlimit:,cpu:,memory-mb:,memory-mb-soft:,deploy-version:,deploy-tag:,help,version,long -n "${ME}" -- "$@"`
+ARGS=`getopt -o hvl --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,logszlimitmb:,lognumlimit:,cpu:,memory-mb:,memory-mb-soft:,io-read-max-mbps:,io-write-max-mbps:,deploy-version:,deploy-tag:,help,version,long -n "${ME}" -- "$@"`
 rc=$?
 test $rc -ne 0 && exit $rc
 
@@ -2749,6 +2943,14 @@ do
                                             check_first_use "memory_mb_soft"
                                             shift 2
                                             ;;
+        --io-read-max-mbps )                CGROUP_IO_READ_MAX_MBPS="${2}"
+                                            check_first_use "io_read_max_mbps"
+                                            shift 2
+                                            ;;
+        --io-write-max-mbps )               CGROUP_IO_WRITE_MAX_MBPS="${2}"
+                                            check_first_use "io_write_max_mbps"
+                                            shift 2
+                                            ;;
         --logszlimitmb )                    LOG_FILE_SZ_LIMIT_MB="${2}"
                                             check_first_use "logszlimitmb"
                                             shift 2
@@ -2806,6 +3008,7 @@ case "${MODE}" in
                 shift 1
                 ;;
     list )      check_list
+                check_cgroup
                 shift 1
                 ;;
     remove )    check_remove
