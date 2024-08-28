@@ -38,4 +38,7 @@ boost::optional<std::int64_t> getMemoryLimitInBytes();
 boost::optional<double> getCPUSoftQuotaInCore();
 boost::optional<std::int64_t> getMemorySoftLimitInBytes();
 
+// get I/O limits
+boost::optional<std::tuple<std::int64_t, std::int64_t>>getIOLimitsInBytes();
+
 }  // namespace mongo::cgroup_util

@@ -29,6 +29,7 @@
 
 #include "mongo/db/commands/server_status.h"
 #include "mongo/util/cgroup_util.h"
+#include <shared_mutex>
 
 namespace mongo {
 namespace {
@@ -50,6 +51,7 @@ public:
         BSONObjBuilder builder;
         _appendCpu(builder);
         _appendMemory(builder);
+        _appendIO(builder);
         return builder.obj();
     }
 
@@ -69,6 +71,31 @@ private:
             builder.append("memory", *res);
         } else {
             builder.append("memory", kUnlimited);
+        }
+    }
+
+    void _appendIO(BSONObjBuilder& builder) const {
+        auto res = cgroup_util::getIOLimitsInBytes();
+        if (res) {
+            BSONObjBuilder subBuilder(builder.subobjStart("io"));
+            std::int64_t readMax = std::get<0>(*res);
+            if (readMax <= 0) {
+                subBuilder.append("readMax", kUnlimited);
+            } else {
+                subBuilder.append("readMax", readMax);
+            }
+            std::int64_t writeMax = std::get<1>(*res);
+            if (writeMax <= 0) {
+                subBuilder.append("writeMax", kUnlimited);
+            } else {
+                subBuilder.append("writeMax", writeMax);
+            }
+            subBuilder.doneFast();
+        } else {
+            BSONObjBuilder subBuilder(builder.subobjStart("io"));
+            subBuilder.append("readMax", kUnlimited);
+            subBuilder.append("writeMax", kUnlimited);
+            subBuilder.doneFast();
         }
     }
 } hardLimitServerStatusSection;

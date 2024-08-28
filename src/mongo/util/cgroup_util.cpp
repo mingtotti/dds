@@ -37,6 +37,7 @@
 #include "mongo/platform/mutex.h"
 #include "mongo/platform/process_id.h"
 #include "mongo/util/cgroup_util.h"
+#include <sstream>
 
 namespace mongo::cgroup_util {
 
@@ -337,6 +338,72 @@ boost::optional<std::int64_t> getMemorySoftLimitInBytes() {
         return boost::none;
     }
     return result;
+}
+
+boost::optional<std::tuple<std::int64_t, std::int64_t>> getIOLimitsInBytes() {
+    CGroupGuard guard("io");
+    cg_version_t version = guard.getVersion();
+    cgroup_controller* controller = guard.getController();
+    if (!controller) {
+        return boost::none;
+    }
+    if (version < CGROUP_V2) {
+        return boost::none;
+    }
+    char* str = nullptr;
+    if (cgroup_get_value_string(controller, "io.max", &str)) {
+        // Failed to get value, assume unlimited
+        return boost::none;
+    }
+    std::string res(str);
+    free(str);
+    std::int64_t readMax = -1;
+    std::int64_t writeMax = -1;
+    bool foundReadMax = false;
+    bool foundWriteMax = false;
+    std::string line;
+    {
+        std::istringstream iss(res);
+        if (!std::getline(iss, line)) {
+            return boost::none;
+        }
+    }
+    std::istringstream iss2(line);
+    if (iss2.eof()) {
+        return boost::none;
+    }
+    std::string device;
+    if (!(iss2 >> device)) {
+        return boost::none;
+    }
+    std::string token;
+    while (iss2 >> token) {
+        size_t pos = token.find('=');
+        if (pos != std::string::npos) {
+            std::string key = token.substr(0, pos);
+            std::string value = token.substr(pos + 1);
+            if (key == "rbps") {
+                if (value == "max") {
+                    readMax = -1;
+                } else {
+                    readMax = std::stoll(value);
+                }
+                foundReadMax = true;
+            } else if (key == "wbps") {
+                if (value == "max") {
+                    writeMax = -1;
+                } else {
+                    writeMax = std::stoll(value);
+                }
+                foundWriteMax = true;
+            }
+        }
+        if (foundReadMax && foundWriteMax) {
+            break;
+        }
+    }
+
+    return {std::make_tuple(readMax, writeMax)};
 }
 
 }  // namespace mongo::cgroup_util
