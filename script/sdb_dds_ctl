@@ -1142,6 +1142,7 @@ function reset(){
     local keyfile=`get_value_of_second_key_from_yaml "${yaml}" "security" "keyFile"` 
     local encryptionkey=`get_value_of_second_key_from_yaml "${yaml}" "security" "encryptionKeyFile"`
     local dbpath=`get_dbpath_from_yaml "${yaml}"`
+    dbpath=${dbpath%/}
     local auditlogpathissubdir=0
     local systemlogpathissubdir=0
     local keyfilepathissubdir=0
