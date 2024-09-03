@@ -86,3 +86,21 @@ function testSearchKnnBF(coll, vec, path, index, expected_data) {
         }]).toArray();
     assert(orderedArrayEq(res, expected_data));
 }
+
+function testSearchKnnExact(coll, vec, path, index, expected_data) {
+    var res = coll.aggregate([
+        {
+            $vectorSearch: {
+                queryVector: vec,
+                path: path,
+                numCandidates: expected_data.length,
+                index: index,
+                limit: expected_data.length,
+                exact: true
+            }
+        },
+        {
+            $project: {_id:1}
+        }]).toArray();
+    assert(orderedArrayEq(res, expected_data));
+}

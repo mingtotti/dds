@@ -301,7 +301,7 @@ VectorIndexHNSW::search(OperationContext* opCtx,
     std::priority_queue<std::pair<float, hnswlib::labeltype>> res;
     {
         std::shared_lock<std::shared_mutex> lock(_readLock);
-        if (request.getBruteForce()) {
+        if (request.getBruteForce() || request.getExact()) {
             // use brute force search, no need to use candidates
             res = _index->searchKnnBF(vec.get(), limit, createdIDSet, deletedIDSet, readTs);
         } else {

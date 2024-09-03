@@ -69,3 +69,7 @@ structs:
         description: Enable brute force search
         type: safeBool
         default: false
+      exact:
+        description: Enable ENN search
+        type: safeBool
+        default: false
