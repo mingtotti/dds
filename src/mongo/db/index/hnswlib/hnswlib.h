@@ -136,6 +136,8 @@ static bool AVX512Capable() {
 #include <cstring>
 #include <limits>
 #include <set>
+#include <mutex>
+#include <unordered_map>
 
 namespace hnswlib {
 typedef unsigned int tableint;
@@ -150,6 +152,20 @@ class BaseFilterFunctor {
  public:
     virtual bool operator()(hnswlib::labeltype id) { return true; }
     virtual ~BaseFilterFunctor() {};
+};
+
+class LabelFilterFunctor : public BaseFilterFunctor {
+public:
+    LabelFilterFunctor() {}
+    bool operator()(hnswlib::labeltype id) override {
+        return filterSet_.count(id) == 0;
+    }
+    ~LabelFilterFunctor() override {}
+    void addFilteredLabel(hnswlib::labeltype id) {
+        filterSet_.insert(id);
+    }
+private:
+    std::set<hnswlib::labeltype> filterSet_;
 };
 
 template<typename dist_t>
@@ -206,6 +222,57 @@ class SpaceInterface {
     virtual SpaceInterface* copy() = 0;
 
     virtual ~SpaceInterface() {}
+};
+
+class HNSWLabelManager {
+public:
+    static const tableint MAX_LABEL_OPERATION_LOCKS = 65536;
+
+    HNSWLabelManager()
+        : label_op_locks_(MAX_LABEL_OPERATION_LOCKS) {}
+
+    ~HNSWLabelManager() = default;
+
+    inline std::mutex& getLabelOpMutex(labeltype label) const {
+        // calculate hash
+        size_t lock_id = label & (MAX_LABEL_OPERATION_LOCKS - 1);
+        return label_op_locks_[lock_id];
+    }
+
+    inline void setLabel(labeltype label, tableint internalId) {
+        std::unique_lock <std::mutex> lock_label(getLabelOpMutex(label));
+        std::unique_lock <std::mutex> lock_table(label_lookup_lock);
+        label_lookup_[label] = internalId;
+    }
+
+    inline tableint getInternalId(labeltype label) {
+        std::unique_lock<std::mutex> lock_table(label_lookup_lock);
+        auto search = label_lookup_.find(label);
+        if (search == label_lookup_.end()) {
+            throw std::runtime_error("Label not found");
+        }
+        return search->second;
+    }
+
+    inline std::mutex& getLabelLookupLock() {
+        return label_lookup_lock;
+    }
+
+    inline std::vector<std::mutex>& getLabelOpLocks() {
+        return label_op_locks_;
+    }
+
+    inline std::unordered_map<labeltype, tableint>& getLabelLookup() {
+        return label_lookup_;
+    }
+
+protected:
+    // Locks operations with element by label value
+    mutable std::vector<std::mutex> label_op_locks_;
+
+    // lock for label_lookup_
+    mutable std::mutex label_lookup_lock;
+    std::unordered_map<labeltype, tableint> label_lookup_;
 };
 
 template<typename dist_t>

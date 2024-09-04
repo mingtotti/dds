@@ -77,7 +77,194 @@ static const size_t kResizeStep = 1024*1024;
 
 static const VectorIndexHNSW::HNSWNodeIDSet kEmptyNodeIDSet;
 static const ChangeForOneIndex kEmptyChange;
+
+inline std::map<std::string, std::any>
+buildIndexMetadata(std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index) {
+    std::map<std::string, std::any> hnswExtraInfo;
+    hnswExtraInfo[kOffsetLevel0] = std::to_string(index->offsetLevel0_);
+    hnswExtraInfo[kMaxElements] = std::to_string(index->max_elements_);
+    hnswExtraInfo[kCurElementCount] = std::to_string(index->cur_element_count);
+    hnswExtraInfo[kSizeDataPerElement] = std::to_string(index->size_data_per_element_);
+    hnswExtraInfo[kLabelOffset] = std::to_string(index->label_offset_);
+    hnswExtraInfo[kOffsetData] = std::to_string(index->offsetData_);
+    hnswExtraInfo[kMaxLevel] = std::to_string(index->maxlevel_);
+    hnswExtraInfo[kEnterpointNode] = std::to_string(index->enterpoint_node_);
+    hnswExtraInfo[kMaxM] = std::to_string(index->maxM_);
+    hnswExtraInfo[kMaxM0] = std::to_string(index->maxM0_);
+    hnswExtraInfo[kM] = std::to_string(index->M_);
+    hnswExtraInfo[kMult] = std::to_string(index->mult_);
+    hnswExtraInfo[kEfConstruction] = std::to_string(index->ef_construction_);
+    return hnswExtraInfo;
 }
+
+inline void
+saveIndexData(std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index,
+              std::unique_ptr<SortedDataBuilderInterface>& bulkBuilder,
+              SharedBufferFragmentBuilder& pooledBuilder) {
+    for (size_t j = 0; j < index->getCurrentElementCount(); ++j) {
+        KeyString::PooledBuilder keyBuilder(pooledBuilder,
+                                            KeyString::Version::kLatestVersion,
+                                            Ordering::allAscending());
+        RecordId recordID(index->getExternalLabel(j));
+        size_t nodeID = j;
+        keyBuilder.appendNumberLong(nodeID);
+        keyBuilder.appendRecordId(recordID);
+        keyBuilder.appendExtraInfo(index->get_internal_data(j),
+                                   index->size_data_per_element_);
+        unsigned int linkListSize = index->get_internal_links_size(j);
+        keyBuilder.appendExtraInfo((void*)&linkListSize, sizeof(unsigned int));
+        if (linkListSize > 0) {
+            keyBuilder.appendExtraInfo(index->get_internal_links(j), linkListSize);
+        }
+        (void)bulkBuilder->addKey(keyBuilder.release());
+    }
+}
+
+StatusWith<std::string> getStringFromAnyMap(const std::map<std::string, std::any>& map,
+                                            const std::string& key) {
+    if (!map.count(key)) {
+        return Status(ErrorCodes::InternalError,
+                        str::stream() << key << " is missing");
+    }
+    auto& anyValue = map.at(key);
+    if (anyValue.type() != typeid(std::string)) {
+        return Status(ErrorCodes::InternalError,
+                        str::stream() << "Invalid type of " << key);
+    }
+    return StatusWith<std::string>(std::any_cast<std::string>(anyValue));
+}
+
+inline Status
+loadIndexMetadata(const std::map<std::string, std::any>& hnswExtraInfo,
+                  std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index) {
+    auto valueRes = getStringFromAnyMap(hnswExtraInfo, kOffsetLevel0);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->offsetLevel0_ = std::stoul(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxElements);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->max_elements_ = std::stoul(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kCurElementCount);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->cur_element_count = std::stoul(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kSizeDataPerElement);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->size_data_per_element_ = std::stoul(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kLabelOffset);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->label_offset_ = std::stoul(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kOffsetData);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->offsetData_ = std::stoul(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxLevel);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->maxlevel_ = std::stoul(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kEnterpointNode);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->enterpoint_node_ = std::stoul(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxM);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->maxM_ = std::stoul(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxM0);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->maxM0_ = std::stoul(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kM);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->M_ = std::stoul(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kMult);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->mult_ = std::stof(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kEfConstruction);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->ef_construction_ = std::stoul(valueRes.getValue());
+
+    return Status::OK();
+}
+
+inline void
+buildIndexStats(BSONObjBuilder& builder,
+                std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index) {
+    builder.append("totalRecords",
+                    (long long) index->getCurrentElementCount());
+    builder.append("markedDeletedRecords",
+                    (long long) index->getDeletedCount());
+    size_t maxLevel = index->getMaxLevel();
+    builder.append("maxLevel", (long long)maxLevel);
+    builder.append("recordSize", (long long)index->getElementMemorySize());
+    builder.append("maxLevel0RecordsSize", (long long)index->getLevel0MemorySize());
+    BSONArrayBuilder levelBuilder(builder.subarrayStart("levels"));
+    for (size_t i = 0; i <= maxLevel; ++i) {
+        BSONObjBuilder levelObjBuilder(levelBuilder.subobjStart());
+        levelObjBuilder.append("level", (long long)i);
+        levelObjBuilder.append("records", (long long)index->getLevelCounts(i));
+        levelObjBuilder.doneFast();
+    }
+    levelBuilder.doneFast();
+}
+
+} // namespace
+
+class VectorIndexHNSW::VectorSearchContextHNSW : public VectorIndexInterface::VectorSearchContext {
+public:
+    VectorSearchContextHNSW(std::unique_ptr<float[]> &&query,
+                            const VectorSearchSpec& request,
+                            long long limit)
+        : VectorIndexInterface::VectorSearchContext(std::move(query), request, limit) {}
+    virtual ~VectorSearchContextHNSW() = default;
+
+    void addFilterSet(hnswlib::labeltype label) {
+        if (_request.getFilter()) {
+            _filter.addFilteredLabel(label);
+        }
+    }
+
+    hnswlib::BaseFilterFunctor* getFilter() {
+        if (_request.getFilter()) {
+            return &_filter;
+        }
+        return nullptr;
+    }
+
+protected:
+    hnswlib::LabelFilterFunctor _filter;
+};
 
 // Pending changes for vector search index
 class VectorIndexHNSW::VectorIndexHNSWChange : public RecoveryUnit::Change {
@@ -166,8 +353,12 @@ private:
 VectorIndexHNSW::VectorIndexHNSW(const IndexCatalogEntry* entry,
                                  const VectorSearchDefinition& definition)
     : VectorIndexInterface(entry, definition) {
-    _index = _createIndex(definition);
-    uassert(ErrorCodes::InternalError, "Out of memory while building hnsw index", _index);
+    auto index = _createIndex(definition);
+    uassert(ErrorCodes::InternalError, "Out of memory while building hnsw index", index);
+    _index.swap(index);
+}
+
+VectorIndexHNSW::~VectorIndexHNSW() {
 }
 
 Status VectorIndexHNSW::insert(OperationContext* opCtx,
@@ -214,7 +405,7 @@ void VectorIndexHNSW::remove(OperationContext* opCtx,
                              const RecordId& loc,
                              const InsertDeleteOptions& options) {
     std::shared_lock<std::shared_mutex> slock(_writeLock);
-    hnswlib::tableint nodeID = _index->getInternalIdByLabel(loc.getLong());
+    hnswlib::tableint nodeID = _labelManager.getInternalId(loc.getLong());
     if (opCtx->recoveryUnit()->isActive()) {
         auto change = opCtx->recoveryUnit()->getUniqueChange<VectorIndexHNSWChange>();
         invariant(change);
@@ -241,7 +432,7 @@ Status VectorIndexHNSW::update(OperationContext* opCtx,
     while (true) {
         try
         {
-            deletedNodeID = _index->getInternalIdByLabel(loc.getLong());
+            deletedNodeID = _labelManager.getInternalId(loc.getLong());
             if (opCtx->recoveryUnit()->isActive() &&
                 createdIDSet.count(deletedNodeID) > 0) {
                 // node is created by current recovery unit
@@ -280,15 +471,32 @@ Status VectorIndexHNSW::update(OperationContext* opCtx,
     return Status::OK();
 }
 
+std::unique_ptr<VectorIndexInterface::VectorSearchContext>
+VectorIndexHNSW::createSearchContext(std::unique_ptr<float[]> &&query,
+                                     const VectorSearchSpec& request,
+                                     long long limit) {
+    std::unique_ptr<VectorSearchContext> res(
+        new VectorSearchContextHNSW(std::move(query), request, limit));
+    uassert(ErrorCodes::InternalError,
+            str::stream() << "Out of memory while creating HNSW search context",
+            res);
+    return res;
+}
+
 VectorIndexInterface::SearchResult
 VectorIndexHNSW::search(OperationContext* opCtx,
-                        const std::unique_ptr<float[]> &vec,
-                        const VectorSearchSpec &request) {
+                        VectorIndexInterface::VectorSearchContext& context) {
+    const VectorSearchSpec& request = context.getRequest();
+    auto& hnswContext = dynamic_cast<VectorSearchContextHNSW&>(context);
     size_t limit = request.getLimit().coerceToLong();
     uint64_t candidates = limit;
     if (request.getNumCandidates()) {
         // make sure candidates is not less than limit
         candidates = std::max<uint64_t>(candidates, request.getNumCandidates()->coerceToLong());
+    }
+    // rewrite limit if necessary
+    if (context.getRemaining() < (long long)limit) {
+        limit = context.getRemaining();
     }
 
     const auto& [createdIDSet, deletedIDSet] = _getChangedNodeIDSet(opCtx);
@@ -298,28 +506,31 @@ VectorIndexHNSW::search(OperationContext* opCtx,
         readTs = ts->asULL() ;
     }
 
-    std::priority_queue<std::pair<float, hnswlib::labeltype>> res;
+    std::priority_queue<std::tuple<float, hnswlib::labeltype>> res;
     {
         std::shared_lock<std::shared_mutex> lock(_readLock);
         if (request.getBruteForce() || request.getExact()) {
             // use brute force search, no need to use candidates
-            res = _index->searchKnnBF(vec.get(), limit, createdIDSet, deletedIDSet, readTs);
+            res = _index->searchKnnBF(context.getQueryVector(), limit, createdIDSet, deletedIDSet, readTs, hnswContext.getFilter());
         } else {
-            res = _index->searchKnn(vec.get(), candidates, createdIDSet, deletedIDSet, readTs);
+            res = _index->searchKnn(context.getQueryVector(), candidates, createdIDSet, deletedIDSet, readTs, hnswContext.getFilter());
         }
     }
 
     VectorIndexInterface::SearchResult result;
 
-    // perform limit
-    while (res.size() > limit) {
-        res.pop();
-    }
+    // // perform limit
+    // while (res.size() > limit) {
+    //     res.pop();
+    // }
 
     // normalize results
     while (res.size() > 0) {
         auto r = res.top();
-        result.push({_index->normalize(r.first), RecordId(r.second)});
+        float dist = std::get<0>(r);
+        hnswlib::labeltype label = std::get<1>(r);
+        result.push({_space->normalize(dist), RecordId(label)});
+        hnswContext.addFilterSet(label);
         res.pop();
     }
 
@@ -345,24 +556,11 @@ void VectorIndexHNSW::save(OperationContext* opCtx,
                "Begin to save HNSW index",
                "index"_attr = _entry->descriptor()->indexName(),
                "definition"_attr = _entry->descriptor()->getVectorSearchDefinition());
+    size_t count = 0;
     auto bulkBuilder = interface->makeBulkBuilder(opCtx, true);
     SharedBufferFragmentBuilder pooledBuilder(KeyString::HeapBuilder::kHeapAllocatorDefaultBytes);
-    for (size_t i = 0; i < _index->getCurrentElementCount(); ++i) {
-        KeyString::PooledBuilder keyBuilder(pooledBuilder,
-                                            KeyString::Version::kLatestVersion,
-                                            Ordering::allAscending());
-        RecordId recordID(_index->getExternalLabel(i));
-        keyBuilder.appendNumberLong(i);
-        keyBuilder.appendRecordId(recordID);
-        keyBuilder.appendExtraInfo(_index->get_internal_data(i),
-                                   _index->size_data_per_element_);
-        unsigned int linkListSize = _index->get_internal_links_size(i);
-        keyBuilder.appendExtraInfo((void*)&linkListSize, sizeof(unsigned int));
-        if (linkListSize > 0) {
-            keyBuilder.appendExtraInfo(_index->get_internal_links(i), linkListSize);
-        }
-        (void)bulkBuilder->addKey(keyBuilder.release());
-    }
+    saveIndexData(_index, bulkBuilder, pooledBuilder);
+    count = _index->getCurrentElementCount();
 
     _saveMetadata(opCtx);
 
@@ -370,8 +568,7 @@ void VectorIndexHNSW::save(OperationContext* opCtx,
     LOGV2_INFO(7000049,
                "Finished to save HNSW index",
                "index"_attr = _entry->descriptor()->indexName(),
-               "level"_attr = _index->maxlevel_,
-               "count"_attr = _index->getCurrentElementCount(),
+               "count"_attr = count,
                "oplog timestamp"_attr = _oplogTimestamp);
 }
 
@@ -427,7 +624,6 @@ Status VectorIndexHNSW::load(OperationContext* opCtx,
     LOGV2_INFO(7000051,
                "Finished to load HNSW index",
                "index"_attr = _entry->descriptor()->indexName(),
-               "level"_attr = _index->maxlevel_,
                "count"_attr = count);
     return Status::OK();
 }
@@ -437,8 +633,9 @@ void VectorIndexHNSW::truncate(OperationContext* opCtx,
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
     interface->truncateAll(opCtx).ignore();
-    _index = _createIndex(_definition);
-    uassert(ErrorCodes::InternalError, "Out of memory while building hnsw index", _index);
+    auto index = _createIndex(_definition);
+    uassert(ErrorCodes::InternalError, "Out of memory while building hnsw index", index);
+    _index.swap(index);
     ++_innerVersion;
 }
 
@@ -450,22 +647,7 @@ void VectorIndexHNSW::getStats(OperationContext* opCtx, MutableDocument& res) {
     std::shared_lock<std::shared_mutex> lockRead(_readLock);
     try {
         BSONObjBuilder builder;
-        builder.append("totalRecords",
-                       (long long) _index->getCurrentElementCount());
-        builder.append("markedDeletedRecords",
-                       (long long) _index->getDeletedCount());
-        size_t maxLevel = _index->getMaxLevel();
-        builder.append("maxLevel", (long long)maxLevel);
-        builder.append("recordSize", (long long)_index->getElementMemorySize());
-        builder.append("maxLevel0RecordsSize", (long long)_index->getLevel0MemorySize());
-        BSONArrayBuilder levelBuilder(builder.subarrayStart("levels"));
-        for (size_t i = 0; i <= maxLevel; ++i) {
-            BSONObjBuilder levelObjBuilder(levelBuilder.subobjStart());
-            levelObjBuilder.append("level", (long long)i);
-            levelObjBuilder.append("records", (long long)_index->getLevelCounts(i));
-            levelObjBuilder.doneFast();
-        }
-        levelBuilder.doneFast();
+        buildIndexStats(builder, _index);
         res["hnswStats"] = Value(builder.obj());
     } catch (std::exception &e) {
         LOGV2_ERROR(5000003,
@@ -497,7 +679,7 @@ void VectorIndexHNSW::commitForDeletedIDSet(const HNSWNodeIDSet& deletedSet,
 void VectorIndexHNSW::rollbackForUpdatedIDMap(const HNSWNodeIDMap& updatedIDMap) {
     std::shared_lock<std::shared_mutex> sLock(_writeLock);
     for (auto [label, nodeID] : updatedIDMap) {
-        _index->setLabel(label, nodeID);
+        _labelManager.setLabel(label, nodeID);
     }
     ++_innerVersion;
 }
@@ -513,7 +695,8 @@ VectorIndexHNSW::_getChangedNodeIDSet(OperationContext* opCtx) {
     return std::make_tuple(std::cref(kEmptyNodeIDSet), std::cref(kEmptyNodeIDSet));
 }
 
-std::unique_ptr<VectorIndexHNSW::HNSWIndex> VectorIndexHNSW::_createIndex(const VectorSearchDefinition& definition) {
+std::unique_ptr<VectorIndexHNSW::HNSWIndex>
+VectorIndexHNSW::_createIndex(const VectorSearchDefinition& definition) {
     // Start to build hnsw index
     // Maximum number of elements, should be known beforehand
     int max_elements = 32;
@@ -524,45 +707,37 @@ std::unique_ptr<VectorIndexHNSW::HNSWIndex> VectorIndexHNSW::_createIndex(const 
     int ef_construction = definition.getEfConstruction();
 
     // Initialize index
-    std::unique_ptr<hnswlib::SpaceInterface<float>> space;
-    switch (definition.getSimilarity()) {
-    case VectorSimilarityEnum::EUCLIDEAN:
-        space = std::make_unique<hnswlib::L2Space>(definition.getNumDimensions());
-        break;
-    case VectorSimilarityEnum::COSINE:
-        space = std::make_unique<hnswlib::CosineSpace>(definition.getNumDimensions());
-        break;
-    case VectorSimilarityEnum::DOT_PRODUCT:
-        space = std::make_unique<hnswlib::InnerProductSpace>(definition.getNumDimensions());
-        break;
-    default:
-        uassert(ErrorCodes::InternalError, "unknown similarity function", false);
-        break;
+    if (!_space) {
+        std::unique_ptr<hnswlib::SpaceInterface<float>> space;
+        switch (definition.getSimilarity()) {
+        case VectorSimilarityEnum::EUCLIDEAN:
+            space = std::make_unique<hnswlib::L2Space>(definition.getNumDimensions());
+            break;
+        case VectorSimilarityEnum::COSINE:
+            space = std::make_unique<hnswlib::CosineSpace>(definition.getNumDimensions());
+            break;
+        case VectorSimilarityEnum::DOT_PRODUCT:
+            space = std::make_unique<hnswlib::InnerProductSpace>(definition.getNumDimensions());
+            break;
+        default:
+            uassert(ErrorCodes::InternalError, "unknown similarity function", false);
+            break;
+        }
+        _space.swap(space);
     }
-    return std::make_unique<HNSWIndex>(space.get(), max_elements, M, ef_construction);
+    return std::make_unique<HNSWIndex>(_labelManager,
+                                       _space.get(),
+                                       max_elements,
+                                       M,
+                                       ef_construction);
 }
 
 void VectorIndexHNSW::_saveMetadata(OperationContext* opCtx) {
     auto engine = opCtx->getServiceContext()->getStorageEngine();
     auto ident = _entry->getIdent();
 
-    std::map<std::string, std::any> hnswExtraInfo;
-    hnswExtraInfo[kOffsetLevel0] = std::to_string(_index->offsetLevel0_);
-    hnswExtraInfo[kMaxElements] = std::to_string(_index->max_elements_);
-    hnswExtraInfo[kCurElementCount] = std::to_string(_index->cur_element_count);
-    hnswExtraInfo[kSizeDataPerElement] = std::to_string(_index->size_data_per_element_);
-    hnswExtraInfo[kLabelOffset] = std::to_string(_index->label_offset_);
-    hnswExtraInfo[kOffsetData] = std::to_string(_index->offsetData_);
-    hnswExtraInfo[kMaxLevel] = std::to_string(_index->maxlevel_);
-    hnswExtraInfo[kEnterpointNode] = std::to_string(_index->enterpoint_node_);
-    hnswExtraInfo[kMaxM] = std::to_string(_index->maxM_);
-    hnswExtraInfo[kMaxM0] = std::to_string(_index->maxM0_);
-    hnswExtraInfo[kM] = std::to_string(_index->M_);
-    hnswExtraInfo[kMult] = std::to_string(_index->mult_);
-    hnswExtraInfo[kEfConstruction] = std::to_string(_index->ef_construction_);
-
     std::map<std::string, std::any> extraInfoMap;
-    extraInfoMap[kHNSWExtraInfoField] = hnswExtraInfo;
+    extraInfoMap[kHNSWExtraInfoField] = buildIndexMetadata(_index);
     extraInfoMap[kInnerVersion] = std::to_string(_innerVersion.load());
 
     auto replCoord = repl::ReplicationCoordinator::get(opCtx);
@@ -577,22 +752,6 @@ void VectorIndexHNSW::_saveMetadata(OperationContext* opCtx) {
     engine->getEngine()->alterIdentMetadata(opCtx, ident, _entry->descriptor(), kVectorIndex, extraInfoMap, false);
 }
 
-namespace {
-    StatusWith<std::string> getStringFromAnyMap(const std::map<std::string, std::any>& map,
-                                                const std::string& key) {
-        if (!map.count(key)) {
-            return Status(ErrorCodes::InternalError,
-                          str::stream() << key << " is missing");
-        }
-        auto& anyValue = map.at(key);
-        if (anyValue.type() != typeid(std::string)) {
-            return Status(ErrorCodes::InternalError,
-                          str::stream() << "Invalid type of " << key);
-        }
-        return StatusWith<std::string>(std::any_cast<std::string>(anyValue));
-    }
-}
-
 Status VectorIndexHNSW::_loadMetadata(OperationContext* opCtx) {
     auto engine = opCtx->getServiceContext()->getStorageEngine();
     auto ident = _entry->getIdent();
@@ -604,87 +763,13 @@ Status VectorIndexHNSW::_loadMetadata(OperationContext* opCtx) {
     auto& hnswAny = res.getValue()[kHNSWExtraInfoField];
     if (hnswAny.type() != typeid(std::map<std::string, std::any>)){
         return Status(ErrorCodes::InternalError,
-                      str::stream() << "Invalid type of " << kHNSWExtraInfoField);
+                    str::stream() << "Invalid type of " << kHNSWExtraInfoField);
     }
     auto hnswExtraInfo = std::any_cast<std::map<std::string, std::any>>(hnswAny);
-
-    auto valueRes = getStringFromAnyMap(hnswExtraInfo, kOffsetLevel0);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
+    Status status = loadIndexMetadata(hnswExtraInfo, _index);
+    if (!status.isOK()) {
+        return status;
     }
-    _index->offsetLevel0_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxElements);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    _index->max_elements_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kCurElementCount);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    _index->cur_element_count = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kSizeDataPerElement);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    _index->size_data_per_element_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kLabelOffset);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    _index->label_offset_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kOffsetData);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    _index->offsetData_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxLevel);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    _index->maxlevel_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kEnterpointNode);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    _index->enterpoint_node_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxM);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    _index->maxM_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxM0);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    _index->maxM0_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kM);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    _index->M_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kMult);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    _index->mult_ = std::stof(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kEfConstruction);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    _index->ef_construction_ = std::stoul(valueRes.getValue());
 
     auto& savedInnerVersionAny = res.getValue()[kInnerVersion];
     if (savedInnerVersionAny.type() != typeid(std::string)){
@@ -728,6 +813,7 @@ Status VectorIndexHNSW::_loadData(const KeyString::Value& keyString,
     unsigned int linkListSize = 0;
     reader.read(linkListSize);
     _index->loadLinkList(id, reader.pos(), linkListSize);
+
     return Status::OK();
 }
 
@@ -769,13 +855,15 @@ void VectorIndexHNSW::_resize(size_t lastMaxElements) {
 
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
-    size_t newSize = 0;
-    if (_index->getMaxElements() < kResizeStep) {
-        newSize = _index->getMaxElements() << 1;
-    } else {
-        newSize = _index->getMaxElements() + kResizeStep;
+    if (_index->getMaxElements() == _index->getCurrentElementCount()) {
+        size_t newSize = 0;
+        if (_index->getMaxElements() < kResizeStep) {
+            newSize = _index->getMaxElements() << 1;
+        } else {
+            newSize = _index->getMaxElements() + kResizeStep;
+        }
+        _index->resizeIndex(newSize);
     }
-    _index->resizeIndex(newSize);
 }
 
 }  // namespace mongo

@@ -18,10 +18,16 @@ namespace hnswlib {
 typedef unsigned int linklistsizeint;
 
 template<typename dist_t>
-class HierarchicalNSW : public AlgorithmInterface<dist_t> {
+class HierarchicalNSW {
  public:
     static const tableint MAX_LABEL_OPERATION_LOCKS = 65536;
     static const unsigned char DELETE_MARK = 0x01;
+
+    HNSWLabelManager& label_manager_;
+    // Locks operations with element by label value
+    std::vector<std::mutex>& label_op_locks_;
+    std::mutex& label_lookup_lock;  // lock for label_lookup_
+    std::unordered_map<labeltype, tableint>& label_lookup_;
 
     size_t max_elements_{0};
     mutable std::atomic<size_t> cur_element_count{0};  // current number of elements
@@ -38,9 +44,6 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
     int maxlevel_{0};
 
     std::unique_ptr<VisitedListPool> visited_list_pool_{nullptr};
-
-    // Locks operations with element by label value
-    mutable std::vector<std::mutex> label_op_locks_;
 
     std::mutex global;
     std::vector<std::mutex> link_list_locks_;
@@ -62,9 +65,6 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
     void *dist_func_param_{nullptr};
     SpaceInterface<dist_t> *space_;
 
-    mutable std::mutex label_lookup_lock;  // lock for label_lookup_
-    std::unordered_map<labeltype, tableint> label_lookup_;
-
     std::default_random_engine level_generator_;
     std::default_random_engine update_probability_generator_;
 
@@ -77,33 +77,21 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
     std::unordered_set<tableint> deleted_elements;  // contains internal ids of deleted elements
 
 
-    HierarchicalNSW(SpaceInterface<dist_t> *s) {
-    }
-
-
     HierarchicalNSW(
-        SpaceInterface<dist_t> *s,
-        const std::string &location,
-        bool nmslib = false,
-        size_t max_elements = 0,
-        bool allow_replace_deleted = false)
-        : allow_replace_deleted_(allow_replace_deleted) {
-        space_ = s->copy();
-        loadIndex(location, space_, max_elements);
-    }
-
-
-    HierarchicalNSW(
+        HNSWLabelManager& labelManager,
         SpaceInterface<dist_t> *s,
         size_t max_elements,
         size_t M = 16,
         size_t ef_construction = 200,
         size_t random_seed = 100,
         bool allow_replace_deleted = false)
-        : label_op_locks_(MAX_LABEL_OPERATION_LOCKS),
-            link_list_locks_(max_elements),
-            element_levels_(max_elements),
-            allow_replace_deleted_(allow_replace_deleted) {
+        : label_manager_(labelManager),
+          label_op_locks_(label_manager_.getLabelOpLocks()),
+          label_lookup_lock(label_manager_.getLabelLookupLock()),
+          label_lookup_(label_manager_.getLabelLookup()),
+          link_list_locks_(max_elements),
+          element_levels_(max_elements),
+          allow_replace_deleted_(allow_replace_deleted) {
         space_ = s->copy();
         max_elements_ = max_elements;
         num_deleted_ = 0;
@@ -219,14 +207,6 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         return (labeltype *) (data_level0_memory_ + internal_id * size_data_per_element_ + label_offset_);
     }
 
-    inline tableint getInternalIdByLabel(labeltype label) const {
-        std::unique_lock <std::mutex> lock_table(label_lookup_lock);
-        auto search = label_lookup_.find(label);
-        if (search == label_lookup_.end()) {
-            throw std::runtime_error("Label not found");
-        }
-        return search->second;
-    }
 
     inline timestamp *getCreateTS(tableint internal_id) const {
         return (timestamp *) (data_level0_memory_ + internal_id * size_data_per_element_ + create_ts_offset_);
@@ -413,10 +393,10 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> candidate_set;
 
         dist_t lowerBound;
-        if ((bare_bone_search ||
-                (!isDeletedTSSet(ep_id) &&
-                    ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(ep_id))))) &&
-            isVisible(trans_ts, ep_id, createdNodeIDSet, deletedNodeIDSet)) { // Check visiblility
+        if (((bare_bone_search) ||
+             ((!isDeletedTSSet(ep_id)) &&
+              ((!isIdAllowed) || ((*isIdAllowed)(getExternalLabel(ep_id)))))) &&
+            (isVisible(trans_ts, ep_id, createdNodeIDSet, deletedNodeIDSet))) { // Check visiblility
             char* ep_data = getDataByInternalId(ep_id);
             dist_t dist = fstdistfunc_(data_point, ep_data, dist_func_param_);
             lowerBound = dist;
@@ -490,9 +470,9 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                                         offsetLevel0_,  ///////////
                                         _MM_HINT_T0);  ////////////////////////
 #endif
-                        if ((bare_bone_search ||
-                                (!isDeletedTSSet(candidate_id) &&
-                                    ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(candidate_id))))) &&
+                        if (((bare_bone_search) ||
+                             ((!isDeletedTSSet(candidate_id)) &&
+                              ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(candidate_id))))) &&
                             isVisible(trans_ts, candidate_id, createdNodeIDSet, deletedNodeIDSet)) {
                             top_candidates.emplace(dist, candidate_id);
                             if (!bare_bone_search && stop_condition) {
@@ -824,7 +804,6 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         size_links_per_element_ = maxM_ * sizeof(tableint) + sizeof(linklistsizeint);
         size_links_level0_ = maxM0_ * sizeof(tableint) + sizeof(linklistsizeint);
         std::vector<std::mutex>(max_elements_).swap(link_list_locks_);
-        std::vector<std::mutex>(MAX_LABEL_OPERATION_LOCKS).swap(label_op_locks_);
         visited_list_pool_.reset(new VisitedListPool(1, max_elements_));
         linkLists_ = (char **) malloc(sizeof(void *) * max_elements_);
         if (linkLists_ == nullptr)
@@ -948,7 +927,6 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
 
         size_links_level0_ = maxM0_ * sizeof(tableint) + sizeof(linklistsizeint);
         std::vector<std::mutex>(max_elements).swap(link_list_locks_);
-        std::vector<std::mutex>(MAX_LABEL_OPERATION_LOCKS).swap(label_op_locks_);
 
         visited_list_pool_.reset(new VisitedListPool(1, max_elements));
 
@@ -1043,11 +1021,6 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         *ts = created_ts;
     }
 
-    void setLabel(labeltype label, tableint internalId) {
-        std::unique_lock <std::mutex> lock_label(getLabelOpMutex(label));
-        std::unique_lock <std::mutex> lock_table(label_lookup_lock);
-        label_lookup_[label] = internalId;
-    }
 
     /*
     * Marks an element with the given label deleted, does NOT really change the current graph.
@@ -1157,6 +1130,10 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                       labeltype label,
                       bool replace_deleted = false,
                       bool replace_on_duplicated = false) {
+        return _addPoint(data_point, label, replace_deleted, replace_on_duplicated);
+    }
+
+    tableint _addPoint(const void *data_point, labeltype label, bool replace_deleted = false, bool replace_on_duplicated = false) {
         if ((allow_replace_deleted_ == false) && (replace_deleted == true)) {
             throw std::runtime_error("Replacement of deleted elements is disabled in constructor");
         }
@@ -1386,7 +1363,6 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
 
     tableint addPointToLevel(const void *data_point, labeltype label, int level, bool replace_on_duplicated) {
         tableint cur_c = 0;
-        tableint prev_node_id= 0;
         {
             // Checking if the element with the same label already exists
             // if so, updating it *instead* of creating a new element.
@@ -1402,11 +1378,6 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
                     }
                     return existingInternalId;
                 }
-            }
-
-            auto search = label_lookup_.find(label);
-            if (search != label_lookup_.end()) {
-                prev_node_id = search->second;
             }
 
             if (cur_element_count >= max_elements_) {
@@ -1513,14 +1484,14 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
     }
 
 
-    std::priority_queue<std::pair<dist_t, labeltype >>
+    std::priority_queue<std::tuple<dist_t, labeltype>>
     searchKnn(const void *query_data,
               size_t k,
               const std::set<tableint>& createdNodeIDSet,
               const std::set<tableint>& deletedNodeIDSet,
               timestamp trans_ts,
               BaseFilterFunctor* isIdAllowed = nullptr) const {
-        std::priority_queue<std::pair<dist_t, labeltype >> result;
+        std::priority_queue<std::tuple<dist_t, labeltype>> result;
         if (cur_element_count == 0) return result;
 
         tableint currObj = enterpoint_node_;
@@ -1558,11 +1529,11 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         if (bare_bone_search) {
             top_candidates = searchBaseLayerST<true>(
                     currObj, query_data, std::max(ef_, k),
-                    createdNodeIDSet, deletedNodeIDSet, trans_ts, isIdAllowed);
+                    createdNodeIDSet, deletedNodeIDSet, trans_ts, isIdAllowed, nullptr);
         } else {
             top_candidates = searchBaseLayerST<false>(
                     currObj, query_data, std::max(ef_, k),
-                    createdNodeIDSet, deletedNodeIDSet, trans_ts, isIdAllowed);
+                    createdNodeIDSet, deletedNodeIDSet, trans_ts, isIdAllowed, nullptr);
         }
 
         while (top_candidates.size() > k) {
@@ -1570,7 +1541,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         }
         while (top_candidates.size() > 0) {
             std::pair<dist_t, tableint> rez = top_candidates.top();
-            result.push(std::pair<dist_t, labeltype>(rez.first, getExternalLabel(rez.second)));
+            result.push(std::tuple<dist_t, labeltype>(rez.first, getExternalLabel(rez.second)));
             top_candidates.pop();
         }
         return result;
@@ -1634,31 +1605,31 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
     }
 
 
-    std::priority_queue<std::pair<dist_t, labeltype >>
+    std::priority_queue<std::tuple<dist_t, labeltype>>
     searchKnnBF(const void* query_data,
                 size_t k,
                 const std::set<tableint>& createdNodeIDSet,
                 const std::set<tableint>& deletedNodeIDSet,
                 timestamp trans_ts,
                 BaseFilterFunctor* isIdAllowed = nullptr) const {
-        std::priority_queue<std::pair<dist_t, labeltype>> result;
+        std::priority_queue<std::tuple<dist_t, labeltype>> result;
         if (cur_element_count == 0) return result;
 
         bool bare_bone_search = !num_deleted_ && !isIdAllowed;
         dist_t lowBound = std::numeric_limits<dist_t>::max();
         auto curCount = cur_element_count.load();
         for (tableint cur = 0; cur < curCount; ++cur) {
-            if ((bare_bone_search ||
-                 (!isDeletedTSSet(cur) &&
+            if (((bare_bone_search) ||
+                 ((!isDeletedTSSet(cur)) &&
                   ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(cur))))) &&
                 isVisible(trans_ts, cur, createdNodeIDSet, deletedNodeIDSet)) {
                 char* data = getDataByInternalId(cur);
                 dist_t dist = fstdistfunc_(query_data, data, dist_func_param_);
                 if (lowBound > dist) {
-                    result.push(std::pair<dist_t, labeltype>(dist, getExternalLabel(cur)));
+                    result.push(std::tuple<dist_t, labeltype>(dist, getExternalLabel(cur)));
                     if (result.size() > k) {
                         result.pop();
-                        lowBound = result.top().first;
+                        lowBound = std::get<0>(result.top());
                     }
                 }
             }
@@ -1696,11 +1667,6 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
             std::cout << "Min inbound: " << min1 << ", Max inbound:" << max1 << "\n";
         }
         std::cout << "integrity ok, checked " << connections_checked << " connections\n";
-    }
-
-
-    float normalize(float dist) {
-        return space_->normalize(dist);
     }
 
 

@@ -33,15 +33,19 @@
 namespace mongo {
 
 class VectorIndexHNSW : public VectorIndexInterface {
+protected:
+    class VectorSearchContextHNSW;
+
 public:
     using HNSWIndex = hnswlib::HierarchicalNSW<float>;
+    using HNSWLabelManager = hnswlib::HNSWLabelManager;
     using HNSWNodeIDSet = std::set<hnswlib::tableint>;
     using HNSWNodeIDMap = std::map<hnswlib::labeltype, hnswlib::tableint>;
     class VectorIndexHNSWChange;
 
     VectorIndexHNSW(const IndexCatalogEntry* entry,
                     const VectorSearchDefinition& definition);
-    virtual ~VectorIndexHNSW() = default;
+    virtual ~VectorIndexHNSW();
 
     virtual Status insert(OperationContext* opCtx,
                           const CollectionPtr& collection,
@@ -65,9 +69,12 @@ public:
                           const RecordId& loc,
                           const InsertDeleteOptions& options) override;
 
+    virtual std::unique_ptr<VectorSearchContext> createSearchContext(
+                                std::unique_ptr<float[]> &&query,
+                                const VectorSearchSpec& request,
+                                long long limit) override;
     virtual VectorIndexInterface::SearchResult search(OperationContext* opCtx,
-                                                      const std::unique_ptr<float[]> &vec,
-                                                      const VectorSearchSpec &request) override;
+                                                      VectorSearchContext& context) override;
 
     virtual void save(OperationContext* opCtx,
                       const std::unique_ptr<SortedDataInterface> &interface) override;
@@ -114,6 +121,8 @@ protected:
     uint64_t _savedVersion = 0;
     std::atomic<uint64_t> _innerVersion{0};
     Timestamp _oplogTimestamp;
+    HNSWLabelManager _labelManager;
+    std::unique_ptr<hnswlib::SpaceInterface<float>> _space;
     std::unique_ptr<HNSWIndex> _index;
 
     // to protect resize session

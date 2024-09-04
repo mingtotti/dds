@@ -104,3 +104,58 @@ function testSearchKnnExact(coll, vec, path, index, expected_data) {
         }]).toArray();
     assert(orderedArrayEq(res, expected_data));
 }
+
+function _testSearchKnnFilter(
+    coll,
+    vec,
+    path,
+    index,
+    filter,
+    limit,
+    numCandidates,
+    exact,
+    expected_data
+) {
+    if (limit == null) {
+        limit = expected_data.length;
+    }
+    if (numCandidates == null) {
+        numCandidates = expected_data.length;
+    }
+    var res = coll.aggregate([
+        {
+            $vectorSearch: {
+                queryVector: vec,
+                path: path,
+                numCandidates: numCandidates,
+                index: index,
+                limit: limit,
+                filter: filter,
+                exact: exact
+            }
+        },
+        {
+            $sort: {_id:1}
+        },
+        {
+            $project: {_id:1}
+        },
+    ]).toArray();
+    assert(orderedArrayEq(res, expected_data));
+}
+
+function testSearchKnnFilter(
+    coll,
+    vec,
+    path,
+    index,
+    filter,
+    expected_data
+) {
+    _testSearchKnnFilter(coll, vec, path, index, filter, null, null, false, expected_data);
+    _testSearchKnnFilter(coll, vec, path, index, filter, null, null, true, expected_data);
+    if (expected_data.length < 16) {
+        _testSearchKnnFilter(coll, vec, path, index, filter, 16, 32, false, expected_data);
+        _testSearchKnnFilter(coll, vec, path, index, filter, 16, 32, true, expected_data);
+    }
+}

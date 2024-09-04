@@ -266,24 +266,17 @@ void VectorAccessMethod::getStats(OperationContext* opCtx, MutableDocument& res)
     SortedDataIndexAccessMethod::getStats(opCtx, res);
 }
 
+std::unique_ptr<VectorIndexInterface::VectorSearchContext>
+VectorAccessMethod::createSearchContext(std::unique_ptr<float[]> &&query,
+                                        const VectorSearchSpec &request,
+                                        long long limit) {
+    return _index->createSearchContext(std::move(query), request, limit);
+}
+
 VectorIndexInterface::SearchResult
 VectorAccessMethod::searchKnn(OperationContext* opCtx,
-                              const VectorSearchSpec &request) {
-    const std::vector<double> origVec = request.getQueryVector();
-    // Check if dimension in query is the same with dimension in index definition
-    uassert(ErrorCodes::InternalError,
-            str::stream() << "Vector field is indexed with " << _definition.getNumDimensions()
-                          << " dimensions but queried with " << origVec.size(),
-            _definition.getNumDimensions() == static_cast<std::int32_t>(origVec.size()));
-
-    std::unique_ptr<float []> vec(new float[origVec.size()]);
-    uassert(ErrorCodes::InternalError,
-            str::stream() << "Out of memory while executing searchKnn", vec);
-
-    for (size_t i = 0; i < origVec.size(); i++) {
-        vec[i] = origVec[i];
-    }
-    return _index->search(opCtx, vec, request);
+                              VectorIndexInterface::VectorSearchContext &context) {
+    return _index->search(opCtx, context);
 }
 
 void VectorAccessMethod::doGetKeys(OperationContext* opCtx,

@@ -53,7 +53,12 @@ public:
     virtual bool isCacheEmpty() const override;
     virtual void getStats(OperationContext* opCtx, MutableDocument& res) override;
 
-    VectorIndexInterface::SearchResult searchKnn(OperationContext* opCtx, const VectorSearchSpec &request);
+    std::unique_ptr<VectorIndexInterface::VectorSearchContext> createSearchContext(
+                                                std::unique_ptr<float[]> &&query,
+                                                const VectorSearchSpec &request,
+                                                long long limit);
+    VectorIndexInterface::SearchResult searchKnn(OperationContext* opCtx,
+                                                 VectorIndexInterface::VectorSearchContext &context);
 
     std::unique_ptr<BulkBuilder> initiateBulk(size_t maxMemoryUsageBytes,
                                               const boost::optional<IndexStateInfo>& stateInfo,
@@ -64,6 +69,10 @@ public:
                             const RecordId& loc,
                             bool replaceOnDuplicated);
     Status optimizeForRebuild(OperationContext* opCtx);
+
+    const VectorSearchDefinition& getDefinition() const {
+        return _definition;
+    }
 
     std::shared_ptr<VectorIndexInterface>& getInterface() {
         return _index;

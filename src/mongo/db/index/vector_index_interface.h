@@ -48,16 +48,50 @@ namespace mongo {
 
 class VectorIndexInterface {
 public:
+    typedef std::priority_queue<std::pair<double, RecordId>> SearchResult;
+
+    class VectorSearchContextBase {
+    public:
+        VectorSearchContextBase(std::unique_ptr<float[]> &&query,
+                                const VectorSearchSpec& request,
+                                long long limit)
+            : _query(std::move(query)), _request(request), _limit(limit) {}
+
+        virtual ~VectorSearchContextBase() = default;
+
+        const VectorSearchSpec& getRequest() const { return _request; }
+        const float* getQueryVector() const { return _query.get(); }
+
+        bool needFetch() const { return _fetched < _limit; }
+        void markFetched(long long fetched) { _fetched += fetched; }
+        void markFiltered(long long filtered) { _filtered += filtered; }
+
+        long long getRemaining() const { return _limit - _fetched; }
+        long long getLimit() const { return _limit; }
+        long long getFetched() const { return _fetched; }
+        long long getFiltered() const { return _filtered; }
+
+    protected:
+        std::unique_ptr<float[]> _query;
+        const VectorSearchSpec& _request;
+        long long _limit = 0;
+        long long _fetched = 0;
+        long long _filtered = 0;
+    };
+
+    typedef class VectorSearchContextBase VectorSearchContext;
+
+public:
     VectorIndexInterface(const IndexCatalogEntry* entry,
                          const VectorSearchDefinition& definition)
         : _entry(entry), _definition(definition) {}
     virtual ~VectorIndexInterface() = default;
 
     virtual Status insert(OperationContext* opCtx,
-                            const CollectionPtr& collection,
-                            const std::unique_ptr<float[]> &vec,
-                            const RecordId& loc,
-                            const InsertDeleteOptions& options) = 0;
+                          const CollectionPtr& collection,
+                          const std::unique_ptr<float[]> &vec,
+                          const RecordId& loc,
+                          const InsertDeleteOptions& options) = 0;
     virtual Status insertForRebuild(OperationContext* opCtx,
                                     const std::unique_ptr<float[]> &vec,
                                     const RecordId& loc,
@@ -69,15 +103,17 @@ public:
                         const InsertDeleteOptions& options) = 0;
 
     virtual Status update(OperationContext* opCtx,
-                            const CollectionPtr& collection,
-                            const std::unique_ptr<float[]> &vec,
-                            const RecordId& loc,
-                            const InsertDeleteOptions& options) = 0;
+                          const CollectionPtr& collection,
+                          const std::unique_ptr<float[]> &vec,
+                          const RecordId& loc,
+                          const InsertDeleteOptions& options) = 0;
 
-    typedef std::priority_queue<std::pair<double, RecordId>> SearchResult;
+    virtual std::unique_ptr<VectorSearchContext> createSearchContext(
+                                std::unique_ptr<float[]> &&query,
+                                const VectorSearchSpec& request,
+                                long long limit) = 0;
     virtual SearchResult search(OperationContext* opCtx,
-                                const std::unique_ptr<float[]> &vec,
-                                const VectorSearchSpec &request) = 0;
+                                VectorSearchContext& context) = 0;
 
     virtual void save(OperationContext* opCtx,
                       const std::unique_ptr<SortedDataInterface> &interface) = 0;
@@ -87,7 +123,7 @@ public:
                         const std::unique_ptr<SortedDataInterface> &interface) = 0;
 
     virtual void truncate(OperationContext* opCtx,
-                            const std::unique_ptr<SortedDataInterface> &interface) = 0;
+                          const std::unique_ptr<SortedDataInterface> &interface) = 0;
 
     virtual Timestamp getLoadedTimestamp() = 0;
 

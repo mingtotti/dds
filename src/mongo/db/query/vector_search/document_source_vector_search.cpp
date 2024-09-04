@@ -64,9 +64,10 @@ DocumentSourceVectorSearch::DocumentSourceVectorSearch(
     std::shared_ptr<executor::TaskExecutor> taskExecutor)
     : DocumentSource(kStageName, expCtx),
       _request(std::move(request)),
-      _filterExpr(_request.getFilter() ? uassertStatusOK(MatchExpressionParser::parse(
-                                             *_request.getFilter(), pExpCtx))
-                                       : nullptr),
+      _filterExpr(_request.getFilter()
+                        ? uassertStatusOK(MatchExpressionParser::parse(
+                            *_request.getFilter(), pExpCtx))
+                        : nullptr),
       _taskExecutor(taskExecutor),
       _limit(_request.getLimit().coerceToLong()) {
     if (_filterExpr) {
@@ -107,7 +108,7 @@ Value DocumentSourceVectorSearch::serialize(boost::optional<ExplainOptions::Verb
 
     // We don't want mongos to make a remote call to mongot even though it can generate explain
     // output.
-    if (pExpCtx->inMongos) {
+    if (!explain || pExpCtx->inMongos) {
         return Value(Document{{kStageName, baseObj}});
     }
 
@@ -121,7 +122,7 @@ Value DocumentSourceVectorSearch::serialize(boost::optional<ExplainOptions::Verb
 boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
     try {
         boost::optional<BSONObj> obj;
-        while (_results && !_results->empty() && _collCursor) {
+        while (_results && !_results->empty() && _collCursor && _searchContext->needFetch()) {
             auto res = _results.value().top();
             double score = res.first;
             RecordId rid = res.second;
@@ -132,6 +133,7 @@ boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
             if (_filterExpr) {
                 if (!_filterExpr->matchesBSON(resObj)) {
                     _results.value().pop();
+                    _searchContext->markFiltered(1);
                     continue;
                 }
             }
@@ -141,6 +143,7 @@ boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
             builder.append("$vectorSearchScore", score);
             obj = builder.obj();
             _results.value().pop();
+            _searchContext->markFetched(1);
             break;
         }
         return obj;
@@ -150,28 +153,6 @@ boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
     }
 }
 
-DocumentSource::GetNextResult DocumentSourceVectorSearch::getNextAfterSetup() {
-    auto response = getNext();
-
-    if (!response) {
-        return DocumentSource::GetNextResult::makeEOF();
-    }
-
-    // Populate $sortKey metadata field so that mongos can properly merge sort the document stream.
-    if (pExpCtx->needsMerge) {
-        // Metadata can't be changed on a Document. Create a MutableDocument to set the sortKey.
-        MutableDocument output(Document::fromBsonWithMetaData(response.value()));
-
-        tassert(7828500,
-                "Expected vector search distance to be present",
-                output.metadata().hasVectorSearchScore());
-        output.metadata().setSortKey(Value{output.metadata().getVectorSearchScore()},
-                                     true /* isSingleElementKey */);
-        return output.freeze();
-    }
-    return Document::fromBsonWithMetaData(response.value());
-}
-
 DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
     // Return EOF if pExpCtx->uuid is unset here; the collection we are searching over has not been
     // created yet.
@@ -179,32 +160,90 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
         return DocumentSource::GetNextResult::makeEOF();
     }
 
-    // Get RecordIds from vector index
-    if (!_results) {
-        pExpCtx->opCtx->recoveryUnit()->preallocateSnapshot();
-        AutoGetCollectionForRead coll(pExpCtx->opCtx, pExpCtx->ns);
-        auto index = _request.getIndex();
-        uassert(ErrorCodes::InternalError,
-                str::stream() << "'index' is not specified for '$vectorSearch' operator", index);
-        auto desc = coll->getIndexCatalog()->findIndexByName(pExpCtx->opCtx, *index);
-        uassert(ErrorCodes::InternalError,
-                str::stream() << "Index " << *index << " on "
-                              << pExpCtx->ns.toString() << " does not exist", desc);
-        auto entry = coll->getIndexCatalog()->getEntry(desc);
-        auto accessMethod = entry->accessMethod();
-        auto vectorAccessMethod = dynamic_cast<VectorAccessMethod*>(accessMethod);
-        uassert(ErrorCodes::InternalError,
-                str::stream() << "Index " << *index << " on "
-                              << pExpCtx->ns.toString() << " is not a vector index", vectorAccessMethod);
-        _results = vectorAccessMethod->searchKnn(pExpCtx->opCtx, _request);
-        _collCursor = coll->getCursor(pExpCtx->opCtx);
+    while (true) {
+        // Get RecordIds from vector index
+        if (!_results) {
+            pExpCtx->opCtx->recoveryUnit()->preallocateSnapshot();
+            AutoGetCollectionForRead coll(pExpCtx->opCtx, pExpCtx->ns);
+            auto index = _request.getIndex();
+            uassert(ErrorCodes::InternalError,
+                    str::stream() << "'index' is not specified for '$vectorSearch' operator", index);
+            auto desc = coll->getIndexCatalog()->findIndexByName(pExpCtx->opCtx, *index);
+            uassert(ErrorCodes::InternalError,
+                    str::stream() << "Index " << *index << " on "
+                                << pExpCtx->ns.toString() << " does not exist", desc);
+            auto entry = coll->getIndexCatalog()->getEntry(desc);
+            auto accessMethod = entry->accessMethod();
+            auto vectorAccessMethod = dynamic_cast<VectorAccessMethod*>(accessMethod);
+            uassert(ErrorCodes::InternalError,
+                    str::stream() << "Index " << *index << " on "
+                                << pExpCtx->ns.toString() << " is not a vector index",
+                    vectorAccessMethod);
+            if (!_searchContext) {
+                auto definition = vectorAccessMethod->getDefinition();
+                std::unique_ptr<float[]> queryVector;
+                // generate query vector
+                const std::vector<double>& origVec = _request.getQueryVector();
+                // Check if dimension in query is the same with dimension in index definition
+                uassert(ErrorCodes::InternalError,
+                        str::stream() << "Vector field is indexed with " << definition.getNumDimensions()
+                                      << " dimensions but queried with " << origVec.size(),
+                        definition.getNumDimensions() == static_cast<std::int32_t>(origVec.size()));
+                std::unique_ptr<float []> vec(new float[origVec.size()]);
+                uassert(ErrorCodes::InternalError,
+                        str::stream() << "Out of memory while executing searchKnn", vec);
+                for (size_t i = 0; i < origVec.size(); i++) {
+                    vec[i] = origVec[i];
+                }
+                queryVector = std::move(vec);
+                uassert(ErrorCodes::InternalError,
+                        str::stream() << "Out of memory while executing searchKnn", queryVector);
 
-        // add stats
-        _stats.planSummaryStats.indexesUsed.insert(desc->indexName());
-        CollectionQueryInfo::get(coll.getCollection()).notifyOfQuery(pExpCtx->opCtx, coll.getCollection(), _stats.planSummaryStats);
+                _searchContext = vectorAccessMethod->createSearchContext(std::move(queryVector), _request, _limit);
+                uassert(ErrorCodes::InternalError,
+                        str::stream() << "Failed to create search context for vector index "
+                                      << *index << " on " << pExpCtx->ns.toString(),
+                        _searchContext);
+            }
+            _results = vectorAccessMethod->searchKnn(pExpCtx->opCtx, *_searchContext);
+            // add stats
+            if (!_statsDone) {
+                _stats.planSummaryStats.indexesUsed.insert(desc->indexName());
+                CollectionQueryInfo::get(coll.getCollection()).notifyOfQuery(pExpCtx->opCtx, coll.getCollection(), _stats.planSummaryStats);
+                _statsDone = true;
+            }
+
+            if (_results->empty()) {
+                return DocumentSource::GetNextResult::makeEOF();
+            }
+            _collCursor = coll->getCursor(pExpCtx->opCtx);
+        }
+
+        auto response = getNext();
+        if (!response) {
+            if (_request.getFilter() &&
+                _results &&
+                _results->empty() &&
+                _searchContext->needFetch()) {
+                _results.reset();
+                continue;
+            }
+            return DocumentSource::GetNextResult::makeEOF();
+        }
+        // Populate $sortKey metadata field so that mongos can properly merge sort the document stream.
+        if (pExpCtx->needsMerge) {
+            // Metadata can't be changed on a Document. Create a MutableDocument to set the sortKey.
+            MutableDocument output(Document::fromBsonWithMetaData(response.value()));
+
+            tassert(7828500,
+                    "Expected vector search distance to be present",
+                    output.metadata().hasVectorSearchScore());
+            output.metadata().setSortKey(Value{output.metadata().getVectorSearchScore()},
+                                         true /* isSingleElementKey */);
+            return output.freeze();
+        }
+        return Document::fromBsonWithMetaData(response.value());
     }
-
-    return getNextAfterSetup();
 }
 
 std::list<intrusive_ptr<DocumentSource>> DocumentSourceVectorSearch::createFromBson(
@@ -216,6 +255,8 @@ std::list<intrusive_ptr<DocumentSource>> DocumentSourceVectorSearch::createFromB
 
     VectorSearchSpec spec = VectorSearchSpec::parse(IDLParserErrorContext(kStageName),
                                                     elem.embeddedObject());
+
+    // check limit
     uassert(7912700, "$vectorSearch limit must be positive", spec.getLimit().coerceToLong() > 0);
     if (spec.getNumCandidates()) {
         uassert(7912701, "$vectorSearch numCandidates must be positive",
