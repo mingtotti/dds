@@ -85,6 +85,10 @@ CURRENT_DEPLOY_TAG=
 
 function check_user()
 {
+    local mode=$1
+    if [[ "${mode}" == "list" ]]; then
+        return
+    fi
     ls "${SYS_CONF_FILE}" > /dev/null
     test $? -ne 0 && echo "[ERROR] Register configuration file in /etc/default/ does not exist" >&2 && exit 2
 
@@ -1114,7 +1118,6 @@ function list_one(){
 }
 
 function check_reset(){
- 
     if [ "${PORT}" != "" ]; then
         test "`echo "${PORT}" | grep -E '^[0-9]+$'`" == "" && echo "[ERROR] The PORT can only contain numbers" >&2 && exit 3
         ls "${CONF_LOCAL_PATH}/${PORT}.yaml" > /dev/null 2>&1
@@ -1146,15 +1149,14 @@ function check_reset(){
 }
 
 function reset(){
-  
     local yaml
-    if [ "${PORT}" != "" ]; then      
-        yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"   
+    if [ "${PORT}" != "" ]; then
+        yaml="${CONF_LOCAL_PATH}/${PORT}.yaml"
     fi
-        
+
     local auditlog=`get_value_of_second_key_from_yaml "${yaml}" "auditLog" "path"`
     local systemlog=`get_value_of_second_key_from_yaml "${yaml}" "systemLog" "path"`
-    local keyfile=`get_value_of_second_key_from_yaml "${yaml}" "security" "keyFile"` 
+    local keyfile=`get_value_of_second_key_from_yaml "${yaml}" "security" "keyFile"`
     local encryptionkey=`get_value_of_second_key_from_yaml "${yaml}" "security" "encryptionKeyFile"`
     local dbpath=`get_dbpath_from_yaml "${yaml}"`
     dbpath=${dbpath%/}
@@ -1167,8 +1169,7 @@ function reset(){
     local systemlogpath=$(dirname "${systemlog}")
     local auditlogpath=$(dirname "${auditlog}")
     local keyfilepath=$(dirname "${keyfile}")
-    local encryptionkeypath=$(dirname "${encryptionkey}") 
-    
+    local encryptionkeypath=$(dirname "${encryptionkey}")
 
     if [[ "${systemlogpath}" != ""${dbpath}""  &&  "${systemlogpath}" =~ ^"${dbpath}"/ ]]; then
         systemlogpathissubdir=1
@@ -1181,12 +1182,10 @@ function reset(){
     if [[ "${keyfilepath}" != ""${dbpath}""  &&  "${keyfilepath}" =~ ^"${dbpath}"/ ]]; then
         keyfilepathissubdir=1
     fi
-    
+
     if [[ "${encryptionkeypath}" != ""${dbpath}""  &&  "${encryptionkeypath}" =~ ^"${dbpath}"/ ]]; then
         keyfilepathissubdir=1
     fi
-
-    
 
     local dbpathlen=${#dbpath}
     if [ -n "$systemlog" ]; then
@@ -1204,8 +1203,7 @@ function reset(){
     if [ -n "$encryptionkey" ]; then
         exclude_str="$exclude_str $(handle_subdir_exclusion "$dbpath" "$encryptionkey" "$keyfilepathissubdir")"
     fi
-    
-    
+
     exec_cmd "find ${dbpath} -mindepth 1 -maxdepth 1 ${exclude_str} ! -name diagnostic.data -exec rm -rf {} +"
 
     echo "[INFO] The data file of node ${PORT} has been deleted. " && exit 0
@@ -2816,22 +2814,22 @@ FLOCK_GLOBAL_LOCKED="false"
 function entry_flock(){
     local mode=$1
     local need_lock="true"
-    if [[ ${mode} == "list" || \
-          ${mode} == "rotatelog" ]]; then
+    if [[ "${mode}" == "list" || \
+          "${mode}" == "rotatelog" ]]; then
         need_lock="false"
     fi
     # create lock file
     local lock_path=${INSTALL_PATH}/conf/locks
     local lock_file=${lock_path}/sdb_dds_ctl.lock
-    if [ ! -f "${lock_file}" ]; then
-        exec_cmd "mkdir -p ${lock_path} && touch ${lock_file}"
-        test $? -ne 0 && echo "[ERROR] Failed to create file lock" >&2 && exit 22
-    fi
-    exec {FLOCK_GLOBAL_FD}>${lock_file}
-    # add trap to release lock
-    trap "exit_flock" EXIT
     # lock
     if [ "${need_lock}" == "true" ]; then
+        if [ ! -f "${lock_file}" ]; then
+            exec_cmd "mkdir -p ${lock_path} && touch ${lock_file}"
+            test $? -ne 0 && echo "[ERROR] Failed to create file lock" >&2 && exit 22
+        fi
+        exec {FLOCK_GLOBAL_FD}>${lock_file}
+        # add trap to release lock
+        trap "exit_flock" EXIT
         if flock -x -w ${FLOCK_TIMEOUT} ${FLOCK_GLOBAL_FD}; then
             FLOCK_GLOBAL_LOCKED="true"
         else
@@ -2991,12 +2989,12 @@ if [ $# -gt 1 ]; then
     exit 1
 fi
 
-check_user
-check_path
-
 #process other argument
 MODE="${1}"
+check_user ${MODE}
+check_path
 entry_flock ${MODE}
+
 case "${MODE}" in
     init )      check_init
                 shift 1
@@ -3008,7 +3006,6 @@ case "${MODE}" in
                 shift 1
                 ;;
     list )      check_list
-                check_cgroup
                 shift 1
                 ;;
     remove )    check_remove
@@ -3054,5 +3051,10 @@ case "${MODE}" in
                 ;;
 esac
 
-$MODE {FLOCK_GLOBAL_FD}<&-
+if [[ "${FLOCK_GLOBAL_LOCKED}" == "true" ]]; then
+    $MODE {FLOCK_GLOBAL_FD}<&-
+else
+    $MODE
+fi
+
 exit $?
