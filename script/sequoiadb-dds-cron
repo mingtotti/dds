@@ -1,0 +1,1 @@
+0 * * * * SYS_INSTALL_USER SYS_INSTALL_DIR/bin/sdb_dds_ctl rotatelog --lognumlimit 10 --logszlimitmb 256

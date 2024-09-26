@@ -1351,6 +1351,59 @@
                 <stringParameter name="outputAddLimitsConfDone" value="" default="" />
             </parameterList>
         </actionDefinition>
+        <actionDefinition name="generateCronConf">
+            <actionList>
+                <logMessage text="enter generateCronConf" />
+                <substitute>
+                    <files>${localCronConfFile}</files>
+                    <type>exact</type>
+                    <substitutionList>
+                        <substitution pattern="SYS_INSTALL_USER" value="${userName}" />
+                        <substitution pattern="SYS_INSTALL_DIR" value="${installDir}" />
+                    </substitutionList>
+                    <ruleList>
+                        <fileExists path="${localCronConfFile}" />
+                        <isTrue value="${enableUser}" />
+                    </ruleList>
+                </substitute>
+                <logMessage text="leave generateCronConf" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="localCronConfFile" value="" default="" />
+                <stringParameter name="enableUser" value="true" default="" />
+                <stringParameter name="userName" value="" default="" />
+                <stringParameter name="installDir" value="" default="" />
+            </parameterList>
+        </actionDefinition>
+        <actionDefinition name="copyCronConf">
+            <actionList>
+                <logMessage text="enter copyCronConf" />
+                <globalVariables names="${outputCronConfFile}" />
+                <globalVariables names="${outputAddCronConfDone}" />
+                <setInstallerVariable name="cronConfPath" value="/etc/cron.d" />
+                <setInstallerVariable name="cronConfFile" value="${cronConfPath}/sequoiadb-dds-cron" />
+                <if>
+                    <conditionRuleList>
+                        <fileExists path="${cronConfPath}" />
+                        <fileExists path="${localCronConfFile}" />
+                        <isTrue value="${enableUser}" />
+                    </conditionRuleList>
+                    <actionList>
+                        <copyFile origin="${localCronConfFile}" destination="${cronConfFile}" />
+                        <changePermissions files="${cronConfFile}" permissions="0644" />
+                        <setInstallerVariable name="${outputCronConfFile}" value="${cronConfFile}" />
+                        <setInstallerVariable name="${outputAddCronConfDone}" value="true" />
+                    </actionList>
+                </if>
+                <logMessage text="leave copyCronConf" />
+            </actionList>
+            <parameterList>
+                <stringParameter name="localCronConfFile" value="" default="" />
+                <stringParameter name="enableUser" value="true" default="" />
+                <stringParameter name="outputCronConfFile" value="" default="" />
+                <stringParameter name="outputAddCronConfDone" value="" default="" />
+            </parameterList>
+        </actionDefinition>
         <actionDefinition name="getPrevUser">
             <actionList>
                 <logMessage text="enter getPrevUser " />
@@ -1550,6 +1603,8 @@
         <setInstallerVariable name="newsysconf_ubuntu" value="/lib/systemd/system" persist="1" />
         <setInstallerVariable name="limits_conf_file" value="" persist="1" />
         <setInstallerVariable name="add_limits_conf_done" value="false" />
+        <setInstallerVariable name="cron_conf_file" value="" persist="1" />
+        <setInstallerVariable name="add_cron_conf_done" value="false" />
         <setInstallerVariable name="perv_git_version" value="" persist="1" />
         <setInstallerVariable name="product_type" value="C" persist="1" />
         <setInstallerVariable name="product_type" value="E" persist="1">
@@ -1749,6 +1804,7 @@
                 <compareText text="${installer_command_line_arguments}" value="--userpasswd" logic="contains" />
             </ruleList>
         </setInstallerVariable>
+        <setInstallerVariable name="parameter(enable_rotatelog).ask" value="0" />
         <logMessage text="leave main preInstallationActionList" />
     </preInstallationActionList>
     <parameterList>
@@ -1965,6 +2021,15 @@
                 <isTrue value="${exist_installation}" />
             </ruleList>
         </infoParameter>
+        <booleanParameter name="enable_rotatelog">
+            <insertAfter>update_info</insertAfter>
+            <value />
+            <default>true</default>
+            <cliOptionName>enable-rotatelog</cliOptionName>
+            <cliOptionText>${msg(Installer.Parameter.enableRotateLog.description)}</cliOptionText>
+            <explanation>${msg(Installer.Parameter.enableRotateLog.explanation)}</explanation>
+            <description>${msg(Installer.Parameter.enableRotateLog.description)}</description>
+        </booleanParameter>
     </parameterList>
     <readyToInstallActionList>
         <logMessage text="enter main readyToInstallActionList" />
@@ -2257,6 +2322,11 @@
                 <deleteFile path="${limits_conf_file}">
                     <ruleList>
                         <isTrue value="${add_limits_conf_done}" />
+                    </ruleList>
+                </deleteFile>
+                <deleteFile path="${cron_conf_file}">
+                    <ruleList>
+                        <isTrue value="${add_cron_conf_done}" />
                     </ruleList>
                 </deleteFile>
                 <deleteFile path="${upgrade_copy_dir}">

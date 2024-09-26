@@ -62,13 +62,13 @@ class OptionsMgr:
 
     def get_output_path(self):
         return self.args.output_path
-    
+
     def get_tools_path(self):
         return self.args.tools_path
-    
+
     def get_cc_path(self):
         return self.args.cc_path
-    
+
     def need_pack_dbg(self):
         return self.args.pack_dbg
 
@@ -147,12 +147,12 @@ def find_and_copy_libs(opt_mgr):
                 lib_name = parts[0]
                 lib_path = parts[2]
                 libs[lib_name] = lib_path
-        
+
         libssl_path = libs.get('libssl.so.3')
         libcrypto_path = libs.get('libcrypto.so.3')
         if not libssl_path or not libcrypto_path:
             err_exit(1, 'Shared library does not exist')
-        
+
         copy_file(libssl_path, lib_output_path)
         copy_file(libcrypto_path, lib_output_path)
     else:
@@ -166,7 +166,7 @@ def extract_and_copy_tools(opt_mgr):
         archive_tools_path = os.path.join(opt_mgr.get_tools_path(), 'dds-tools-linux_aarch64.tar.gz')
     else:
         archive_tools_path = None
-    
+
     if archive_tools_path and os.path.exists(archive_tools_path):
         archive_output_path = os.path.join(opt_mgr.get_output_path(), 'sequoiadb-dds/bin')
         with tarfile.open(archive_tools_path, 'r:gz') as tar:
@@ -251,6 +251,7 @@ def pack_dds(opt_mgr):
     copy_file(os.path.join(src_srcipt_path, "sequoiadb-dds-guard.service"), script_path)
     copy_file(os.path.join(src_srcipt_path, "sequoiadb-dds-guard"), script_path)
     copy_file(os.path.join(src_srcipt_path, "99-sequoiadb-dds-limits.conf"), script_path)
+    copy_file(os.path.join(src_srcipt_path, "sequoiadb-dds-cron"), script_path)
 
     # copy ICU dir
     src_ICU_path = os.path.join(ROOT_PATH, 'src/third_party/icu4c-57.1/dict')
@@ -272,6 +273,7 @@ def pack_dds(opt_mgr):
     chmod(os.path.join(script_path, 'sequoiadb-dds-guard.service'), '0644')
     chmod(os.path.join(script_path, 'sequoiadb-dds-guard'), '0755')
     chmod(os.path.join(script_path, '99-sequoiadb-dds-limits.conf'), '0644')
+    chmod(os.path.join(script_path, 'sequoiadb-dds-cron'), '0644')
     chmod(os.path.join(dds_path, 'licenses/*'), '0644')
     chmod(os.path.join(dds_path, 'lib/*'), '0755')
     # change ICU files mode
@@ -307,7 +309,7 @@ def pack_dds_dbginfo(opt_mgr):
     dbg_path = os.path.join(opt_mgr.get_output_path(), file_name)
     remove_file(dbg_path)
     os.makedirs(dbg_path, mode=0o755)
-    
+
     # find debug info files
     debug_files = ['mongod.debug', 'mongos.debug', 'mongo.debug']
     found_files = []
@@ -317,10 +319,10 @@ def pack_dds_dbginfo(opt_mgr):
             if file in files:
                 found_file_path = os.path.join(root, file)
                 found_files.append(found_file_path)
-    
+
     if len(found_files) != len(debug_files):
         err_exit(1, "Not all debug info files were found")
-    
+
     # copy all debug info files
     for file_path in found_files:
         copy_file(file_path, dbg_path)

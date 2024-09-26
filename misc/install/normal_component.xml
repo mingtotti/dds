@@ -219,6 +219,25 @@
         <setInstallerVariable name="add_sysconf_done" value="true" />
         <actionGroup>
             <actionList>
+                <generateCronConf localCronConfFile="${installdir}/script/sequoiadb-dds-cron" enableUser="${enable_user}" userName="${user}" installDir="${installdir}" />
+            </actionList>
+        </actionGroup>
+        <actionGroup>
+            <actionList>
+                <copyCronConf localCronConfFile="${installdir}/script/sequoiadb-dds-cron" enableUser="${enable_user}" outputCronConfFile="cron_conf_file" outputAddCronConfDone="add_cron_conf_done" />
+                <addFilesToUninstaller>
+                    <files>${cron_conf_file}</files>
+                    <ruleList>
+                        <isTrue value="${add_cron_conf_done}" />
+                    </ruleList>
+                </addFilesToUninstaller>
+            </actionList>
+            <ruleList>
+                <isTrue value="${enable_rotatelog}" />
+            </ruleList>
+        </actionGroup>
+        <actionGroup>
+            <actionList>
                 <logMessage text="chown ${user}.${groupname} ${installdir}" />
                 <changeOwnerAndGroup>
                     <files>${installdir}</files>

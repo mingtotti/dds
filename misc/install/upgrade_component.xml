@@ -221,6 +221,7 @@
     <postInstallationActionList>
         <logMessage text="enter upgrade postInstallationActionList" />
         <generateLimitsConf localLimitsConfFile="${installdir}/script/99-sequoiadb-dds-limits.conf" enableUser="${enable_user}" userName="${user}" />
+        <generateCronConf localCronConfFile="${installdir}/script/sequoiadb-dds-cron" enableUser="${enable_user}" userName="${user}" installDir="${installdir}" />
         <actionGroup>
             <actionList>
                 <logMessage text="chown ${user}.${groupname} ${installdir}" />

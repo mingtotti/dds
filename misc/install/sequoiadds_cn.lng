@@ -54,3 +54,5 @@ Upgrade.Infomsg.installation.exist.title=升级安装
 Upgrade.Infomsg.installation.exist.text=检测到 ${installdir} 下已有安装版本 ${perv_product_version}，将在该版本上进行升级
 Installer.Infomsg.setuserlimits.text=已成功设置用户 ${user} 的资源限制，请重启与用户 ${user} 相关的会话。
 Installer.Warnmsg.userlimits.text=未设置用户 ${user} 的资源限制，请手工设置用户 ${user} 的资源限制。
+Installer.Parameter.enableRotateLog.description=是否开启自动日志轮转
+Installer.Parameter.enableRotateLog.explanation=开启自动日志轮转，将使用定时任务对DDS的日志进行自动轮转
