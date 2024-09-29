@@ -1793,7 +1793,7 @@ function rotatelog(){
     local field_list_array=($(print_list_fields))
     local rotate_need_fields=($LIST_PID $LIST_PORT $LIST_STATUS $LIST_LOG_TYPE $LIST_LOG_PATH)
     local rotate_index_array=()
-    
+
     for target in "${rotate_need_fields[@]}";
     do
         for i in "${!field_list_array[@]}";
@@ -1834,14 +1834,20 @@ function rotate_one(){
     local list_log_file=${list_fields[index_array[4]]}
     local log_file_limit_size=$(expr $LOG_FILE_SZ_LIMIT_MB \* 1024 \* 1024)
 
-    if [ "$list_pid" == "-" ] || [ "$list_status" != "running" ] ; then
-        echo "[ERROR] Node \"${list_port}\" is not running"
-        return 15
-    elif [ "$list_log_type" == "syslog" ]; then
+    if [ "$list_log_type" == "syslog" ]; then
         echo "[INFO] The log of node \"${list_port}\" is written to the syslog, no need to rotate manually"
+        return 0
     elif [ "$list_log_file" == "-" ] || [ ! -e "$list_log_file" ]; then
         echo "[ERROR] The log file of node \"${list_port}\" is not exist"
         return 15
+    fi
+
+    local not_running="false"
+    local rotated_log="false"
+    local del_file_count=0
+
+    if [ "$list_pid" == "-" ] || [ "$list_status" != "running" ] ; then
+        not_running="true"
     else
         log_file_size=$(stat -c %s "$list_log_file")
         if [ "$log_file_size" -gt "$log_file_limit_size" ]; then
@@ -1851,29 +1857,51 @@ function rotate_one(){
                 return 15
             else
                 sleep 0.1
-                echo "[INFO] The log file of node \"$list_port\" has been successfully rotated"
-                if [ "$LOG_FILE_NUM_LIMIT" != "" ]; then
-                    rotate_logs=$(find "$list_log_file".* -type f -regex "$list_log_file.[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]-[0-5][0-9]-[0-5][0-9]" 2>/dev/null )
-                    # If the rotate log file is not found, it means the behaviour of log rotation is 'reopen'
-                    if [ $? -eq 0 ]; then
-                        rotate_logs_count=$(echo "$rotate_logs" | wc -l)
-                        if [ "$rotate_logs_count" -gt "$LOG_FILE_NUM_LIMIT" ]; then
-                            logs_to_delete=$(echo "$rotate_logs" | head -n $((rotate_logs_count - LOG_FILE_NUM_LIMIT)))
-                            for log_to_delete in $logs_to_delete; do
-                                exec_cmd "rm -f $log_to_delete"
-                                if [ $? -ne 0 ]; then
-                                    echo "[ERROR] Failed to remove log file \"$log_to_delete\" on node \"$list_port\""
-                                    return 6
-                                fi
-                            done
-                        fi
-                    fi
-                fi
+                rotated_log="true"
             fi
+        fi
+    fi
+
+    if [ "$LOG_FILE_NUM_LIMIT" != "" ]; then
+        rotate_logs=$(find "$list_log_file".* -type f -regex "$list_log_file.[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]-[0-5][0-9]-[0-5][0-9]" 2>/dev/null )
+        # If the rotate log file is not found, it means the behaviour of log rotation is 'reopen'
+        if [ $? -eq 0 ]; then
+            rotate_logs_count=$(echo "$rotate_logs" | wc -l)
+            if [ "$rotate_logs_count" -gt "$LOG_FILE_NUM_LIMIT" ]; then
+                logs_to_delete=$(echo "$rotate_logs" | head -n $((rotate_logs_count - LOG_FILE_NUM_LIMIT)))
+                for log_to_delete in $logs_to_delete; do
+                    exec_cmd "rm -f $log_to_delete"
+                    if [ $? -ne 0 ]; then
+                        echo "[ERROR] Failed to remove log file \"$log_to_delete\" on node \"$list_port\""
+                        return 6
+                    fi
+                    del_file_count=$((del_file_count + 1))
+                done
+            fi
+        fi
+    fi
+
+    if [ "${not_running}" == "true" ]; then
+        if [ ${del_file_count} -gt 0 ]; then
+            echo "[INFO] Node \"${list_port}\" is not running, skipped rotate log, and removed ${del_file_count} log files"
+        else
+            echo "[ERROR] Node \"${list_port}\" is not running"
+            return 15
+        fi
+    elif [ "${rotated_log}" == "true" ]; then
+        if [ ${del_file_count} -gt 0 ]; then
+            echo "[INFO] The log file of node \"${list_port}\" has been successfully rotated, and emoved ${del_file_count} log files"
+        else
+            echo "[INFO] The log file of node \"${list_port}\" has been successfully rotated"
+        fi
+    else
+        if [ ${del_file_count} -gt 0 ]; then
+            echo "[INFO] The log file size of node \"$list_port\" has not reached the limit ${LOG_FILE_SZ_LIMIT_MB}MB, no need to rotate, and removed ${del_file_count} log files"
         else
             echo "[INFO] The log file size of node \"$list_port\" has not reached the limit ${LOG_FILE_SZ_LIMIT_MB}MB, no need to rotate"
         fi
     fi
+
     return 0
 }
 
