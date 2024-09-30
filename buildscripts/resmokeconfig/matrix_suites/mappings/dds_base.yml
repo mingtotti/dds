@@ -108,11 +108,6 @@
   overrides:
     - "dds_base.cqf_parallel"
 
-- suite_name: cst_jscore_passthrough_dds_base
-  base_suite: cst_jscore_passthrough
-  overrides:
-    - "dds_base.cst_jscore_passthrough"
-
 - suite_name: cwrwc_passthrough_dds_base
   base_suite: cwrwc_passthrough
   overrides:

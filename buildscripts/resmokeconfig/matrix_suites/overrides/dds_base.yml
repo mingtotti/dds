@@ -120,6 +120,7 @@
         - jstests/noPassthrough/missing_index_ident_standalone_drop.js
         - jstests/noPassthrough/awaitable_hello.js
         - jstests/noPassthrough/index_build_restart_standalone.js
+        - jstests/noPassthrough/sbe_plan_cache_with_const_let_var.js
 
 - name: no_passthrough_with_mongod
   value:
