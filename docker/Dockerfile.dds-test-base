@@ -1,0 +1,55 @@
+ARG LOCAL_REGISTRY
+FROM ${LOCAL_REGISTRY}/sequoiadb/ubuntu:jammy-dds-base
+
+SHELL ["/bin/bash", "-c"]
+
+RUN sed -i s/archive.ubuntu.com/mirrors.aliyun.com/g /etc/apt/sources.list && \
+    sed -i s/security.ubuntu.com/mirrors.aliyun.com/g /etc/apt/sources.list && \
+    sed -i s/ports.ubuntu.com/mirrors.aliyun.com/g /etc/apt/sources.list
+
+RUN set -eux; \
+    export DEBIAN_FRONTEND=noninteractive; \
+    apt update --allow-unauthenticated --allow-insecure-repositories; \
+    apt install -y --allow-unauthenticated \
+        curl \
+        pigz \
+        git \
+        git-lfs \
+        openssl \
+        python3 \
+        python3-pip \
+        libcurl4-openssl-dev \
+        liblzma-dev \
+        python-dev-is-python3 \
+        libssl-dev \
+        wget \
+        flex \
+        bison \
+        libpam-dev \
+        cgroup-tools \
+        gcc \
+        make \
+        zlib1g-dev \
+        libffi-dev \
+        libcurl4 \
+        openssh-client \
+        iputils-ping \
+        bsdmainutils \
+        net-tools \
+        iproute2 \
+        tzdata \
+        build-essential; \
+    apt clean; \
+    rm -rf /var/cache/apt
+
+COPY ./etc/pip /usr/src/dds
+
+RUN set -eux; \
+    cd /usr/src/dds; \
+    python3 -m pip install -r ./dev-requirements.txt; \
+    python3 -m pip install requirements_parser; \
+    rm -rf /usr/src/dds
+
+RUN echo "Asia/Shanghai" >/etc/timezone
+ENV TZ=Asia/Shanghai
+

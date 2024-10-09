@@ -5,6 +5,7 @@
 - Dockerfile.dds-builder-base: dds 编译时环境基础镜像
 - Dockerfile.dds-base: dds 运行时环境基础镜像
 - Dockerfile: dds 镜像
+- Dockerfile.dds-test-base：dds 测试环境镜像
 
 ### 镜像构建
 
@@ -36,3 +37,12 @@ docker build --build-arg JOBS=20 -f docker/Dockerfile -t sequoiadb/sequoiadb-dds
 
 镜像构建参数说明:
 - `JOBS`: dds 编译的线程数，不能超过CPU核数，默认值 20
+
+4. 构建 dds 测试环境镜像
+
+```bash
+# x86
+docker build --build-arg "LOCAL_REGISTRY=192.168.20.106" --platform=linux/amd64 -f docker/Dockerfile.dds-test-base -t dds-test:jammy-dds-test-amd64 .
+# arm
+docker build --build-arg "LOCAL_REGISTRY=192.168.20.106" --platform=linux/arm64 -f docker/Dockerfile.dds-test-base -t dds-test:jammy-dds-test-arm64 .
+```
