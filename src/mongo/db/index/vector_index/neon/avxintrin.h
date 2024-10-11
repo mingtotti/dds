@@ -27,7 +27,7 @@
 using namespace std;
 #endif
 
-#include "typedefs.h"
+#include "mongo/db/index/vector_index/neon/typedefs.h"
 
 typedef union {
     int8x16_t vect_s8[2];
@@ -655,7 +655,7 @@ FORCE_INLINE __m256i _mm256_sll_epi32(__m256i a, __m128i count)
 {
     long long c = count.vect_s64[0];
     __m256i result_m256i;
-    if (likely(c >= 0 && c < 32)) {
+    if (__likely(c >= 0 && c < 32)) {
         result_m256i.vect_s32[0] = vshlq_n_s32(a.vect_s32[0], c);
         result_m256i.vect_s32[1] = vshlq_n_s32(a.vect_s32[1], c);
     } else {
@@ -668,7 +668,7 @@ FORCE_INLINE __m256i _mm256_sll_epi64(__m256i a, __m128i count)
 {
     long long c = count.vect_s64[0];
     __m256i result_m256i;
-    if (likely(c >= 0 && c < 64)) {
+    if (__likely(c >= 0 && c < 64)) {
         result_m256i.vect_s64[0] = vshlq_n_s64(a.vect_s64[0], c);
         result_m256i.vect_s64[1] = vshlq_n_s64(a.vect_s64[1], c);
     } else {
@@ -681,7 +681,7 @@ FORCE_INLINE __m256i _mm256_sll_epi64(__m256i a, __m128i count)
 FORCE_INLINE __m256i _mm256_slli_epi32(__m256i a, int imm8)
 {
     __m256i result_m256i;
-    if (likely(imm8 >= 0 && imm8 < 32)) {
+    if (__likely(imm8 >= 0 && imm8 < 32)) {
         result_m256i.vect_s32[0] = vshlq_n_s32(a.vect_s32[0], imm8);
         result_m256i.vect_s32[1] = vshlq_n_s32(a.vect_s32[1], imm8);
     } else {
@@ -694,7 +694,7 @@ FORCE_INLINE __m256i _mm256_slli_epi32(__m256i a, int imm8)
 FORCE_INLINE __m256i _mm256_slli_epi64(__m256i a, int imm8)
 {
     __m256i result_m256i;
-    if (likely(imm8 >= 0 && imm8 < 64)) {
+    if (__likely(imm8 >= 0 && imm8 < 64)) {
         result_m256i.vect_s64[0] = vshlq_n_s64(a.vect_s64[0], imm8);
         result_m256i.vect_s64[1] = vshlq_n_s64(a.vect_s64[1], imm8);
     } else {
@@ -708,7 +708,7 @@ FORCE_INLINE __m256i _mm256_srli_epi64(__m256i a, int imm8)
 {
     __m256i result_m256i;
     
-    if (likely(imm8 >= 0 && imm8 < 64)) {
+    if (__likely(imm8 >= 0 && imm8 < 64)) {
         int64x2_t vect_imm = vdupq_n_s64(-imm8);
         result_m256i.vect_u64[0] = vshlq_u64(a.vect_u64[0], vect_imm);
         result_m256i.vect_u64[1] = vshlq_u64(a.vect_u64[1], vect_imm);
@@ -723,7 +723,7 @@ FORCE_INLINE __m256i _mm256_slli_si256(__m256i a, const int imm8)
 {
     assert(imm8 >=0 && imm8 <256);
     __m256i result_m256i;
-    if (likely(imm8 > 0 && imm8 <= 15)) {
+    if (__likely(imm8 > 0 && imm8 <= 15)) {
         result_m256i.vect_s8[0] = vextq_s8(vdupq_n_s8(0), a.vect_s8[0], 16 - imm8);
         result_m256i.vect_s8[1] = vextq_s8(vdupq_n_s8(0), a.vect_s8[1], 16 - imm8);
     } else if (imm8 == 0) {
@@ -739,7 +739,7 @@ FORCE_INLINE __m256i _mm256_srli_si256(__m256i a, const int imm8)
 {
     assert(imm8 >=0 && imm8 <256);
     __m256i result_m256i;
-    if (likely(imm8 > 0 && imm8 <= 15)) {
+    if (__likely(imm8 > 0 && imm8 <= 15)) {
         result_m256i.vect_s8[0] = vextq_s8(a.vect_s8[0], vdupq_n_s8(0), imm8);
         result_m256i.vect_s8[1] = vextq_s8(a.vect_s8[1], vdupq_n_s8(0), imm8);
     } else if (imm8 == 0) {

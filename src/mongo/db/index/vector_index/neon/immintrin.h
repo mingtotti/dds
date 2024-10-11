@@ -20,7 +20,7 @@
 #endif
 
 #include <arm_neon.h>
-#include "typedefs.h"
+#include "mongo/db/index/vector_index/neon/typedefs.h"
 
 # define RROTATE(a,n)     (((a)<<(n))|(((a)&0xffffffff)>>(32-(n))))
 # define sigma_0(x)       (RROTATE((x),25) ^ RROTATE((x),14) ^ ((x)>>3))

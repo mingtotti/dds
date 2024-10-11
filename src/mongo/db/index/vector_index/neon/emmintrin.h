@@ -28,7 +28,7 @@
 using namespace std;
 #endif
 
-#include "typedefs.h"
+#include "mongo/db/index/vector_index/neon/typedefs.h"
 
 typedef union {
     int8x16_t vect_s8;
@@ -354,7 +354,7 @@ FORCE_INLINE __m128i _mm_sll_epi64(__m128i a, __m128i count)
     long long c = count.vect_s64[0];
     int mc = c;
     __m128i result_m128i;
-    if (likely(c >= 0 && c < 64)) {
+    if (__likely(c >= 0 && c < 64)) {
         result_m128i.vect_s64 = vshlq_n_s64(a.vect_s64, mc);
     } else {
         result_m128i.vect_s64 = vdupq_n_s64(0);
@@ -864,6 +864,11 @@ FORCE_INLINE __m128 _mm_load_ps (float const* mem_addr)
     return res;
 }
 
+FORCE_INLINE __m128 _mm_loadu_ps(const float *p)
+{
+    return vld1q_f32(p);
+}
+
 FORCE_INLINE void _mm_store_epi32 (void* mem_addr, __m128i a)
 {
     vst1q_s32((int32_t *)mem_addr, a.vect_s32);
@@ -1042,7 +1047,7 @@ FORCE_INLINE __m128i _mm_srli_si128 (__m128i a, int imm8)
 {
     assert(imm8 >=0 && imm8 < 256);
     __m128i res;
-    if (likely(imm8 > 0 && imm8 <= 15)) {
+    if (__likely(imm8 > 0 && imm8 <= 15)) {
         res.vect_s8 = vextq_s8(a.vect_s8, vdupq_n_s8(0), (imm8));
     } else if (imm8 == 0) {
         res = a;
@@ -1055,7 +1060,7 @@ FORCE_INLINE __m128i _mm_srli_si128 (__m128i a, int imm8)
 FORCE_INLINE __m128i _mm_slli_epi32 (__m128i a, int imm8)
 {
     __m128i res;
-    if (likely(imm8 >= 0 && imm8 < 32)) {
+    if (__likely(imm8 >= 0 && imm8 < 32)) {
         res.vect_s32 = vshlq_n_s32(a.vect_s32, imm8);
     } else {
         res.vect_s32 = vdupq_n_s32(0);
@@ -1066,7 +1071,7 @@ FORCE_INLINE __m128i _mm_slli_epi32 (__m128i a, int imm8)
 FORCE_INLINE __m128i _mm_slli_epi64 (__m128i a, int imm8)
 {
     __m128i res;
-    if (likely(imm8 >= 0 && imm8 < 64)) {
+    if (__likely(imm8 >= 0 && imm8 < 64)) {
         res.vect_s64 = vshlq_n_s64(a.vect_s64, imm8);
     } else {
         res.vect_s64 = vdupq_n_s64(0);
@@ -1077,7 +1082,7 @@ FORCE_INLINE __m128i _mm_slli_epi64 (__m128i a, int imm8)
 FORCE_INLINE __m128i _mm_srli_epi64 (__m128i a, int imm8)
 {
     __m128i res;
-    if (likely(imm8 >= 0 && imm8 < 64)) {
+    if (__likely(imm8 >= 0 && imm8 < 64)) {
         int64x2_t vect_imm = vdupq_n_s64(-imm8);
         res.vect_u64 = vshlq_u64(a.vect_u64, vect_imm);
     } else {
@@ -1194,4 +1199,120 @@ FORCE_INLINE __m128i _mm_cmpgt_epi16(__m128i a, __m128i b)
 	__m128i dst;
 	dst.vect_u16 = vcgtq_s16(a.vect_s16, b.vect_s16);
 	return dst;
+}
+
+FORCE_INLINE __m128i _mm_cvtepi8_epi16(__m128i a)
+{
+    __m128i res;
+    res.vect_s16 = vmovl_s8(vget_low_s8(a.vect_s8));
+    return res;
+}
+
+FORCE_INLINE __m128i _mm_mullo_epi16(__m128i a, __m128i b)
+{
+    __m128i res;
+    res.vect_s16 = vmulq_s16(a.vect_s16, b.vect_s16);
+    return res;
+}
+
+FORCE_INLINE __m128i _mm_mulhi_epi16(__m128i a, __m128i b)
+{
+    /* FIXME: issue with large values because of result saturation */
+    // int16x8_t ret = vqdmulhq_s16(vreinterpretq_s16_s64(a),
+    // vreinterpretq_s16_s64(b)); /* =2*a*b */ return
+    // vreinterpretq_s64_s16(vshrq_n_s16(ret, 1));
+    int16x4_t a3210 = vget_low_s16(a.vect_s16);
+    int16x4_t b3210 = vget_low_s16(b.vect_s16);
+    int32x4_t ab3210 = vmull_s16(a3210, b3210); /* 3333222211110000 */
+    int16x4_t a7654 = vget_high_s16(a.vect_s16);
+    int16x4_t b7654 = vget_high_s16(b.vect_s16);
+    int32x4_t ab7654 = vmull_s16(a7654, b7654); /* 7777666655554444 */
+    uint16x8x2_t r = vuzpq_u16(
+        vreinterpretq_u16_s32(ab3210),
+        vreinterpretq_u16_s32(ab7654));
+    __m128i res;
+    res.vect_u16 = r.val[1];
+    return res;
+}
+
+FORCE_INLINE __m128i _mm_unpacklo_epi16(__m128i a, __m128i b)
+{
+    __m128i res;
+    res.vect_s16 = vzip1q_s16(a.vect_s16, b.vect_s16);
+    return res;
+}
+
+FORCE_INLINE __m128i _mm_unpackhi_epi16(__m128i a, __m128i b)
+{
+    __m128i res;
+    res.vect_s16 = vzip2q_s16(a.vect_s16, b.vect_s16);
+    return res;
+}
+
+FORCE_INLINE __m128i _mm_add_epi32(__m128i a, __m128i b)
+{
+    __m128i res;
+    res.vect_s32 = vaddq_s32(a.vect_s32, b.vect_s32);
+    return res;
+}
+
+FORCE_INLINE __m128i _mm_sub_epi32(__m128i a, __m128i b)
+{
+    __m128i res;
+    res.vect_s32 = vsubq_s32(a.vect_s32, b.vect_s32);
+    return res;
+}
+
+FORCE_INLINE __m128i _mm_add_epi16(__m128i a, __m128i b)
+{
+    __m128i res;
+    res.vect_s16 = vaddq_s16(a.vect_s16, b.vect_s16);
+    return res;
+}
+
+FORCE_INLINE __m128i _mm_sub_epi16(__m128i a, __m128i b)
+{
+    __m128i res;
+    res.vect_s16 = vsubq_s16(a.vect_s16, b.vect_s16);
+    return res;
+}
+
+FORCE_INLINE __m128 _mm_sub_ps(__m128 a, __m128 b)
+{
+    return vsubq_f32(a, b);
+}
+
+FORCE_INLINE __m128 _mm_add_ps(__m128 a, __m128 b)
+{
+    return vaddq_f32(a, b);
+}
+
+FORCE_INLINE __m128 _mm_mul_ps(__m128 a, __m128 b)
+{
+    return vmulq_f32(a, b);
+}
+
+enum _mm_hint {
+    _MM_HINT_NTA = 0, /* load data to L1 and L2 cache, mark it as NTA */
+    _MM_HINT_T0 = 1,  /* load data to L1 and L2 cache */
+    _MM_HINT_T1 = 2,  /* load data to L2 cache only */
+    _MM_HINT_T2 = 3,  /* load data to L2 cache only, mark it as NTA */
+};
+
+FORCE_INLINE void _mm_prefetch(char const *p, int i)
+{
+    switch (i) {
+    case _MM_HINT_NTA:
+        __builtin_prefetch(p, 0, 0);
+        break;
+    case _MM_HINT_T0:
+        __builtin_prefetch(p, 0, 3);
+        break;
+    case _MM_HINT_T1:
+        __builtin_prefetch(p, 0, 2);
+        break;
+    case _MM_HINT_T2:
+        __builtin_prefetch(p, 0, 1);
+        break;
+    }
 }

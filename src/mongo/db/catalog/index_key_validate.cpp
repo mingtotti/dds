@@ -27,9 +27,6 @@
  *    it in the license file.
  */
 
-#include "mongo/base/error_extra_info.h"
-#include "mongo/bson/bsonobjbuilder.h"
-#include "mongo/db/create_indexes_gen.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
 
 #include "mongo/platform/basic.h"
@@ -44,6 +41,7 @@
 #include "mongo/base/status.h"
 #include "mongo/base/status_with.h"
 #include "mongo/db/field_ref.h"
+#include "mongo/db/create_indexes_gen.h"
 #include "mongo/db/index/index_descriptor.h"
 #include "mongo/db/index/wildcard_key_generator.h"
 #include "mongo/db/index_names.h"
@@ -700,7 +698,6 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                                   << IndexDescriptor::kKeyPatternFieldName
                                   << "' should have only one field for vector index"};
         }
-
         modifiedSpec = modifiedSpec.removeField(IndexDescriptor::kVectorSearchDefinitionFieldName);
         BSONObjBuilder builder;
         builder.append(IndexDescriptor::kVectorSearchDefinitionFieldName, vsd.toBSON());

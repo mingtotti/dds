@@ -184,16 +184,20 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
                 std::unique_ptr<float[]> queryVector;
                 // generate query vector
                 const std::vector<double>& origVec = _request.getQueryVector();
+                size_t numDimensions = definition.getNumDimensions();
                 // Check if dimension in query is the same with dimension in index definition
                 uassert(ErrorCodes::InternalError,
                         str::stream() << "Vector field is indexed with " << definition.getNumDimensions()
                                       << " dimensions but queried with " << origVec.size(),
-                        definition.getNumDimensions() == static_cast<std::int32_t>(origVec.size()));
+                        numDimensions == static_cast<std::size_t>(origVec.size()));
                 std::unique_ptr<float []> vec(new float[origVec.size()]);
                 uassert(ErrorCodes::InternalError,
                         str::stream() << "Out of memory while executing searchKnn", vec);
-                for (size_t i = 0; i < origVec.size(); i++) {
+                for (size_t i = 0; i < numDimensions; i++) {
                     vec[i] = origVec[i];
+                }
+                if (vectorAccessMethod->getDefinition().getNormalize().get_value_or(false)) {
+                    vectorAccessMethod->normalizeVector(vec);
                 }
                 queryVector = std::move(vec);
                 uassert(ErrorCodes::InternalError,

@@ -39,3 +39,9 @@ server_parameters:
       lte: 256
     description: 'The number of threads in the thread pool used to build a vector index'
     set_at: [ startup, runtime ]
+
+  internalVectorHardwareSupport:
+    description: 'The expected hardware support for vector index'
+    set_at: startup
+    cpp_class:
+      name: InternalVectorHaredwareSupportServerParameter

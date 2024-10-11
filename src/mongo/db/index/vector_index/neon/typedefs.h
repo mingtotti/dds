@@ -43,8 +43,8 @@
 
 #endif
 
-#define likely(x)     __builtin_expect(!!(x), 1)
-#define unlikely(x)   __builtin_expect(!!(x), 0)
+#define __likely(x)     __builtin_expect(!!(x), 1)
+#define __unlikely(x)   __builtin_expect(!!(x), 0)
 
 #ifndef __int32
 #define __int32 int

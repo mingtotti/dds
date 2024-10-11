@@ -39,12 +39,17 @@
 #include "mongo/db/index/index_access_method.h"
 #include "mongo/db/index/index_descriptor.h"
 #include "mongo/db/index/multikey_paths.h"
+#include "mongo/db/index/vector_index/quantizer/quantizer.h"
+#include "mongo/db/index/vector_index/space/space.h"
+#include "mongo/db/index/vector_index/util/normalizer.h"
 #include "mongo/db/operation_context.h"
 #include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
 #include "mongo/db/record_id.h"
 #include "mongo/db/storage/key_string.h"
 
 namespace mongo {
+
+extern vector_index::VectorHardwareSupport gExpectedVectorHardwareSupport;
 
 class VectorIndexInterface {
 public:
@@ -54,13 +59,28 @@ public:
     public:
         VectorSearchContextBase(std::unique_ptr<float[]> &&query,
                                 const VectorSearchSpec& request,
-                                long long limit)
-            : _query(std::move(query)), _request(request), _limit(limit) {}
+                                long long limit,
+                                vector_index::QuantizerInterface<float>* quantizer)
+            : _query(std::move(query)),
+              _request(request),
+              _limit(limit) {
+            if (quantizer) {
+                _quantiedQuery.reset(new char[quantizer->getQuantizedSize()]);
+                uassert(ErrorCodes::InternalError, "failed to create quantized query", _quantiedQuery);
+                quantizer->encode(_query.get(), _quantiedQuery.get());
+            }
+        }
 
         virtual ~VectorSearchContextBase() = default;
 
         const VectorSearchSpec& getRequest() const { return _request; }
-        const float* getQueryVector() const { return _query.get(); }
+
+        const void* getQueryVector() const {
+            if (_quantiedQuery) {
+                return _quantiedQuery.get();
+            }
+            return _query.get();
+        }
 
         bool needFetch() const { return _fetched < _limit; }
         void markFetched(long long fetched) { _fetched += fetched; }
@@ -73,6 +93,7 @@ public:
 
     protected:
         std::unique_ptr<float[]> _query;
+        std::unique_ptr<char[]> _quantiedQuery;
         const VectorSearchSpec& _request;
         long long _limit = 0;
         long long _fetched = 0;
@@ -83,8 +104,7 @@ public:
 
 public:
     VectorIndexInterface(const IndexCatalogEntry* entry,
-                         const VectorSearchDefinition& definition)
-        : _entry(entry), _definition(definition) {}
+                         const VectorSearchDefinition& definition);
     virtual ~VectorIndexInterface() = default;
 
     virtual Status insert(OperationContext* opCtx,
@@ -130,9 +150,26 @@ public:
     virtual bool isCacheEmpty() const = 0;
     virtual void getStats(OperationContext* opCtx, MutableDocument& res) = 0;
 
+    void normalizeVector(const std::unique_ptr<float[]>& vector) {
+        if (_normalizer) {
+            _normalizer->normalize(vector.get());
+        }
+    }
+
+protected:
+    std::unique_ptr<vector_index::SpaceInterface<float>>
+    _createSpace(VectorSimilarityEnum similarity, size_t dimemsion);
+
+    std::unique_ptr<vector_index::SpaceInterface<int8_t>>
+    _createSpaceI8(VectorSimilarityEnum similarity, size_t dimemsion);
+
 protected:
     const IndexCatalogEntry* _entry;
     const VectorSearchDefinition& _definition;
+
+    std::unique_ptr<vector_index::Normalizer> _normalizer;
+    std::unique_ptr<vector_index::SpaceInterface<float>> _space;
+    std::unique_ptr<vector_index::QuantizerInterface<float>> _quantizer;
 };
 
 }  // namespace mongo

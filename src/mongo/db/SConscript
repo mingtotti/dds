@@ -1738,6 +1738,7 @@ env.Library(
     source=[
         'create_indexes.idl',
         'drop_indexes.idl',
+        "search_index_commands.idl",
     ],
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/db/auth/authprivilege',

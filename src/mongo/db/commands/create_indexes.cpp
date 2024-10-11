@@ -748,7 +748,7 @@ public:
             // time-series index request to one on the underlying bucket.
             boost::optional<CreateIndexesCommand> timeseriesCmdOwnership;
             auto isCommandOnTimeseriesBucketNamespace =
-                origCmd.getIsTimeseriesNamespace() && *origCmd.getIsTimeseriesNamespace();
+                origCmd.getIsTimeseriesNamespace() && origCmd.getIsTimeseriesNamespace();
             if (auto options = timeseries::getTimeseriesOptions(
                     opCtx, origCmd.getNamespace(), !isCommandOnTimeseriesBucketNamespace)) {
                 timeseriesCmdOwnership =

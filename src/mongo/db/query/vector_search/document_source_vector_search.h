@@ -70,8 +70,6 @@ public:
         return logic;
     }
 
-    void addVariableRefs(std::set<Variables::Id>* refs) const {}
-
     boost::intrusive_ptr<DocumentSource> clone(
         const boost::intrusive_ptr<ExpressionContext>& newExpCtx) const override {
         auto expCtx = newExpCtx ? newExpCtx : pExpCtx;

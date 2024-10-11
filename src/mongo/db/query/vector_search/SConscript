@@ -12,8 +12,20 @@ env.Library(
     source=[
         'document_source_vector_search.cpp',
         'document_source_vector_search.idl',
-        'document_source_internal_search_id_lookup.cpp',
         'filter_validator.cpp'
+    ],
+    LIBDEPS_PRIVATE=[
+        '$BUILD_DIR/mongo/db/catalog/collection_query_info',
+        '$BUILD_DIR/mongo/db/db_raii',
+        '$BUILD_DIR/mongo/executor/task_executor_cursor',
+    ],
+)
+
+env.Library(
+    target='document_source_list_search_indexes',
+    source=[
+        'document_source_list_search_indexes.cpp',
+        'document_source_list_search_indexes.idl',
     ],
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/db/catalog/collection_query_info',

@@ -27,7 +27,7 @@
 using namespace std;
 #endif
 
-#include "typedefs.h"
+#include "mongo/db/index/vector_index/neon/typedefs.h"
 
 typedef union {
     int8x16_t vect_s8[4];
@@ -972,7 +972,7 @@ FORCE_INLINE __m512i _mm512_sll_epi64(__m512i a, __m128i count)
 {
     int c = count.vect_s64[0];
     __m512i result_m512i;
-    if (likely(c >= 0 && c < 64)) {
+    if (__likely(c >= 0 && c < 64)) {
         result_m512i.vect_s64[0] = vshlq_n_s64(a.vect_s64[0], c);
         result_m512i.vect_s64[1] = vshlq_n_s64(a.vect_s64[1], c);
         result_m512i.vect_s64[2] = vshlq_n_s64(a.vect_s64[2], c);
@@ -989,7 +989,7 @@ FORCE_INLINE __m512i _mm512_sll_epi64(__m512i a, __m128i count)
 FORCE_INLINE __m512i _mm512_slli_epi64(__m512i a, unsigned int imm8)
 {
     __m512i result_m512i;
-    if (likely(imm8 < 64)) {
+    if (__likely(imm8 < 64)) {
         result_m512i.vect_s64[0] = vshlq_n_s64(a.vect_s64[0], imm8);
         result_m512i.vect_s64[1] = vshlq_n_s64(a.vect_s64[1], imm8);
         result_m512i.vect_s64[2] = vshlq_n_s64(a.vect_s64[2], imm8);
@@ -1006,7 +1006,7 @@ FORCE_INLINE __m512i _mm512_slli_epi64(__m512i a, unsigned int imm8)
 FORCE_INLINE __m512i _mm512_srli_epi64(__m512i a, unsigned int imm8)
 {
     __m512i result_m512i;
-    if (likely(imm8 < 64)) {
+    if (__likely(imm8 < 64)) {
         int64x2_t vect_imm = vdupq_n_s64(-imm8);
         result_m512i.vect_u64[0] = vshlq_u64(a.vect_u64[0], vect_imm);
         result_m512i.vect_u64[1] = vshlq_u64(a.vect_u64[1], vect_imm);
@@ -1025,7 +1025,7 @@ FORCE_INLINE __m512i _mm512_bslli_epi128(__m512i a, const int imm8)
 {
     assert(imm8 >= 0 && imm8 <= 255);
     __m512i res_m512i;
-    if (likely(imm8 > 0 && imm8 <= 15)) {
+    if (__likely(imm8 > 0 && imm8 <= 15)) {
         res_m512i.vect_s8[0] = vextq_s8(vdupq_n_s8(0), a.vect_s8[0], 16 - imm8);
         res_m512i.vect_s8[1] = vextq_s8(vdupq_n_s8(0), a.vect_s8[1], 16 - imm8);
         res_m512i.vect_s8[2] = vextq_s8(vdupq_n_s8(0), a.vect_s8[2], 16 - imm8);
@@ -1045,7 +1045,7 @@ FORCE_INLINE __m512i _mm512_bsrli_epi128(__m512i a, const int imm8)
 {
     assert(imm8 >= 0 && imm8 <= 255);
     __m512i res_m512i;
-    if (likely(imm8 > 0 && imm8 <= 15)) {
+    if (__likely(imm8 > 0 && imm8 <= 15)) {
         res_m512i.vect_s8[0] = vextq_s8(a.vect_s8[0], vdupq_n_s8(0), imm8);
         res_m512i.vect_s8[1] = vextq_s8(a.vect_s8[1], vdupq_n_s8(0), imm8);
         res_m512i.vect_s8[2] = vextq_s8(a.vect_s8[2], vdupq_n_s8(0), imm8);
@@ -1235,10 +1235,10 @@ static FuncListEpi32 g_FunListEpi32[] = {{_MM_CMPINT_EQ, _mm512_cmpeq_epi32_mask
 
 FORCE_INLINE __mmask16 _mm512_cmp_epi32_mask(__m512i a, __m512i b, const _MM_CMPINT_ENUM imm8)
 {
-    if (unlikely(imm8 == _MM_CMPINT_FALSE)) {
+    if (__unlikely(imm8 == _MM_CMPINT_FALSE)) {
         return 0;
     }
-    if (unlikely(imm8 == _MM_CMPINT_TRUE)) {
+    if (__unlikely(imm8 == _MM_CMPINT_TRUE)) {
         return 0xffff;
     }
     return g_FunListEpi32[imm8].cmpFun(a, b);
@@ -1329,10 +1329,10 @@ static FuncListEpi8 g_FunListEpi8[] = {{_MM_CMPINT_EQ, _mm512_cmpeq_epi8_mask},
 
 FORCE_INLINE __mmask64 _mm512_cmp_epi8_mask(__m512i a, __m512i b, const int imm8)
 {
-    if (unlikely(imm8 == _MM_CMPINT_FALSE)) {
+    if (__unlikely(imm8 == _MM_CMPINT_FALSE)) {
         return 0;
     }
-    if (unlikely(imm8 == _MM_CMPINT_TRUE)) {
+    if (__unlikely(imm8 == _MM_CMPINT_TRUE)) {
         return 0xffffffffffffffff;
     }
     return g_FunListEpi8[imm8].cmpFun(a, b);

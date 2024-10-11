@@ -57,6 +57,11 @@ public:
                                                 std::unique_ptr<float[]> &&query,
                                                 const VectorSearchSpec &request,
                                                 long long limit);
+
+    void normalizeVector(const std::unique_ptr<float[]>& vector) {
+        _index->normalizeVector(vector);
+    }
+
     VectorIndexInterface::SearchResult searchKnn(OperationContext* opCtx,
                                                  VectorIndexInterface::VectorSearchContext &context);
 

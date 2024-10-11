@@ -32,16 +32,8 @@ global:
 imports:
     - "mongo/db/auth/action_type.idl"
     - "mongo/db/catalog/commit_quorum.idl"
+    - "mongo/db/search_index_commands.idl"
     - "mongo/idl/basic_types.idl"
-
-enums:
-    VectorSimilarity:
-        description: "The similarity for vector index"
-        type: string
-        values:
-            EUCLIDEAN: "euclidean"
-            COSINE: "cosine"
-            DOT_PRODUCT: "dotProduct"
 
 structs:
     CreateIndexesReply:
@@ -75,28 +67,6 @@ structs:
                 type: string
                 optional: true
                 unstable: false
-
-    VectorSearchDefinition:
-        description: "The complete definition of a vector index"
-        fields:
-            numDimensions:
-                description: "The dimension of the search index"
-                type: int
-                default: 896
-            similarity:
-                description: "The similarity of vectorSearch."
-                type: VectorSimilarity
-                default: EUCLIDEAN
-            m:
-                description: "Tightly connected with internal dimensionality of the data strongly affects the memory consumption."
-                type: int
-                default: 16
-                unstable: true
-            efConstruction:
-                description: "Controls index search speed/build speed tradeoff."
-                type: int
-                default: 200
-                unstable: true
 
     # A built index appears with these fields, which must be the same as ListIndexesReplyItem's
     # fields in list_indexes.idl.

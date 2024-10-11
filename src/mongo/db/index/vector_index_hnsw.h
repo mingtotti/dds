@@ -28,7 +28,7 @@
  */
 
 #include "mongo/db/index/vector_index_interface.h"
-#include "mongo/db/index/hnswlib/hnswlib.h"
+#include "mongo/db/index/vector_index/hnswlib/hnswlib.h"
 
 namespace mongo {
 
@@ -122,7 +122,6 @@ protected:
     std::atomic<uint64_t> _innerVersion{0};
     Timestamp _oplogTimestamp;
     HNSWLabelManager _labelManager;
-    std::unique_ptr<hnswlib::SpaceInterface<float>> _space;
     std::unique_ptr<HNSWIndex> _index;
 
     // to protect resize session

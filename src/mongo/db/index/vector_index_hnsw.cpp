@@ -27,7 +27,6 @@
  *    it in the license file.
  */
 
-#include "mongo/platform/compiler_gcc.h"
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
 
 #include "mongo/db/index/vector_index_hnsw.h"
@@ -36,6 +35,9 @@
 #include <iomanip>
 #include <typeinfo>
 
+#include "mongo/db/index/vector_index/space/space_cos.h"
+#include "mongo/db/index/vector_index/space/space_ip.h"
+#include "mongo/db/index/vector_index/space/space_l2.h"
 #include "mongo/db/index/vector_access_method.h"
 #include "mongo/db/storage/kv/kv_engine.h"
 #include "mongo/db/repl/replication_coordinator.h"
@@ -83,7 +85,7 @@ buildIndexMetadata(std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index) {
     std::map<std::string, std::any> hnswExtraInfo;
     hnswExtraInfo[kOffsetLevel0] = std::to_string(index->offsetLevel0_);
     hnswExtraInfo[kMaxElements] = std::to_string(index->max_elements_);
-    hnswExtraInfo[kCurElementCount] = std::to_string(index->cur_element_count);
+    hnswExtraInfo[kCurElementCount] = std::to_string(index->cur_element_count_);
     hnswExtraInfo[kSizeDataPerElement] = std::to_string(index->size_data_per_element_);
     hnswExtraInfo[kLabelOffset] = std::to_string(index->label_offset_);
     hnswExtraInfo[kOffsetData] = std::to_string(index->offsetData_);
@@ -153,7 +155,7 @@ loadIndexMetadata(const std::map<std::string, std::any>& hnswExtraInfo,
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
-    index->cur_element_count = std::stoul(valueRes.getValue());
+    index->cur_element_count_ = std::stoul(valueRes.getValue());
 
     valueRes = getStringFromAnyMap(hnswExtraInfo, kSizeDataPerElement);
     if (!valueRes.isOK()) {
@@ -245,8 +247,10 @@ class VectorIndexHNSW::VectorSearchContextHNSW : public VectorIndexInterface::Ve
 public:
     VectorSearchContextHNSW(std::unique_ptr<float[]> &&query,
                             const VectorSearchSpec& request,
-                            long long limit)
-        : VectorIndexInterface::VectorSearchContext(std::move(query), request, limit) {}
+                            long long limit,
+                            vector_index::QuantizerInterface<float>* quantizer)
+        : VectorIndexInterface::VectorSearchContext(
+            std::move(query), request, limit, quantizer) {}
     virtual ~VectorSearchContextHNSW() = default;
 
     void addFilterSet(hnswlib::labeltype label) {
@@ -476,7 +480,12 @@ VectorIndexHNSW::createSearchContext(std::unique_ptr<float[]> &&query,
                                      const VectorSearchSpec& request,
                                      long long limit) {
     std::unique_ptr<VectorSearchContext> res(
-        new VectorSearchContextHNSW(std::move(query), request, limit));
+        new VectorSearchContextHNSW(
+            std::move(query),
+            request,
+            limit,
+            _definition.getType() == VectorIndexTypeEnum::HNSW_SQ8 ?
+                    _quantizer.get() : nullptr));
     uassert(ErrorCodes::InternalError,
             str::stream() << "Out of memory while creating HNSW search context",
             res);
@@ -707,26 +716,8 @@ VectorIndexHNSW::_createIndex(const VectorSearchDefinition& definition) {
     int ef_construction = definition.getEfConstruction();
 
     // Initialize index
-    if (!_space) {
-        std::unique_ptr<hnswlib::SpaceInterface<float>> space;
-        switch (definition.getSimilarity()) {
-        case VectorSimilarityEnum::EUCLIDEAN:
-            space = std::make_unique<hnswlib::L2Space>(definition.getNumDimensions());
-            break;
-        case VectorSimilarityEnum::COSINE:
-            space = std::make_unique<hnswlib::CosineSpace>(definition.getNumDimensions());
-            break;
-        case VectorSimilarityEnum::DOT_PRODUCT:
-            space = std::make_unique<hnswlib::InnerProductSpace>(definition.getNumDimensions());
-            break;
-        default:
-            uassert(ErrorCodes::InternalError, "unknown similarity function", false);
-            break;
-        }
-        _space.swap(space);
-    }
     return std::make_unique<HNSWIndex>(_labelManager,
-                                       _space.get(),
+                                       _quantizer.get(),
                                        max_elements,
                                        M,
                                        ef_construction);

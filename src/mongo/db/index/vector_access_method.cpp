@@ -27,11 +27,6 @@
  *    it in the license file.
  */
 
-#include "mongo/base/error_codes.h"
-#include "mongo/base/status_with.h"
-#include "mongo/db/pipeline/document_source_densify.h"
-#include "mongo/platform/compiler_gcc.h"
-#include <cstddef>
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
 
 #include "mongo/db/index/vector_access_method.h"
@@ -58,10 +53,14 @@
 namespace mongo {
 
 namespace {
+
 MONGO_FAIL_POINT_DEFINE(buildingVectorIndex);
-// Build vector from array in BSONElement
-static StatusWith<std::unique_ptr<float[]>> getVector(
-    const std::vector<BSONElement>& array, size_t requestDimensions) {
+
+static StatusWith<std::unique_ptr<float[]>>
+generateVector(
+    const std::vector<BSONElement>& array,
+    size_t requestDimensions
+) {
     std::unique_ptr<float[]> vec(new float[requestDimensions]);
     if (!vec) {
         return {
@@ -88,6 +87,7 @@ static StatusWith<std::unique_ptr<float[]>> getVector(
     }
     return std::move(vec);
 }
+
 }
 
 
@@ -380,7 +380,11 @@ StatusWith<std::unique_ptr<float[]>> VectorAccessMethod::_generateVector(const B
         };
     }
 
-    return getVector(vect, dimensions);
+    auto res = generateVector(vect, dimensions);
+    if (res.isOK() && _definition.getNormalize().get_value_or(false)) {
+        normalizeVector(res.getValue());
+    }
+    return res;
 }
 
 Status VectorAccessMethod::_rebuild(OperationContext* opCtx,
