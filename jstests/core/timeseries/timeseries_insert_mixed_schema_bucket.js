@@ -67,7 +67,7 @@ assert.commandWorked(
     testDB.runCommand({collMod: collName, timeseriesBucketsMayHaveMixedSchemaData: true}));
 assert.eq(TimeseriesTest.bucketsMayHaveMixedSchemaData(bucketsColl), true);
 assert.commandWorked(bucketsColl.insert(bucket));
-assert.commandWorked(bucketsColl.deleteMany({}));
+assert.commandWorked(bucketsColl.deleteOne({_id: bucket._id}));
 assert.eq(TimeseriesTest.bucketsMayHaveMixedSchemaData(bucketsColl), true);
 assert.commandWorked(
     testDB.runCommand({collMod: collName, timeseriesBucketsMayHaveMixedSchemaData: false}));
