@@ -75,9 +75,16 @@
       {
          const marker = cat( dbpath + "/INITIAL_SYNC_MOVING_FILES" );
          const files = marker.split( '\0' );
+         let dest;
          const randomIndex = Math.floor( Math.random() * files.length );
+         const filepath = files[randomIndex];
          const filename = files[randomIndex].split( '/' ).pop();
-         const dest = dbpath + "/" + filename;
+         const hasJournal = filepath.includes('journal');
+         if (hasJournal) {
+            dest = dbpath + "/journal/" + filename;
+         } else {
+            dest = dbpath + "/" + filename;
+         }
          jsTestLog( "The syncing node stopped before moving the new files. Manually moving file from " + files[randomIndex] + " to " + dest );
          run( "mv", files[randomIndex], dest );
       }
