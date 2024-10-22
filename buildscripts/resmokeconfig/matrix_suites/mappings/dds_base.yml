@@ -218,6 +218,11 @@
   overrides:
     - "dds_base.replica_sets"
 
+- suite_name: replica_sets_vector_index_dds_base
+  base_suite: replica_sets_vector_index
+  overrides:
+    - "dds_base.vector_index"
+
 - suite_name: retryable_writes_jscore_passthrough_dds_base
   base_suite: retryable_writes_jscore_passthrough
   overrides:
@@ -262,3 +267,38 @@
   base_suite: tenant_migration_jscore_passthrough
   overrides:
     - "dds_base.tenant_migration_jscore_passthrough"
+
+- suite_name: vector_index_dds_base
+  base_suite: vector_index
+  overrides:
+    - "dds_base.vector_index"
+
+- suite_name: vector_index_dds_base
+  base_suite: vector_index
+  overrides:
+    - "dds_base.vector_index"
+
+- suite_name: vector_index_avx_dds_base
+  base_suite: vector_index_avx
+  overrides:
+    - "dds_base.vector_index"
+
+- suite_name: vector_index_avx512_dds_base
+  base_suite: vector_index_avx512
+  overrides:
+    - "dds_base.vector_index"
+
+- suite_name: vector_index_max_dds_base
+  base_suite: vector_index_max
+  overrides:
+    - "dds_base.vector_index"
+
+- suite_name: vector_index_min_dds_base
+  base_suite: vector_index_min
+  overrides:
+    - "dds_base.vector_index"
+
+- suite_name: vector_index_sse_dds_base
+  base_suite: vector_index_sse
+  overrides:
+    - "dds_base.vector_index"

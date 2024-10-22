@@ -152,7 +152,6 @@
       - jstests/replsets/tenant_migration_recipient_vote_imported_files.js
       - jstests/replsets/tenant_migration_advance_stable_ts_after_clone.js
 
-
 - name: retryable_writes_jscore_passthrough
   value:
 
@@ -203,4 +202,7 @@
   value:
 
 - name: tenant_migration_jscore_passthrough
+  value:
+
+- name: vector_index
   value:
