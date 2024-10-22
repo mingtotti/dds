@@ -29,34 +29,32 @@
 
 #pragma once
 
-#include "mongo/db/index/vector_index/space/space.h"
+#include "mongo/db/index/vector_index/space/space_interface.h"
 
 namespace mongo {
 namespace vector_index {
 
-template <typename MTYPE>
-class L2SquareSpaceInterface : public SpaceInterface<MTYPE> {
+class L2SquareSpaceInterface : public SpaceFuncInterface {
 public:
-    L2SquareSpaceInterface(size_t dim, DIST_FUNC<MTYPE> distFunc)
-    : SpaceInterface<MTYPE>(dim, distFunc) {
+    L2SquareSpaceInterface(ScalarType type, size_t dim, DIST_FUNC distFunc)
+    : SpaceFuncInterface(type, dim, distFunc) {
     }
 
     virtual ~L2SquareSpaceInterface() = default;
 
-    virtual inline float normalize(float dist) {
+    virtual inline float toScore(float dist) override {
         return 1.0 / (1.0 + dist);
     }
 
-protected:
-    virtual inline float _fixup(float dist) {
+    virtual inline float fixup(float dist) override {
         return dist;
     }
 };
 
-class L2SquareSpace : public L2SquareSpaceInterface<float> {
+class L2SquareSpace : public L2SquareSpaceInterface {
 public:
     L2SquareSpace(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
-    : L2SquareSpaceInterface<float>(dim, L2Square) {
+    : L2SquareSpaceInterface(ScalarType::kFloat, dim, L2Square) {
         #if defined(__aarch64__)
             if (support >= VectorHardwareSupport::kAVX512) {
                 if (dim % 16 == 0) {
@@ -131,10 +129,10 @@ public:
     virtual ~L2SquareSpace() = default;
 };
 
-class L2SquareSpaceI8 : public L2SquareSpaceInterface<int8_t> {
+class L2SquareSpaceI8 : public L2SquareSpaceInterface {
 public:
     L2SquareSpaceI8(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
-    : L2SquareSpaceInterface<int8_t>(dim, L2SquareI8) {
+    : L2SquareSpaceInterface(ScalarType::kInt8, dim, L2SquareI8) {
         #if defined(USE_SSE)
             if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {

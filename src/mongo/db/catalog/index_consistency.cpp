@@ -79,7 +79,9 @@ IndexInfo::IndexInfo(const IndexDescriptor* descriptor, IndexAccessMethod* index
       indexNameHash(hash(descriptor->indexName())),
       ord(Ordering::make(descriptor->keyPattern())),
       unique(descriptor->unique()),
-      accessMethod(indexAccessMethod) {}
+      accessMethod(indexAccessMethod) {
+    extraValidateResult = accessMethod->createExtraValidateResult();
+}
 
 IndexEntryInfo::IndexEntryInfo(const IndexInfo& indexInfo,
                                RecordId entryRecordId,
@@ -424,6 +426,10 @@ void IndexConsistency::addIndexKey(OperationContext* opCtx,
     auto& upper = _indexKeyBuckets[hashUpper];
 
     if (_firstPhase) {
+        if (indexInfo->accessMethod->validateExtraKey(ks, indexInfo->extraValidateResult.get(), true)) {
+            // The index entry key is consistent with the document key.
+            return;
+        }
         // During the first phase of validation we only keep track of the count for the index entry
         // keys encountered.
         lower.indexKeyCount--;
@@ -455,6 +461,10 @@ void IndexConsistency::addIndexKey(OperationContext* opCtx,
 
         IndexKey key = _generateKeyForMap(*indexInfo, ks);
         if (_missingIndexEntries.count(key) == 0) {
+            if (indexInfo->accessMethod->validateExtraKey(ks, indexInfo->extraValidateResult.get(), false)) {
+                // The index entry key is consistent with the document key.
+                return;
+            }
             if (_validateState->fixErrors()) {
                 // Removing extra index entries.
                 InsertDeleteOptions options;

@@ -1,9 +1,9 @@
 /**
- *    Copyright (C) 2023-present SequoaDB, Inc.
+ *    Copyright (C) 2018-present MongoDB, Inc.
  *
  *    This program is free software: you can redistribute it and/or modify
  *    it under the terms of the Server Side Public License, version 1,
- *    as published by SequoaDB, Inc.
+ *    as published by MongoDB, Inc.
  *
  *    This program is distributed in the hope that it will be useful,
  *    but WITHOUT ANY WARRANTY; without even the implied warranty of
@@ -29,35 +29,17 @@
 
 #pragma once
 
-#include "mongo/db/index/vector_index/util/hardware.h"
-#include "mongo/db/index/vector_index/space/space.h"
+#include "mongo/db/storage/key_string.h"
 
 namespace mongo {
-namespace vector_index {
 
-template<typename MTYPE>
-class QuantizerInterface {
+/**
+* Contains extra info of index validation
+*/
+class IndexExtraValidateResult {
 public:
-    QuantizerInterface(SpaceInterface<MTYPE>* space)
-    : _space(space) {
-    };
-
-    virtual ~QuantizerInterface() = default;
-
-    virtual size_t getDim() const {
-        return _space->getDim();
-    }
-
-    virtual size_t getQuantizedDim() const = 0;
-    virtual size_t getQuantizedSize() const = 0;
-    virtual void encode(const void *from, void *to) const = 0;
-    virtual bool isTheSame(const void *encoded, const void *decoded) = 0;
-
-    virtual float calcDist(const void* pVect1, const void* pVect2) = 0;
-
-protected:
-    SpaceInterface<MTYPE> *_space;
+    IndexExtraValidateResult() = default;
+    virtual ~IndexExtraValidateResult() = default;
 };
 
-} // namespace vector_index
-} // namespace mongo
+}  // namespace mongo

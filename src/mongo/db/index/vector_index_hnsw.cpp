@@ -27,7 +27,7 @@
  *    it in the license file.
  */
 
-#define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kIndex
+#define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kVectorIndex
 
 #include "mongo/db/index/vector_index_hnsw.h"
 
@@ -35,9 +35,7 @@
 #include <iomanip>
 #include <typeinfo>
 
-#include "mongo/db/index/vector_index/space/space_cos.h"
-#include "mongo/db/index/vector_index/space/space_ip.h"
-#include "mongo/db/index/vector_index/space/space_l2.h"
+#include "mongo/db/index/vector_index/space/space_interface.h"
 #include "mongo/db/index/vector_access_method.h"
 #include "mongo/db/storage/kv/kv_engine.h"
 #include "mongo/db/repl/replication_coordinator.h"
@@ -51,6 +49,8 @@ namespace {
 MONGO_FAIL_POINT_DEFINE(afterInsertHNSWVectorIndex);
 MONGO_FAIL_POINT_DEFINE(afterRemoveHNSWVectorIndex);
 MONGO_FAIL_POINT_DEFINE(afterUpdateHNSWVectorIndex);
+MONGO_FAIL_POINT_DEFINE(crashAfterPrepareRebuildHNSW);
+MONGO_FAIL_POINT_DEFINE(crashDuringRebuildHNSW);
 
 struct ChangeForOneIndex {
     VectorIndexHNSW::HNSWNodeIDSet _createdNodeIDSet;
@@ -122,104 +122,6 @@ saveIndexData(std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index,
     }
 }
 
-StatusWith<std::string> getStringFromAnyMap(const std::map<std::string, std::any>& map,
-                                            const std::string& key) {
-    if (!map.count(key)) {
-        return Status(ErrorCodes::InternalError,
-                        str::stream() << key << " is missing");
-    }
-    auto& anyValue = map.at(key);
-    if (anyValue.type() != typeid(std::string)) {
-        return Status(ErrorCodes::InternalError,
-                        str::stream() << "Invalid type of " << key);
-    }
-    return StatusWith<std::string>(std::any_cast<std::string>(anyValue));
-}
-
-inline Status
-loadIndexMetadata(const std::map<std::string, std::any>& hnswExtraInfo,
-                  std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index) {
-    auto valueRes = getStringFromAnyMap(hnswExtraInfo, kOffsetLevel0);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    index->offsetLevel0_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxElements);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    index->max_elements_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kCurElementCount);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    index->cur_element_count_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kSizeDataPerElement);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    index->size_data_per_element_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kLabelOffset);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    index->label_offset_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kOffsetData);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    index->offsetData_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxLevel);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    index->maxlevel_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kEnterpointNode);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    index->enterpoint_node_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxM);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    index->maxM_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxM0);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    index->maxM0_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kM);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    index->M_ = std::stoul(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kMult);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    index->mult_ = std::stof(valueRes.getValue());
-
-    valueRes = getStringFromAnyMap(hnswExtraInfo, kEfConstruction);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    index->ef_construction_ = std::stoul(valueRes.getValue());
-
-    return Status::OK();
-}
-
 inline void
 buildIndexStats(BSONObjBuilder& builder,
                 std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index) {
@@ -245,13 +147,30 @@ buildIndexStats(BSONObjBuilder& builder,
 
 class VectorIndexHNSW::VectorSearchContextHNSW : public VectorIndexInterface::VectorSearchContext {
 public:
-    VectorSearchContextHNSW(std::unique_ptr<float[]> &&query,
-                            const VectorSearchSpec& request,
-                            long long limit,
-                            vector_index::QuantizerInterface<float>* quantizer)
-        : VectorIndexInterface::VectorSearchContext(
-            std::move(query), request, limit, quantizer) {}
+    VectorSearchContextHNSW(
+        vector_index::Vector &&query,
+        const VectorSearchSpec& request,
+        long long limit
+    )
+    : VectorIndexInterface::VectorSearchContext(
+        std::move(query),
+        request,
+        limit
+    ) {
+        _candidates = limit;
+        if (request.getNumCandidates()) {
+            _candidates = std::max<long long>(
+                    _candidates,
+                    request.getNumCandidates()->coerceToLong()
+            );
+        }
+    }
+
     virtual ~VectorSearchContextHNSW() = default;
+
+    long long getCandidates() const {
+        return _candidates;
+    }
 
     void addFilterSet(hnswlib::labeltype label) {
         if (_request.getFilter()) {
@@ -267,6 +186,7 @@ public:
     }
 
 protected:
+    long long _candidates = 0;
     hnswlib::LabelFilterFunctor _filter;
 };
 
@@ -365,11 +285,13 @@ VectorIndexHNSW::VectorIndexHNSW(const IndexCatalogEntry* entry,
 VectorIndexHNSW::~VectorIndexHNSW() {
 }
 
-Status VectorIndexHNSW::insert(OperationContext* opCtx,
-                               const CollectionPtr& collection,
-                               const std::unique_ptr<float[]> &vec,
-                               const RecordId& loc,
-                               const InsertDeleteOptions& options) {
+Status VectorIndexHNSW::insert(
+    OperationContext* opCtx,
+    const CollectionPtr& collection,
+    const vector_index::Vector &vec,
+    const RecordId& loc,
+    const InsertDeleteOptions& options
+) {
     std::shared_lock<std::shared_mutex> sLock(_writeLock);
     hnswlib::tableint nodeID = _insert(vec, loc, sLock, false);
     if (opCtx->recoveryUnit()->isActive()) {
@@ -387,13 +309,18 @@ Status VectorIndexHNSW::insert(OperationContext* opCtx,
     return Status::OK();
 }
 
-Status VectorIndexHNSW::insertForRebuild(OperationContext* opCtx,
-                                         const std::unique_ptr<float[]> &vec,
-                                         const RecordId& loc,
-                                         bool replaceOnDuplicated) {
+Status VectorIndexHNSW::insertForRebuild(
+    OperationContext* opCtx,
+    const vector_index::Vector &vec,
+    const RecordId& loc,
+    bool replaceOnDuplicated
+) {
     std::shared_lock<std::shared_mutex> sLock(_writeLock);
     hnswlib::tableint nodeID = _insert(vec, loc, sLock, replaceOnDuplicated);
     _index->setCreatedTS(nodeID, hnswlib::kMinTimestamp);
+    if (MONGO_unlikely(crashDuringRebuildHNSW.shouldFail())) {
+        invariant(false, "crashDuringRebuildHNSW fail point");
+    }
     return Status::OK();
 }
 
@@ -404,10 +331,12 @@ Status VectorIndexHNSW::optimizeForRebuild(OperationContext* opCtx) {
     return Status::OK();
 }
 
-void VectorIndexHNSW::remove(OperationContext* opCtx,
-                             const CollectionPtr& collection,
-                             const RecordId& loc,
-                             const InsertDeleteOptions& options) {
+void VectorIndexHNSW::remove(
+    OperationContext* opCtx,
+    const CollectionPtr& collection,
+    const RecordId& loc,
+    const InsertDeleteOptions& options
+) {
     std::shared_lock<std::shared_mutex> slock(_writeLock);
     hnswlib::tableint nodeID = _labelManager.getInternalId(loc.getLong());
     if (opCtx->recoveryUnit()->isActive()) {
@@ -424,11 +353,13 @@ void VectorIndexHNSW::remove(OperationContext* opCtx,
     }
 }
 
-Status VectorIndexHNSW::update(OperationContext* opCtx,
-                               const CollectionPtr& collection,
-                               const std::unique_ptr<float[]> &vec,
-                               const RecordId& loc,
-                               const InsertDeleteOptions& options) {
+Status VectorIndexHNSW::update(
+    OperationContext* opCtx,
+    const CollectionPtr& collection,
+    const vector_index::Vector &vec,
+    const RecordId& loc,
+    const InsertDeleteOptions& options
+) {
     const auto& [createdIDSet, deletedIDSet] = _getChangedNodeIDSet(opCtx);
     bool inplaceUpdate = false;
     hnswlib::tableint deletedNodeID = 0, createdNodeID = 0;
@@ -440,12 +371,12 @@ Status VectorIndexHNSW::update(OperationContext* opCtx,
             if (opCtx->recoveryUnit()->isActive() &&
                 createdIDSet.count(deletedNodeID) > 0) {
                 // node is created by current recovery unit
-                if (_index->replacePoint(vec.get(), loc.getLong())) {
+                if (_index->replacePoint(vector_index::VectorView(vec), loc.getLong())) {
                     inplaceUpdate = true;
                 }
             }
             if (!inplaceUpdate) {
-                createdNodeID = _index->addPoint(vec.get(), loc.getLong());
+                createdNodeID = _index->addPoint(vector_index::VectorView(vec), loc.getLong());
             }
         }
         catch (HNSWIndex::resize_error &e)
@@ -476,16 +407,14 @@ Status VectorIndexHNSW::update(OperationContext* opCtx,
 }
 
 std::unique_ptr<VectorIndexInterface::VectorSearchContext>
-VectorIndexHNSW::createSearchContext(std::unique_ptr<float[]> &&query,
-                                     const VectorSearchSpec& request,
-                                     long long limit) {
+VectorIndexHNSW::createSearchContext(
+    vector_index::Vector &&query,
+    const VectorSearchSpec& request,
+    long long limit
+) {
     std::unique_ptr<VectorSearchContext> res(
-        new VectorSearchContextHNSW(
-            std::move(query),
-            request,
-            limit,
-            _definition.getType() == VectorIndexTypeEnum::HNSW_SQ8 ?
-                    _quantizer.get() : nullptr));
+        new VectorSearchContextHNSW(std::move(query), request, limit)
+    );
     uassert(ErrorCodes::InternalError,
             str::stream() << "Out of memory while creating HNSW search context",
             res);
@@ -493,20 +422,14 @@ VectorIndexHNSW::createSearchContext(std::unique_ptr<float[]> &&query,
 }
 
 VectorIndexInterface::SearchResult
-VectorIndexHNSW::search(OperationContext* opCtx,
-                        VectorIndexInterface::VectorSearchContext& context) {
-    const VectorSearchSpec& request = context.getRequest();
+VectorIndexHNSW::search(
+    OperationContext* opCtx,
+    VectorIndexInterface::VectorSearchContext& context,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
     auto& hnswContext = dynamic_cast<VectorSearchContextHNSW&>(context);
-    size_t limit = request.getLimit().coerceToLong();
-    uint64_t candidates = limit;
-    if (request.getNumCandidates()) {
-        // make sure candidates is not less than limit
-        candidates = std::max<uint64_t>(candidates, request.getNumCandidates()->coerceToLong());
-    }
-    // rewrite limit if necessary
-    if (context.getRemaining() < (long long)limit) {
-        limit = context.getRemaining();
-    }
+    size_t limit = hnswContext.getRuntimeLimit();
+    size_t candidates = hnswContext.getCandidates();
 
     const auto& [createdIDSet, deletedIDSet] = _getChangedNodeIDSet(opCtx);
     auto ts = opCtx->recoveryUnit()->getPointInTimeReadTimestamp(opCtx);
@@ -518,27 +441,35 @@ VectorIndexHNSW::search(OperationContext* opCtx,
     std::priority_queue<std::tuple<float, hnswlib::labeltype>> res;
     {
         std::shared_lock<std::shared_mutex> lock(_readLock);
-        if (request.getBruteForce() || request.getExact()) {
+        if (hnswContext.isExtract()) {
             // use brute force search, no need to use candidates
-            res = _index->searchKnnBF(context.getQueryVector(), limit, createdIDSet, deletedIDSet, readTs, hnswContext.getFilter());
+            res = _index->searchKnnBF(
+                context.getQueryVectorView(),
+                limit,
+                createdIDSet,
+                deletedIDSet,
+                readTs,
+                hnswContext.getFilter()
+            );
         } else {
-            res = _index->searchKnn(context.getQueryVector(), candidates, createdIDSet, deletedIDSet, readTs, hnswContext.getFilter());
+            res = _index->searchKnn(
+                context.getQueryVectorView(),
+                candidates,
+                createdIDSet,
+                deletedIDSet,
+                readTs,
+                hnswContext.getFilter()
+            );
         }
     }
 
     VectorIndexInterface::SearchResult result;
-
-    // // perform limit
-    // while (res.size() > limit) {
-    //     res.pop();
-    // }
-
-    // normalize results
     while (res.size() > 0) {
         auto r = res.top();
         float dist = std::get<0>(r);
         hnswlib::labeltype label = std::get<1>(r);
-        result.push({_space->normalize(dist), RecordId(label)});
+        // normalize distance to score
+        result.push({_space->toScore(dist), RecordId(label)});
         hnswContext.addFilterSet(label);
         res.pop();
     }
@@ -546,8 +477,10 @@ VectorIndexHNSW::search(OperationContext* opCtx,
     return result;
 }
 
-void VectorIndexHNSW::save(OperationContext* opCtx,
-                           const std::unique_ptr<SortedDataInterface> &interface) {
+void VectorIndexHNSW::save(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
     // disallow write, but allow read during save
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::shared_lock<std::shared_mutex> lockRead(_readLock);
@@ -581,8 +514,10 @@ void VectorIndexHNSW::save(OperationContext* opCtx,
                "oplog timestamp"_attr = _oplogTimestamp);
 }
 
-Status VectorIndexHNSW::loadMetadata(OperationContext* opCtx,
-                                     const std::unique_ptr<SortedDataInterface> &interface) {
+Status VectorIndexHNSW::loadMetadata(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
     _index->clear();
@@ -594,8 +529,10 @@ Status VectorIndexHNSW::loadMetadata(OperationContext* opCtx,
     return Status::OK();
 }
 
-Status VectorIndexHNSW::load(OperationContext* opCtx,
-                             const std::unique_ptr<SortedDataInterface> &interface) {
+Status VectorIndexHNSW::loadCache(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
     _index->prepareLoadData();
@@ -637,8 +574,10 @@ Status VectorIndexHNSW::load(OperationContext* opCtx,
     return Status::OK();
 }
 
-void VectorIndexHNSW::truncate(OperationContext* opCtx,
-                               const std::unique_ptr<SortedDataInterface> &interface) {
+void VectorIndexHNSW::truncate(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
     interface->truncateAll(opCtx).ignore();
@@ -646,6 +585,16 @@ void VectorIndexHNSW::truncate(OperationContext* opCtx,
     uassert(ErrorCodes::InternalError, "Out of memory while building hnsw index", index);
     _index.swap(index);
     ++_innerVersion;
+}
+
+Status VectorIndexHNSW::prepareRebuild(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    const CollectionPtr& collection) {
+    if (MONGO_unlikely(crashAfterPrepareRebuildHNSW.shouldFail())) {
+        invariant(false, "crashAfterPrepareRebuildHNSW fail point");
+    }
+    return Status::OK();
 }
 
 bool VectorIndexHNSW::isCacheEmpty() const {
@@ -663,6 +612,65 @@ void VectorIndexHNSW::getStats(OperationContext* opCtx, MutableDocument& res) {
                     "Failed to get HNSW index stats, unexpected error: {exception}",
                     "exception"_attr = e.what());
     }
+}
+
+bool VectorIndexHNSW::validateExtraKey(
+    const KeyString::Value& keyString,
+    IndexExtraValidateResult* result,
+    bool firstPass
+) const {
+    BSONObjBuilder keyBuilder;
+    KeyString::toBsonSafe(keyString.getBuffer(),
+                          keyString.getSize(),
+                          Ordering::allAscending(),
+                          keyString.getTypeBits(),
+                          keyBuilder);
+    auto bsonKey = keyBuilder.done();
+    hnswlib::tableint id = static_cast<hnswlib::tableint>(bsonKey.firstElement()._numberLong());
+    if (id >= _index->getMaxElements()) {
+        LOGV2_INFO(7000082,
+                   "Invalid id for HNSW index",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "keyString"_attr = keyString.toString(),
+                   "id"_attr = id);
+        return false;
+    }
+
+    // get data
+    auto reader = keyString.getExtraInfo();
+
+    // load data at level 0
+    auto resL0 = reader.skipNoThrow(_index->size_data_per_element_);
+    if (!resL0.isOK()) {
+        LOGV2_INFO(7000083,
+                   "Invalid level 0 data for HNSW index",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "keyString"_attr = keyString.toString(),
+                   "status"_attr = resL0.getStatus());
+        return false;
+    }
+
+    // load data at other levels
+    auto resLLS = reader.readNoThrow<unsigned int>();
+    if (!resLLS.isOK()) {
+        LOGV2_INFO(7000084,
+                   "Invalid link list size for HNSW index",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "keyString"_attr = keyString.toString(),
+                   "status"_attr = resLLS.getStatus());
+        return false;
+    }
+    unsigned int linkListSize = resLLS.getValue();
+    auto resLL = reader.skipNoThrow(linkListSize);
+    if (!resLL.isOK()) {
+        LOGV2_INFO(7000085,
+                   "Invalid link list data for HNSW index",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "keyString"_attr = keyString.toString(),
+                   "status"_attr = resLL.getStatus());
+        return false;
+    }
+    return true;
 }
 
 void VectorIndexHNSW::commitForCreatedIDSet(const HNSWNodeIDSet& createdIDSet,
@@ -711,16 +719,18 @@ VectorIndexHNSW::_createIndex(const VectorSearchDefinition& definition) {
     int max_elements = 32;
     // Tightly connected with internal dimensionality of the data
     // strongly affects the memory consumption
-    int M = definition.getM();
+    HNSWOptions options;
+    if (definition.getHnswOptions()) {
+        options = definition.getHnswOptions().value();
+    }
+    int M = options.getM();
     // Controls index search speed/build speed tradeoff
-    int ef_construction = definition.getEfConstruction();
+    int ef_construction = options.getEfConstruction();
 
     // Initialize index
-    return std::make_unique<HNSWIndex>(_labelManager,
-                                       _quantizer.get(),
-                                       max_elements,
-                                       M,
-                                       ef_construction);
+    return std::make_unique<HNSWIndex>(
+        _labelManager, _space.get(), max_elements, M, ef_construction
+    );
 }
 
 void VectorIndexHNSW::_saveMetadata(OperationContext* opCtx) {
@@ -740,7 +750,7 @@ void VectorIndexHNSW::_saveMetadata(OperationContext* opCtx) {
         extraInfoMap[kOplogTimestamp] = std::to_string(_oplogTimestamp.asULL());
     }
 
-    engine->getEngine()->alterIdentMetadata(opCtx, ident, _entry->descriptor(), kVectorIndex, extraInfoMap, false);
+    engine->getEngine()->alterIdentMetadata(opCtx, ident, _descriptor, kVectorIndex, extraInfoMap, false);
 }
 
 Status VectorIndexHNSW::_loadMetadata(OperationContext* opCtx) {
@@ -757,7 +767,7 @@ Status VectorIndexHNSW::_loadMetadata(OperationContext* opCtx) {
                     str::stream() << "Invalid type of " << kHNSWExtraInfoField);
     }
     auto hnswExtraInfo = std::any_cast<std::map<std::string, std::any>>(hnswAny);
-    Status status = loadIndexMetadata(hnswExtraInfo, _index);
+    Status status = _loadIndexMetadata(hnswExtraInfo, _index);
     if (!status.isOK()) {
         return status;
     }
@@ -781,6 +791,91 @@ Status VectorIndexHNSW::_loadMetadata(OperationContext* opCtx) {
     return Status::OK();
 }
 
+Status VectorIndexHNSW::_loadIndexMetadata(
+    const std::map<std::string, std::any>& hnswExtraInfo,
+    std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index
+) {
+    auto valueRes = _getStringFromAnyMap(hnswExtraInfo, kOffsetLevel0);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->offsetLevel0_ = std::stoul(valueRes.getValue());
+
+    valueRes = _getStringFromAnyMap(hnswExtraInfo, kMaxElements);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->max_elements_ = std::stoul(valueRes.getValue());
+
+    valueRes = _getStringFromAnyMap(hnswExtraInfo, kCurElementCount);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->cur_element_count_ = std::stoul(valueRes.getValue());
+
+    valueRes = _getStringFromAnyMap(hnswExtraInfo, kSizeDataPerElement);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->size_data_per_element_ = std::stoul(valueRes.getValue());
+
+    valueRes = _getStringFromAnyMap(hnswExtraInfo, kLabelOffset);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->label_offset_ = std::stoul(valueRes.getValue());
+
+    valueRes = _getStringFromAnyMap(hnswExtraInfo, kOffsetData);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->offsetData_ = std::stoul(valueRes.getValue());
+
+    valueRes = _getStringFromAnyMap(hnswExtraInfo, kMaxLevel);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->maxlevel_ = std::stoul(valueRes.getValue());
+
+    valueRes = _getStringFromAnyMap(hnswExtraInfo, kEnterpointNode);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->enterpoint_node_ = std::stoul(valueRes.getValue());
+
+    valueRes = _getStringFromAnyMap(hnswExtraInfo, kMaxM);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->maxM_ = std::stoul(valueRes.getValue());
+
+    valueRes = _getStringFromAnyMap(hnswExtraInfo, kMaxM0);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->maxM0_ = std::stoul(valueRes.getValue());
+
+    valueRes = _getStringFromAnyMap(hnswExtraInfo, kM);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->M_ = std::stoul(valueRes.getValue());
+
+    valueRes = _getStringFromAnyMap(hnswExtraInfo, kMult);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->mult_ = std::stof(valueRes.getValue());
+
+    valueRes = _getStringFromAnyMap(hnswExtraInfo, kEfConstruction);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    index->ef_construction_ = std::stoul(valueRes.getValue());
+
+    return Status::OK();
+}
+
 Status VectorIndexHNSW::_loadData(const KeyString::Value& keyString,
                                   BufBuilder &keyBuffer) {
     keyBuffer.reset();
@@ -793,17 +888,34 @@ Status VectorIndexHNSW::_loadData(const KeyString::Value& keyString,
                           keyBuilder);
     auto bsonKey = keyBuilder.done();
     hnswlib::tableint id = static_cast<hnswlib::tableint>(bsonKey.firstElement()._numberLong());
+    if (id >= _index->getCurrentElementCount()) {
+        return Status(
+            ErrorCodes::InternalError,
+            str::stream() << "Invalid id " << id << " for HNSW index"
+        );
+    }
 
     // get data
     auto reader = keyString.getExtraInfo();
 
     // load data at level 0
-    _index->loadDataLevel0(id, static_cast<const void*>(reader.skip(_index->size_data_per_element_)));
+    auto resL0 = reader.skipNoThrow(_index->size_data_per_element_);
+    if (!resL0.isOK()) {
+        return resL0.getStatus();
+    }
+    _index->loadDataLevel0(id, resL0.getValue());
 
     // load data at other levels
-    unsigned int linkListSize = 0;
-    reader.read(linkListSize);
-    _index->loadLinkList(id, reader.pos(), linkListSize);
+    auto resLLS = reader.readNoThrow<unsigned int>();
+    if (!resLLS.isOK()) {
+        return resLLS.getStatus();
+    }
+    unsigned int linkListSize = resLLS.getValue();
+    auto resLL = reader.skipNoThrow(linkListSize);
+    if (!resLL.isOK()) {
+        return resLL.getStatus();
+    }
+    _index->loadLinkList(id, resLL.getValue(), linkListSize);
 
     return Status::OK();
 }
@@ -816,14 +928,21 @@ std::string VectorIndexHNSW::_dumpData(const void* data, size_t size) {
     return ss.str();
 }
 
-hnswlib::tableint VectorIndexHNSW::_insert(const std::unique_ptr<float[]> &vec,
-                                           const RecordId& loc,
-                                           std::shared_lock<std::shared_mutex>& lock,
-                                           bool replaceOnDuplicated) {
+hnswlib::tableint VectorIndexHNSW::_insert(
+    const vector_index::Vector &vec,
+    const RecordId& loc,
+    std::shared_lock<std::shared_mutex>& lock,
+    bool replaceOnDuplicated
+) {
     hnswlib::tableint nodeID = 0;
     while (true) {
         try {
-            nodeID = _index->addPoint(vec.get(), loc.getLong(), false, replaceOnDuplicated);
+            nodeID = _index->addPoint(
+                vector_index::VectorView(vec),
+                loc.getLong(),
+                false,
+                replaceOnDuplicated
+            );
         } catch (HNSWIndex::resize_error &e) {
             lock.unlock();
             _resize(e.cur_max_elements_);

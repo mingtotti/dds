@@ -62,6 +62,7 @@ void IndexCacheManager::set(ServiceContext* serviceCtx, std::shared_ptr<IndexCac
 }
 
 Status IndexCacheManager::onRecovery(OperationContext* opCtx, bool fromUnclean) {
+    std::shared_lock<std::shared_mutex> lock(_mutex);
     for (auto& [uuid, entry] : _indexMap) {
         auto catalog = CollectionCatalog::get(opCtx);
         auto coll = catalog->lookupCollectionByNamespaceForRead(opCtx, entry->getNSSFromCatalog(opCtx));
@@ -76,6 +77,7 @@ Status IndexCacheManager::onRecovery(OperationContext* opCtx, bool fromUnclean) 
 }
 
 void IndexCacheManager::onFlush(OperationContext* opCtx) {
+    std::shared_lock<std::shared_mutex> lock(_mutex);
     for (auto& [uuid, entry] : _indexMap) {
         if (entry && entry->accessMethod()) {
             entry->accessMethod()->onFlush(opCtx);
@@ -84,9 +86,19 @@ void IndexCacheManager::onFlush(OperationContext* opCtx) {
 }
 
 void IndexCacheManager::onBackup(OperationContext* opCtx) {
+    std::shared_lock<std::shared_mutex> lock(_mutex);
     for (auto& [uuid, entry] : _indexMap) {
         if (entry && entry->accessMethod()) {
             entry->accessMethod()->onBackup(opCtx);
+        }
+    }
+}
+
+void IndexCacheManager::onCheckpoint(OperationContext* opCtx) {
+    std::shared_lock<std::shared_mutex> lock(_mutex);
+    for (auto& [uuid, entry] : _indexMap) {
+        if (entry && entry->accessMethod()) {
+            entry->accessMethod()->onCheckpoint(opCtx);
         }
     }
 }

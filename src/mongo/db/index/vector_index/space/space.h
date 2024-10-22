@@ -29,51 +29,86 @@
 
 #pragma once
 
-#include "mongo/db/index/vector_index/util/hardware.h"
-#include "mongo/db/index/vector_index/distance/distance.h"
+#include "mongo/db/search_index_commands_gen.h"
+#include "mongo/db/index/vector_index/space/space_cos.h"
+#include "mongo/db/index/vector_index/space/space_ip.h"
+#include "mongo/db/index/vector_index/space/space_l2.h"
 
 namespace mongo {
 namespace vector_index {
 
-template<typename MTYPE>
-using DIST_FUNC = float(*)(const MTYPE *, const MTYPE *, size_t);
-
-template<typename MTYPE>
-class SpaceInterface {
+class SpaceFactory {
 public:
-    SpaceInterface(size_t dim, DIST_FUNC<MTYPE> distFunc)
-    : _dim(dim),
-      _dataSize(dim * sizeof(MTYPE)),
-      _distFunc(distFunc) {}
-
-    virtual ~SpaceInterface() = default;
-
-    size_t getDataSize() const {
-        return _dataSize;
+    static std::unique_ptr<vector_index::SpaceInterface>
+    createSpaceF32(
+        VectorSimilarityEnum similarity,
+        size_t dimemsion,
+        VectorHardwareSupport support
+    ) {
+        std::unique_ptr<vector_index::SpaceInterface> space;
+        switch (similarity) {
+        case VectorSimilarityEnum::EUCLIDEAN:
+            space = std::make_unique<vector_index::L2SquareSpace>(dimemsion, support);
+            break;
+        case VectorSimilarityEnum::COSINE:
+            space = std::make_unique<vector_index::CosineSpace>(dimemsion, support);
+            break;
+        case VectorSimilarityEnum::DOT_PRODUCT:
+            space = std::make_unique<vector_index::InnerProductSpace>(dimemsion, support);
+            break;
+        default:
+            uassert(ErrorCodes::InternalError, "unknown similarity function", false);
+            break;
+        }
+        uassert(ErrorCodes::InternalError, "failed to create similarity space", space);
+        return space;
     }
 
-    size_t getDim() const {
-        return _dim;
+    static std::unique_ptr<vector_index::SpaceInterface>
+    createSpaceI8(
+        VectorSimilarityEnum similarity,
+        size_t dimemsion,
+        VectorHardwareSupport support
+    ) {
+        std::unique_ptr<vector_index::SpaceInterface> space;
+        switch (similarity) {
+        case VectorSimilarityEnum::EUCLIDEAN:
+            space = std::make_unique<vector_index::L2SquareSpaceI8>(dimemsion, support);
+            break;
+        case VectorSimilarityEnum::COSINE:
+            space = std::make_unique<vector_index::CosineSpaceI8>(dimemsion, support);
+            break;
+        case VectorSimilarityEnum::DOT_PRODUCT:
+            space = std::make_unique<vector_index::InnerProductSpaceI8>(dimemsion, support);
+            break;
+        default:
+            uassert(ErrorCodes::InternalError, "unknown similarity function", false);
+            break;
+        }
+        uassert(ErrorCodes::InternalError, "failed to create similarity space", space);
+        return space;
     }
 
-    inline float calcDist(const void* pVect1, const void* pVect2) {
-        return _fixup(
-            _distFunc(
-                static_cast<const MTYPE*>(pVect1),
-                static_cast<const MTYPE*>(pVect2),
-                _dim
-            )
-        );
+    static std::unique_ptr<vector_index::SpaceInterface>
+    createSpace(
+        ScalarType type,
+        VectorSimilarityEnum similarity,
+        size_t dimemsion,
+        VectorHardwareSupport support
+    ) {
+        switch (type) {
+            case ScalarType::kInt8:
+                return createSpaceI8(similarity, dimemsion, support);
+                break;
+            case ScalarType::kFloat:
+                return createSpaceF32(similarity, dimemsion, support);
+                break;
+            default:
+                uassert(ErrorCodes::InternalError, "unsupported quantized type", false);
+                break;
+        }
+        return nullptr;
     }
-
-    virtual float normalize(float dist) = 0;
-
-protected:
-    virtual float _fixup(float dist) = 0;
-
-    size_t _dim;
-    size_t _dataSize;
-    DIST_FUNC<MTYPE> _distFunc;
 };
 
 } // namespace vector_index

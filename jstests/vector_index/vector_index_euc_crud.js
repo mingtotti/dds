@@ -13,19 +13,11 @@ var testdata = {
     query_after_update: [{_id:2, a:[1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2]}],
 }
 
-test_curd(db, testdata, 3, "euclidean", false)
-test_curd(db, testdata, 5, "euclidean", false)
-test_curd(db, testdata, 8, "euclidean", false)
-test_curd(db, testdata, 10, "euclidean", false)
-test_curd(db, testdata, 12, "euclidean", false)
-test_curd(db, testdata, 15, "euclidean", false)
-test_curd(db, testdata, 16, "euclidean", false)
-test_curd(db, testdata, 20, "euclidean", false)
-test_curd(db, testdata, 24, "euclidean", false)
-test_curd(db, testdata, 25, "euclidean", false)
-test_curd(db, testdata, 31, "euclidean", false)
-test_curd(db, testdata, 32, "euclidean", false)
-test_curd(db, testdata, 33, "euclidean", false)
-test_curd(db, testdata, 36, "euclidean", false)
+var dims = [3, 5, 8, 10, 12, 15, 16, 20, 24, 25, 31, 32, 33, 36];
+
+for (let dim of dims) {
+    test_curd(db, testdata, "HNSW", dim, "euclidean", false, ["SQ8"])
+    test_curd(db, testdata, "IVF", dim, "euclidean", false, ["SQ8"])
+}
 
 }());

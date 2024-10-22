@@ -55,7 +55,9 @@ _normScalarProductResultFix(float sum, float norm1, float norm2) {
 
 // cosine similarity
 static float
-NormScalarProduct(const float *pVect1, const float *pVect2, size_t qty) {
+NormScalarProduct(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     float sum = 0;
     float norm1 = 0;
     float norm2 = 0;
@@ -71,11 +73,9 @@ NormScalarProduct(const float *pVect1, const float *pVect2, size_t qty) {
 }
 
 static float
-NormScalarProductI8(
-    const int8_t* pVect1,
-    const int8_t* pVect2,
-    size_t qty
-) {
+NormScalarProductI8(const void* p1, const void* p2, size_t qty) {
+    const int8_t* pVect1 = static_cast<const int8_t*>(p1);
+    const int8_t* pVect2 = static_cast<const int8_t*>(p2);
     int32_t sum = 0;
     int32_t norm1 = 0;
     int32_t norm2 = 0;
@@ -94,7 +94,9 @@ NormScalarProductI8(
 // inner product similarity
 
 static float
-InnerProduct(const float *pVect1, const float *pVect2, size_t qty) {
+InnerProduct(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     float res = 0;
     const float* pEnd = pVect1 + qty;
     while (pVect1 < pEnd) {
@@ -106,7 +108,9 @@ InnerProduct(const float *pVect1, const float *pVect2, size_t qty) {
 }
 
 static float
-InnerProductI8(const int8_t* pVect1, const int8_t* pVect2, size_t qty) {
+InnerProductI8(const void* p1, const void* p2, size_t qty) {
+    const int8_t* pVect1 = static_cast<const int8_t*>(p1);
+    const int8_t* pVect2 = static_cast<const int8_t*>(p2);
     int32_t res = 0;
     const int8_t* pEnd = pVect1 + qty;
     while (pVect1 < pEnd) {
@@ -120,7 +124,9 @@ InnerProductI8(const int8_t* pVect1, const int8_t* pVect2, size_t qty) {
 // l2 similarity
 
 static float
-L2Square(const float *pVect1, const float *pVect2, size_t qty) {
+L2Square(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     float res = 0;
     const float* pEnd = pVect1 + qty;
     while (pVect1 < pEnd) {
@@ -133,7 +139,9 @@ L2Square(const float *pVect1, const float *pVect2, size_t qty) {
 }
 
 static float
-L2SquareI8(const int8_t* pVect1, const int8_t* pVect2, size_t qty) {
+L2SquareI8(const void* p1, const void* p2, size_t qty) {
+    const int8_t* pVect1 = static_cast<const int8_t*>(p1);
+    const int8_t* pVect2 = static_cast<const int8_t*>(p2);
     int32_t res = 0;
     const int8_t* pEnd = pVect1 + qty;
     while (pVect1 < pEnd) {
@@ -148,7 +156,8 @@ L2SquareI8(const int8_t* pVect1, const int8_t* pVect2, size_t qty) {
 // normalization
 
 static float
-NormalizeSquare(const float *pVect, size_t qty) {
+NormalizeSquare(const void* p, size_t qty) {
+    const float* pVect = static_cast<const float*>(p);
     float res = 0;
     const float* pEnd = pVect + qty;
     while (pVect < pEnd) {

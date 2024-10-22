@@ -29,34 +29,32 @@
 
 #pragma once
 
-#include "mongo/db/index/vector_index/space/space.h"
+#include "mongo/db/index/vector_index/space/space_interface.h"
 
 namespace mongo {
 namespace vector_index {
 
-template <typename MTYPE>
-class InnerProductSpaceInterface : public SpaceInterface<MTYPE> {
+class InnerProductSpaceInterface : public SpaceFuncInterface {
 public:
-    InnerProductSpaceInterface(size_t dim, DIST_FUNC<MTYPE> distFunc)
-    : SpaceInterface<MTYPE>(dim, distFunc) {
+    InnerProductSpaceInterface(ScalarType type, size_t dim, DIST_FUNC distFunc)
+    : SpaceFuncInterface(type, dim, distFunc) {
     }
 
     virtual ~InnerProductSpaceInterface() = default;
 
-    virtual inline float normalize(float dist) {
+    virtual inline float toScore(float dist) override {
         return (2.0 - dist) / 2.0;
     }
 
-protected:
-    virtual inline float _fixup(float dist) {
+    virtual inline float fixup(float dist) override {
         return 1.0 - dist;
     }
 };
 
-class InnerProductSpace : public InnerProductSpaceInterface<float> {
+class InnerProductSpace : public InnerProductSpaceInterface {
 public:
     InnerProductSpace(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
-    : InnerProductSpaceInterface<float>(dim, InnerProduct) {
+    : InnerProductSpaceInterface(ScalarType::kFloat, dim, InnerProduct) {
         #if defined(__aarch64__)
             if (support >= VectorHardwareSupport::kAVX512) {
                 if (dim % 16 == 0) {
@@ -131,10 +129,10 @@ public:
     virtual ~InnerProductSpace() = default;
 };
 
-class InnerProductSpaceI8 : public InnerProductSpaceInterface<int8_t> {
+class InnerProductSpaceI8 : public InnerProductSpaceInterface {
 public:
     InnerProductSpaceI8(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
-    : InnerProductSpaceInterface<int8_t>(dim, InnerProductI8) {
+    : InnerProductSpaceInterface(ScalarType::kInt8, dim, InnerProductI8) {
         #if defined(USE_SSE)
             if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {

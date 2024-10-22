@@ -509,6 +509,13 @@ public:
     };
 
     /**
+     * Indicates whether the RecoveryUnit is currently managed by a WriteUnitOfWork.
+     */
+    virtual bool inUnitOfWork() const {
+        return _inUnitOfWork();
+    }
+
+    /**
      * When called, the WriteUnitOfWork ignores the multi timestamp constraint for the remainder of
      * the WriteUnitOfWork, where if within a WriteUnitOfWork multiple timestamps are set, the first
      * timestamp must be set prior to any writes.

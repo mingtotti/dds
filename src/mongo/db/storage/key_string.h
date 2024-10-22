@@ -401,6 +401,12 @@ public:
         buf.appendBuf(_buffer.get(), _buffer.size());  // Serialize Keystring + Typebits
     }
 
+    void serializeWithExtraInfo(BufBuilder& buf) const {
+        buf.appendNum(static_cast<int32_t>(_buffer.size()));
+        buf.appendNum(_ksSize);
+        buf.appendBuf(_buffer.get(), _buffer.size());
+    }
+
     /**
      * Serializes this Value, excluding the RecordId, into a storable format with TypeBits
      * information. The serialized format takes the following form:
@@ -429,17 +435,51 @@ public:
         return {version, sizeOfKeystring, SharedBufferFragment(newBuf.release(), newBufLen)};
     }
 
+    // Deserialize the Value from a serialized format.
+    static Value deserializeWithExtraInfo(BufReader& buf, KeyString::Version version) {
+        const int32_t sizeOfBuffer = buf.read<LittleEndian<int32_t>>();
+        const int32_t sizeOfKeystring = buf.read<LittleEndian<int32_t>>();
+        const void* keystringPtr = buf.skip(sizeOfKeystring);
+
+        BufBuilder newBuf;
+        newBuf.appendBuf(keystringPtr, sizeOfKeystring);
+
+        auto typeBits = TypeBits::fromBuffer(version, &buf);  // advances the buf
+        if (typeBits.isAllZeros()) {
+            newBuf.appendChar(0);
+        } else {
+            newBuf.appendBuf(typeBits.getBuffer(), typeBits.getSize());
+        }
+        int32_t extraInfoSize = sizeOfBuffer - sizeOfKeystring - typeBits.getSize();
+        const void* extraPtr = buf.skip(extraInfoSize);
+        newBuf.appendBuf(extraPtr, extraInfoSize);
+        // Note: this variable is needed to make sure that no method is called on 'newBuf'
+        // after a call on its 'release' method.
+        const size_t newBufLen = newBuf.len();
+        return {version, sizeOfKeystring, SharedBufferFragment(newBuf.release(), newBufLen)};
+    }
+
     /// Members for Sorter
     struct SorterDeserializeSettings {
-        SorterDeserializeSettings(Version version) : keyStringVersion(version) {}
+        SorterDeserializeSettings(Version version, bool hasExtraInfo = false)
+        : keyStringVersion(version),
+          hasExtraInfo(hasExtraInfo) {}
         Version keyStringVersion;
+        bool hasExtraInfo = false;
     };
 
     void serializeForSorter(BufBuilder& buf) const {
         serialize(buf);
     }
 
+    void serializeForSorterWithExtraInfo(BufBuilder& buf) const {
+        serializeWithExtraInfo(buf);
+    }
+
     static Value deserializeForSorter(BufReader& buf, const SorterDeserializeSettings& settings) {
+        if (settings.hasExtraInfo) {
+            return deserializeWithExtraInfo(buf, settings.keyStringVersion);
+        }
         return deserialize(buf, settings.keyStringVersion);
     }
 

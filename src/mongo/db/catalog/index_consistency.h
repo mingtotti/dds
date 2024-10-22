@@ -30,6 +30,7 @@
 #pragma once
 
 #include "mongo/bson/simple_bsonobj_comparator.h"
+#include "mongo/db/catalog/index_extra_validate_result.h"
 #include "mongo/db/catalog/validate_state.h"
 #include "mongo/db/storage/key_string.h"
 
@@ -66,6 +67,8 @@ struct IndexInfo {
     const bool unique;
     // Index access method pointer.
     IndexAccessMethod* accessMethod;
+    // IndexExtraValidateResult pointer.
+    std::unique_ptr<IndexExtraValidateResult> extraValidateResult;
 };
 
 /**

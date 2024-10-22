@@ -53,6 +53,9 @@ public:
         void serializeForSorter(BufBuilder& buf) const {
             buf.appendNum(date.toMillisSinceEpoch());
         }
+        void serializeForSorterWithExtraInfo(BufBuilder& buf) const {
+            serializeForSorter(buf);
+        }
         static SortableDate deserializeForSorter(BufReader& buf, const SorterDeserializeSettings&) {
             return {Date_t::fromMillisSinceEpoch(buf.read<LittleEndian<long long>>().value)};
         }

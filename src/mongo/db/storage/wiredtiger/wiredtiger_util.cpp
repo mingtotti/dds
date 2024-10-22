@@ -1362,7 +1362,7 @@ size_t WiredTigerUtil::getCacheSizeMBWithMemoryLimitChecks(double requestedCache
     if (cgroupSoftMemoryLimit &&
         *cgroupSoftMemoryLimit > 0 &&
         static_cast<std::uint64_t>(*cgroupSoftMemoryLimit) < cacheMB * 1024 * 1024) {
-        LOGV2_OPTIONS(7000063, {logv2::LogTag::kStartupWarnings},
+        LOGV2_OPTIONS(7000065, {logv2::LogTag::kStartupWarnings},
                       "The WiredTiger cache size exceeds the soft memory limit by cgroup",
                       "cacheSizeMB"_attr = cacheMB,
                       "softMemoryLimitMB"_attr = static_cast<double>(*cgroupSoftMemoryLimit) / (1024 * 1024));

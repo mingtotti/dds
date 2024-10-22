@@ -2,6 +2,7 @@
 
 #include "mongo/db/index/vector_index/hnswlib/visited_list_pool.h"
 #include "mongo/db/index/vector_index/hnswlib/hnswlib.h"
+#include "mongo/db/index/vector_index/util/vector.h"
 #include <atomic>
 #include <cstddef>
 #include <ctime>
@@ -18,7 +19,6 @@
 namespace hnswlib {
 typedef unsigned int linklistsizeint;
 
-template<typename MTYPE>
 class HierarchicalNSW {
  public:
     static const tableint MAX_LABEL_OPERATION_LOCKS = 65536;
@@ -62,7 +62,7 @@ class HierarchicalNSW {
 
     size_t data_size_{0};
 
-    mongo::vector_index::QuantizerInterface<MTYPE> *quantizer_;
+    mongo::vector_index::SpaceInterface *space_;
 
     std::default_random_engine level_generator_;
     std::default_random_engine update_probability_generator_;
@@ -78,7 +78,7 @@ class HierarchicalNSW {
 
     HierarchicalNSW(
         HNSWLabelManager& labelManager,
-        mongo::vector_index::QuantizerInterface<MTYPE> *q,
+        mongo::vector_index::SpaceInterface *space,
         size_t max_elements,
         size_t M = 16,
         size_t ef_construction = 200,
@@ -91,10 +91,10 @@ class HierarchicalNSW {
           link_list_locks_(max_elements),
           element_levels_(max_elements),
           allow_replace_deleted_(allow_replace_deleted) {
-        quantizer_ = q;
+        space_ = space;
         max_elements_ = max_elements;
         num_deleted_ = 0;
-        data_size_ = quantizer_->getQuantizedSize();
+        data_size_ = space->getDataSize();
         if ( M <= 10000 ) {
             M_ = M;
         } else {
@@ -258,7 +258,11 @@ class HierarchicalNSW {
     }
 
     std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst>
-    searchBaseLayer(tableint ep_id, const void *data_point, int layer) {
+    searchBaseLayer(
+        tableint ep_id,
+        const mongo::vector_index::VectorView& vector,
+        int layer
+    ) {
         VisitedList *vl = visited_list_pool_->getFreeVisitedList();
         vl_type *visited_array = vl->mass;
         vl_type visited_array_tag = vl->curV;
@@ -268,8 +272,8 @@ class HierarchicalNSW {
 
         float lowerBound;
         if (!isDeletedTSSet(ep_id)) {
-            float dist = quantizer_->calcDist(
-                data_point,
+            float dist = space_->calcDist(
+                vector.getRawData(),
                 getDataByInternalId(ep_id)
             );
             top_candidates.emplace(dist, ep_id);
@@ -316,8 +320,8 @@ class HierarchicalNSW {
                 visited_array[candidate_id] = visited_array_tag;
                 char *currObj1 = (getDataByInternalId(candidate_id));
 
-                float dist1 = quantizer_->calcDist(
-                    data_point,
+                float dist1 = space_->calcDist(
+                    vector.getRawData(),
                     currObj1
                 );
                 if (top_candidates.size() < ef_construction_ || lowerBound > dist1) {
@@ -379,13 +383,13 @@ class HierarchicalNSW {
     std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst>
     searchBaseLayerST(
         tableint ep_id,
-        const void *data_point,
+        const mongo::vector_index::VectorView& vector,
         size_t ef,
         const std::set<tableint>& createdNodeIDSet,
         const std::set<tableint>& deletedNodeIDSet,
         timestamp trans_ts,
         BaseFilterFunctor* isIdAllowed = nullptr,
-        BaseSearchStopCondition<MTYPE>* stop_condition = nullptr) const {
+        BaseSearchStopCondition* stop_condition = nullptr) const {
         VisitedList *vl = visited_list_pool_->getFreeVisitedList();
         vl_type *visited_array = vl->mass;
         vl_type visited_array_tag = vl->curV;
@@ -399,8 +403,8 @@ class HierarchicalNSW {
               ((!isIdAllowed) || ((*isIdAllowed)(getExternalLabel(ep_id)))))) &&
             (isVisible(trans_ts, ep_id, createdNodeIDSet, deletedNodeIDSet))) { // Check visiblility
             char* ep_data = getDataByInternalId(ep_id);
-            float dist = quantizer_->calcDist(
-                data_point,
+            float dist = space_->calcDist(
+                vector.getRawData(),
                 ep_data
             );
             lowerBound = dist;
@@ -458,8 +462,8 @@ class HierarchicalNSW {
                     visited_array[candidate_id] = visited_array_tag;
 
                     char *currObj1 = (getDataByInternalId(candidate_id));
-                    float dist = quantizer_->calcDist(
-                        data_point,
+                    float dist = space_->calcDist(
+                        vector.getRawData(),
                         currObj1
                     );
 
@@ -538,7 +542,7 @@ class HierarchicalNSW {
 
             for (std::pair<float, tableint> second_pair : return_list) {
                 float curdist =
-                        quantizer_->calcDist(
+                        space_->calcDist(
                             getDataByInternalId(second_pair.second),
                             getDataByInternalId(curent_pair.second)
                         );
@@ -596,7 +600,7 @@ class HierarchicalNSW {
     }
 
     tableint mutuallyConnectNewElement(
-        const void *data_point,
+        const mongo::vector_index::VectorView& vector,
         tableint cur_c,
         std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst> &top_candidates,
         int level,
@@ -680,8 +684,8 @@ class HierarchicalNSW {
                     setListCount(ll_other, sz_link_list_other + 1);
                 } else {
                     // finding the "weakest" element to replace it with the new one
-                    float d_max = quantizer_->calcDist(
-                        data_point,
+                    float d_max = space_->calcDist(
+                        vector.getRawData(),
                         getDataByInternalId(selectedNeighbors[idx])
                     );
                     // Heuristic:
@@ -690,7 +694,7 @@ class HierarchicalNSW {
 
                     for (size_t j = 0; j < sz_link_list_other; j++) {
                         candidates.emplace(
-                            quantizer_->calcDist(
+                            space_->calcDist(
                                 getDataByInternalId(data[j]),
                                 getDataByInternalId(selectedNeighbors[idx])
                             ),
@@ -756,63 +760,6 @@ class HierarchicalNSW {
         max_elements_ = new_max_elements;
     }
 
-    size_t indexFileSize() const {
-        size_t size = 0;
-        size += sizeof(offsetLevel0_);
-        size += sizeof(max_elements_);
-        size += sizeof(cur_element_count_);
-        size += sizeof(size_data_per_element_);
-        size += sizeof(label_offset_);
-        size += sizeof(offsetData_);
-        size += sizeof(maxlevel_);
-        size += sizeof(enterpoint_node_);
-        size += sizeof(maxM_);
-
-        size += sizeof(maxM0_);
-        size += sizeof(M_);
-        size += sizeof(mult_);
-        size += sizeof(ef_construction_);
-
-        size += cur_element_count_ * size_data_per_element_;
-
-        for (size_t i = 0; i < cur_element_count_; i++) {
-            unsigned int linkListSize = element_levels_[i] > 0 ? size_links_per_element_ * element_levels_[i] : 0;
-            size += sizeof(linkListSize);
-            size += linkListSize;
-        }
-        return size;
-    }
-
-    void saveIndex(const std::string &location) {
-        std::ofstream output(location, std::ios::binary);
-        std::streampos position;
-
-        writeBinaryPOD(output, offsetLevel0_);
-        writeBinaryPOD(output, max_elements_);
-        writeBinaryPOD(output, cur_element_count_);
-        writeBinaryPOD(output, size_data_per_element_);
-        writeBinaryPOD(output, label_offset_);
-        writeBinaryPOD(output, offsetData_);
-        writeBinaryPOD(output, maxlevel_);
-        writeBinaryPOD(output, enterpoint_node_);
-        writeBinaryPOD(output, maxM_);
-
-        writeBinaryPOD(output, maxM0_);
-        writeBinaryPOD(output, M_);
-        writeBinaryPOD(output, mult_);
-        writeBinaryPOD(output, ef_construction_);
-
-        output.write(data_level0_memory_, cur_element_count_ * size_data_per_element_);
-
-        for (size_t i = 0; i < cur_element_count_; i++) {
-            unsigned int linkListSize = element_levels_[i] > 0 ? size_links_per_element_ * element_levels_[i] : 0;
-            writeBinaryPOD(output, linkListSize);
-            if (linkListSize)
-                output.write(linkLists_[i], linkListSize);
-        }
-        output.close();
-    }
-
 
     void prepareLoadData() {
         data_level0_memory_ = (char *) malloc(max_elements_ * size_data_per_element_);
@@ -874,112 +821,6 @@ class HierarchicalNSW {
     }
 
 
-    void loadIndex(const std::string &location, mongo::vector_index::SpaceInterface<MTYPE> *s, size_t max_elements_i = 0) {
-        std::ifstream input(location, std::ios::binary);
-
-        if (!input.is_open())
-            throw std::runtime_error("Cannot open file");
-
-        clear();
-        // get file size:
-        input.seekg(0, input.end);
-        std::streampos total_filesize = input.tellg();
-        input.seekg(0, input.beg);
-
-        readBinaryPOD(input, offsetLevel0_);
-        readBinaryPOD(input, max_elements_);
-        readBinaryPOD(input, cur_element_count_);
-
-        size_t max_elements = max_elements_i;
-        if (max_elements < cur_element_count_)
-            max_elements = max_elements_;
-        max_elements_ = max_elements;
-        readBinaryPOD(input, size_data_per_element_);
-        readBinaryPOD(input, label_offset_);
-        readBinaryPOD(input, offsetData_);
-        readBinaryPOD(input, maxlevel_);
-        readBinaryPOD(input, enterpoint_node_);
-
-        readBinaryPOD(input, maxM_);
-        readBinaryPOD(input, maxM0_);
-        readBinaryPOD(input, M_);
-        readBinaryPOD(input, mult_);
-        readBinaryPOD(input, ef_construction_);
-
-        data_size_ = s->getDataSize();
-
-        auto pos = input.tellg();
-
-        /// Optional - check if index is ok:
-        input.seekg(cur_element_count_ * size_data_per_element_, input.cur);
-        for (size_t i = 0; i < cur_element_count_; i++) {
-            if (input.tellg() < 0 || input.tellg() >= total_filesize) {
-                throw std::runtime_error("Index seems to be corrupted or unsupported");
-            }
-
-            unsigned int linkListSize;
-            readBinaryPOD(input, linkListSize);
-            if (linkListSize != 0) {
-                input.seekg(linkListSize, input.cur);
-            }
-        }
-
-        // throw exception if it either corrupted or old index
-        if (input.tellg() != total_filesize)
-            throw std::runtime_error("Index seems to be corrupted or unsupported");
-
-        input.clear();
-        /// Optional check end
-
-        input.seekg(pos, input.beg);
-
-        data_level0_memory_ = (char *) malloc(max_elements * size_data_per_element_);
-        if (data_level0_memory_ == nullptr)
-            throw std::runtime_error("Not enough memory: loadIndex failed to allocate level0");
-        input.read(data_level0_memory_, cur_element_count_ * size_data_per_element_);
-
-        size_links_per_element_ = maxM_ * sizeof(tableint) + sizeof(linklistsizeint);
-
-        size_links_level0_ = maxM0_ * sizeof(tableint) + sizeof(linklistsizeint);
-        std::vector<std::mutex>(max_elements).swap(link_list_locks_);
-
-        visited_list_pool_.reset(new VisitedListPool(1, max_elements));
-
-        linkLists_ = (char **) malloc(sizeof(void *) * max_elements);
-        if (linkLists_ == nullptr)
-            throw std::runtime_error("Not enough memory: loadIndex failed to allocate linklists");
-        element_levels_ = std::vector<int>(max_elements);
-        revSize_ = 1.0 / mult_;
-        ef_ = 10;
-        for (size_t i = 0; i < cur_element_count_; i++) {
-            label_lookup_[getExternalLabel(i)] = i;
-            unsigned int linkListSize;
-            readBinaryPOD(input, linkListSize);
-            if (linkListSize == 0) {
-                element_levels_[i] = 0;
-                linkLists_[i] = nullptr;
-            } else {
-                element_levels_[i] = linkListSize / size_links_per_element_;
-                linkLists_[i] = (char *) malloc(linkListSize);
-                if (linkLists_[i] == nullptr)
-                    throw std::runtime_error("Not enough memory: loadIndex failed to allocate linklist");
-                input.read(linkLists_[i], linkListSize);
-            }
-        }
-
-        for (size_t i = 0; i < cur_element_count_; i++) {
-            if (isDeletedTSSet(i)) {
-                num_deleted_ += 1;
-                if (allow_replace_deleted_) deleted_elements_.insert(i);
-            }
-        }
-
-        input.close();
-
-        return;
-    }
-
-
     template<typename data_t>
     std::vector<data_t> getDataByLabel(labeltype label) const {
         // lock all operations with element by label
@@ -998,7 +839,7 @@ class HierarchicalNSW {
         char* data_ptrv = getDataByInternalId(internalId);
         std::vector<data_t> data;
         data_t* data_ptr = (data_t*) data_ptrv;
-        for (size_t i = 0; i < quantizer_->getQuantizedDim(); i++) {
+        for (size_t i = 0; i < space_->getDim(); i++) {
             data.push_back(*data_ptr);
             data_ptr += 1;
         }
@@ -1140,14 +981,21 @@ class HierarchicalNSW {
     * Adds point. Updates the point if it is already in the index.
     * If replacement of deleted elements is enabled: replaces previously deleted point if any, updating it with new point
     */
-    tableint addPoint(const void *data_point,
-                      labeltype label,
-                      bool replace_deleted = false,
-                      bool replace_on_duplicated = false) {
-        return _addPoint(data_point, label, replace_deleted, replace_on_duplicated);
+    tableint addPoint(
+        const mongo::vector_index::VectorView& vector,
+        labeltype label,
+        bool replace_deleted = false,
+        bool replace_on_duplicated = false
+    ) {
+        return _addPoint(vector, label, replace_deleted, replace_on_duplicated);
     }
 
-    tableint _addPoint(const void *data_point, labeltype label, bool replace_deleted = false, bool replace_on_duplicated = false) {
+    tableint _addPoint(
+        const mongo::vector_index::VectorView& vector,
+        labeltype label,
+        bool replace_deleted = false,
+        bool replace_on_duplicated = false
+    ) {
         if ((allow_replace_deleted_ == false) && (replace_deleted == true)) {
             throw std::runtime_error("Replacement of deleted elements is disabled in constructor");
         }
@@ -1155,7 +1003,7 @@ class HierarchicalNSW {
         // lock all operations with element by label
         std::unique_lock <std::mutex> lock_label(getLabelOpMutex(label));
         if (!replace_deleted) {
-            return addPointToLevel(data_point, label, -1, replace_on_duplicated);
+            return addPointToLevel(vector, label, -1, replace_on_duplicated);
         }
         // check if there is vacant place
         tableint internal_id_replaced;
@@ -1170,7 +1018,7 @@ class HierarchicalNSW {
         // if there is no vacant place then add or update point
         // else add point to vacant place
         if (!is_vacant_place) {
-            internal_id_replaced = addPointToLevel(data_point, label, -1, replace_on_duplicated);
+            internal_id_replaced = addPointToLevel(vector, label, -1, replace_on_duplicated);
         } else {
             // we assume that there are no concurrent operations on deleted element
             labeltype label_replaced = getExternalLabel(internal_id_replaced);
@@ -1183,12 +1031,12 @@ class HierarchicalNSW {
 
             // unmarkDeletedInternal(internal_id_replaced);
             setDeletedTS(internal_id_replaced, 0);
-            updatePoint(data_point, internal_id_replaced, 1.0);
+            updatePoint(vector, internal_id_replaced, 1.0);
         }
         return internal_id_replaced;
     }
 
-    bool replacePoint(const void *data_point, labeltype label) {
+    bool replacePoint(const mongo::vector_index::VectorView& vector, labeltype label) {
         // lock all operations with element by label
         std::unique_lock <std::mutex> lock_label(getLabelOpMutex(label));
 
@@ -1201,17 +1049,24 @@ class HierarchicalNSW {
             if (isMarkedDeleted(existingInternalId)) {
                 unmarkDeletedInternal(existingInternalId);
             }
-            updatePoint(data_point, existingInternalId, 1.0);
+            updatePoint(vector, existingInternalId, 1.0);
             return true;
         }
 
         return false;
     }
 
-    void updatePoint(const void *dataPoint, tableint internalId, float updateNeighborProbability) {
+    void updatePoint(
+        const mongo::vector_index::VectorView& vector,
+        tableint internalId,
+        float updateNeighborProbability
+    ) {
         // update the feature vector associated with existing point with new vector
-        char* updated_data_point = getDataByInternalId(internalId);
-        quantizer_->encode(dataPoint, updated_data_point);
+        memcpy(
+            getDataByInternalId(internalId),
+            vector.getRawData(),
+            data_size_
+        );
 
         int maxLevelCopy = maxlevel_;
         tableint entryPointCopy = enterpoint_node_;
@@ -1255,7 +1110,7 @@ class HierarchicalNSW {
                     if (cand == neigh)
                         continue;
 
-                    float distance = quantizer_->calcDist(
+                    float distance = space_->calcDist(
                         getDataByInternalId(neigh),
                         getDataByInternalId(cand)
                     );
@@ -1287,20 +1142,20 @@ class HierarchicalNSW {
             }
         }
 
-        repairConnectionsForUpdate(updated_data_point, entryPointCopy, internalId, elemLevel, maxLevelCopy);
+        repairConnectionsForUpdate(vector, entryPointCopy, internalId, elemLevel, maxLevelCopy);
     }
 
 
     void repairConnectionsForUpdate(
-        const void *dataPoint,
+        const mongo::vector_index::VectorView& vector,
         tableint entryPointInternalId,
         tableint dataPointInternalId,
         int dataPointLevel,
         int maxLevel) {
         tableint currObj = entryPointInternalId;
         if (dataPointLevel < maxLevel) {
-            float curdist = quantizer_->calcDist(
-                dataPoint,
+            float curdist = space_->calcDist(
+                vector.getRawData(),
                 getDataByInternalId(currObj)
             );
             for (int level = maxLevel; level > dataPointLevel; level--) {
@@ -1320,8 +1175,8 @@ class HierarchicalNSW {
                         _mm_prefetch(getDataByInternalId(*(datal + i + 1)), _MM_HINT_T0);
 #endif
                         tableint cand = datal[i];
-                        float d = quantizer_->calcDist(
-                            dataPoint,
+                        float d = space_->calcDist(
+                            vector.getRawData(),
                             getDataByInternalId(cand)
                         );
                         if (d < curdist) {
@@ -1339,7 +1194,7 @@ class HierarchicalNSW {
 
         for (int level = dataPointLevel; level >= 0; level--) {
             std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst> topCandidates = searchBaseLayer(
-                    currObj, dataPoint, level);
+                    currObj, vector, level);
 
             std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst> filteredTopCandidates;
             while (topCandidates.size() > 0) {
@@ -1355,8 +1210,8 @@ class HierarchicalNSW {
                 bool epDeleted = isDeletedTSSet(entryPointInternalId);
                 if (epDeleted) {
                     filteredTopCandidates.emplace(
-                        quantizer_->calcDist(
-                            dataPoint,
+                        space_->calcDist(
+                            vector.getRawData(),
                             getDataByInternalId(entryPointInternalId)
                         ),
                         entryPointInternalId
@@ -1365,7 +1220,7 @@ class HierarchicalNSW {
                         filteredTopCandidates.pop();
                 }
 
-                currObj = mutuallyConnectNewElement(dataPoint, dataPointInternalId, filteredTopCandidates, level, true);
+                currObj = mutuallyConnectNewElement(vector, dataPointInternalId, filteredTopCandidates, level, true);
             }
         }
     }
@@ -1391,7 +1246,12 @@ class HierarchicalNSW {
         size_t cur_max_elements_ = 0;
     };
 
-    tableint addPointToLevel(const void *data_point, labeltype label, int level, bool replace_on_duplicated) {
+    tableint addPointToLevel(
+        const mongo::vector_index::VectorView& vector,
+        labeltype label,
+        int level,
+        bool replace_on_duplicated
+    ) {
         tableint cur_c = 0;
         {
             // Checking if the element with the same label already exists
@@ -1401,13 +1261,14 @@ class HierarchicalNSW {
                 auto search = label_lookup_.find(label);
                 if (search != label_lookup_.end()) {
                     tableint existingInternalId = search->second;
-                    bool needUpdate = !quantizer_->isTheSame(
+                    bool needUpdate = 0 != memcmp(
                         getDataByInternalId(existingInternalId),
-                        data_point
+                        vector.getRawData(),
+                        data_size_
                     );
                     lock_table.unlock();
                     if (needUpdate) {
-                        updatePoint(data_point, existingInternalId, 1.0);
+                        updatePoint(vector, existingInternalId, 1.0);
                     }
                     return existingInternalId;
                 }
@@ -1445,8 +1306,7 @@ class HierarchicalNSW {
 
         // Initialisation of the data and label
         memcpy(getExternalLabeLp(cur_c), &label, sizeof(labeltype));
-        char* added_data_point = getDataByInternalId(cur_c);
-        quantizer_->encode(data_point, added_data_point);
+        memcpy(getDataByInternalId(cur_c), vector.getRawData(), data_size_);
 
         // Initialisation of the create_ts and deleted_ts
         timestamp create_ts{0}, deleted_ts{0};
@@ -1462,8 +1322,8 @@ class HierarchicalNSW {
 
         if ((signed)currObj != -1) {
             if (curlevel < maxlevelcopy) {
-                float curdist = quantizer_->calcDist(
-                    added_data_point,
+                float curdist = space_->calcDist(
+                    vector.getRawData(),
                     getDataByInternalId(currObj)
                 );
                 for (int level = maxlevelcopy; level > curlevel; level--) {
@@ -1480,8 +1340,8 @@ class HierarchicalNSW {
                             tableint cand = datal[i];
                             if (cand < 0 || cand > max_elements_)
                                 throw std::runtime_error("cand error");
-                            float d = quantizer_->calcDist(
-                                added_data_point,
+                            float d = space_->calcDist(
+                                vector.getRawData(),
                                 getDataByInternalId(cand)
                             );
                             if (d < curdist) {
@@ -1500,11 +1360,11 @@ class HierarchicalNSW {
                     throw std::runtime_error("Level error");
 
                 std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst> top_candidates = searchBaseLayer(
-                        currObj, added_data_point, level);
+                        currObj, vector, level);
                 if (epDeleted) {
                     top_candidates.emplace(
-                        quantizer_->calcDist(
-                            added_data_point,
+                        space_->calcDist(
+                            vector.getRawData(),
                             getDataByInternalId(enterpoint_copy)
                         ),
                         enterpoint_copy
@@ -1512,7 +1372,7 @@ class HierarchicalNSW {
                     if (top_candidates.size() > ef_construction_)
                         top_candidates.pop();
                 }
-                currObj = mutuallyConnectNewElement(added_data_point, cur_c, top_candidates, level, false);
+                currObj = mutuallyConnectNewElement(vector, cur_c, top_candidates, level, false);
             }
         } else {
             // Do nothing for the first element
@@ -1531,18 +1391,20 @@ class HierarchicalNSW {
 
 
     std::priority_queue<std::tuple<float, labeltype>>
-    searchKnn(const void *query_data,
-              size_t k,
-              const std::set<tableint>& createdNodeIDSet,
-              const std::set<tableint>& deletedNodeIDSet,
-              timestamp trans_ts,
-              BaseFilterFunctor* isIdAllowed = nullptr) const {
+    searchKnn(
+        const mongo::vector_index::VectorView& vector,
+        size_t k,
+        const std::set<tableint>& createdNodeIDSet,
+        const std::set<tableint>& deletedNodeIDSet,
+        timestamp trans_ts,
+        BaseFilterFunctor* isIdAllowed = nullptr
+    ) const {
         std::priority_queue<std::tuple<float, labeltype>> result;
         if (cur_element_count_ == 0) return result;
 
         tableint currObj = enterpoint_node_;
-        float curdist = quantizer_->calcDist(
-            query_data,
+        float curdist = space_->calcDist(
+            vector.getRawData(),
             getDataByInternalId(enterpoint_node_)
         );
 
@@ -1562,8 +1424,8 @@ class HierarchicalNSW {
                     tableint cand = datal[i];
                     if (cand < 0 || cand > max_elements_)
                         throw std::runtime_error("cand error");
-                    float d = quantizer_->calcDist(
-                        query_data,
+                    float d = space_->calcDist(
+                        vector.getRawData(),
                         getDataByInternalId(cand)
                     );
 
@@ -1580,11 +1442,11 @@ class HierarchicalNSW {
         bool bare_bone_search = !num_deleted_ && !isIdAllowed;
         if (bare_bone_search) {
             top_candidates = searchBaseLayerST<true>(
-                    currObj, query_data, std::max(ef_, k),
+                    currObj, vector, std::max(ef_, k),
                     createdNodeIDSet, deletedNodeIDSet, trans_ts, isIdAllowed, nullptr);
         } else {
             top_candidates = searchBaseLayerST<false>(
-                    currObj, query_data, std::max(ef_, k),
+                    currObj, vector, std::max(ef_, k),
                     createdNodeIDSet, deletedNodeIDSet, trans_ts, isIdAllowed, nullptr);
         }
 
@@ -1602,17 +1464,18 @@ class HierarchicalNSW {
 
     std::vector<std::pair<float, labeltype >>
     searchStopConditionClosest(
-        const void *query_data,
-        BaseSearchStopCondition<MTYPE>& stop_condition,
-        const std::set<size_t>& createdNodeIDSet,
-        const std::set<size_t>& deletedNodeIDSet,
+        const mongo::vector_index::VectorView& vector,
+        BaseSearchStopCondition& stop_condition,
+        const std::set<tableint>& createdNodeIDSet,
+        const std::set<tableint>& deletedNodeIDSet,
+        timestamp trans_ts,
         BaseFilterFunctor* isIdAllowed = nullptr) const {
         std::vector<std::pair<float, labeltype >> result;
         if (cur_element_count_ == 0) return result;
 
         tableint currObj = enterpoint_node_;
-        float curdist = quantizer_->calcDist(
-            query_data,
+        float curdist = space_->calcDist(
+            vector.getRawData(),
             getDataByInternalId(enterpoint_node_)
         );
 
@@ -1632,8 +1495,8 @@ class HierarchicalNSW {
                     tableint cand = datal[i];
                     if (cand < 0 || cand > max_elements_)
                         throw std::runtime_error("cand error");
-                    float d = quantizer_->calcDist(
-                        query_data,
+                    float d = space_->calcDist(
+                        vector.getRawData(),
                         getDataByInternalId(cand)
                     );
 
@@ -1647,8 +1510,8 @@ class HierarchicalNSW {
         }
 
         std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst> top_candidates;
-        top_candidates = searchBaseLayerST<false>(currObj, query_data, 0,
-                createdNodeIDSet, deletedNodeIDSet, isIdAllowed, &stop_condition);
+        top_candidates = searchBaseLayerST<false>(currObj, vector, 0,
+                createdNodeIDSet, deletedNodeIDSet, trans_ts, isIdAllowed, &stop_condition);
 
         size_t sz = top_candidates.size();
         result.resize(sz);
@@ -1664,12 +1527,14 @@ class HierarchicalNSW {
 
 
     std::priority_queue<std::tuple<float, labeltype>>
-    searchKnnBF(const void* query_data,
-                size_t k,
-                const std::set<tableint>& createdNodeIDSet,
-                const std::set<tableint>& deletedNodeIDSet,
-                timestamp trans_ts,
-                BaseFilterFunctor* isIdAllowed = nullptr) const {
+    searchKnnBF(
+        const mongo::vector_index::VectorView& vector,
+        size_t k,
+        const std::set<tableint>& createdNodeIDSet,
+        const std::set<tableint>& deletedNodeIDSet,
+        timestamp trans_ts,
+        BaseFilterFunctor* isIdAllowed = nullptr
+    ) const {
         std::priority_queue<std::tuple<float, labeltype>> result;
         if (cur_element_count_ == 0) return result;
 
@@ -1682,8 +1547,8 @@ class HierarchicalNSW {
                   ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(cur))))) &&
                 isVisible(trans_ts, cur, createdNodeIDSet, deletedNodeIDSet)) {
                 char* data = getDataByInternalId(cur);
-                float dist = quantizer_->calcDist(
-                    query_data,
+                float dist = space_->calcDist(
+                    vector.getRawData(),
                     data
                 );
                 if (lowBound > dist) {
@@ -1702,7 +1567,7 @@ class HierarchicalNSW {
     void checkIntegrity() {
         int connections_checked = 0;
         std::vector <int > inbound_connections_num(cur_element_count_, 0);
-        for (int i = 0; i < cur_element_count_; i++) {
+        for (size_t i = 0; i < cur_element_count_; i++) {
             for (int l = 0; l <= element_levels_[i]; l++) {
                 linklistsizeint *ll_cur = get_linklist_at_level(i, l);
                 int size = getListCount(ll_cur);
@@ -1720,7 +1585,7 @@ class HierarchicalNSW {
         }
         if (cur_element_count_ > 1) {
             int min1 = inbound_connections_num[0], max1 = inbound_connections_num[0];
-            for (int i=0; i < cur_element_count_; i++) {
+            for (size_t i=0; i < cur_element_count_; i++) {
                 assert(inbound_connections_num[i] > 0);
                 min1 = std::min(inbound_connections_num[i], min1);
                 max1 = std::max(inbound_connections_num[i], max1);
@@ -1798,7 +1663,7 @@ class HierarchicalNSW {
         tableint currObj = enterpoint_node_;
 
         char* curData = getDataByInternalId(cur_c);
-        float curdist = quantizer_->calcDist(
+        float curdist = space_->calcDist(
             curData,
             getDataByInternalId(currObj)
         );
@@ -1821,7 +1686,7 @@ class HierarchicalNSW {
                     tableint cand = datal[i];
                     if (cand < 0 || cand > max_elements_)
                         throw std::runtime_error("cand error");
-                    float d = quantizer_->calcDist(
+                    float d = space_->calcDist(
                         curData,
                         getDataByInternalId(cand)
                     );
@@ -1834,8 +1699,9 @@ class HierarchicalNSW {
                 }
             }
         }
+        mongo::vector_index::VectorView vector(space_->getType(), space_->getDim(), curData);
         std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst>
-            candidates = searchBaseLayer(currObj, curData, level);
+            candidates = searchBaseLayer(currObj, vector, level);
 
         // get sorted id
         std::vector<tableint> top_candidate_ids(candidates.size());

@@ -684,6 +684,9 @@ public:
     void serializeForSorter(BufBuilder& buf) const {
         buf.appendBuf(objdata(), objsize());
     }
+    void serializeForSorterWithExtraInfo(BufBuilder& buf) const {
+        return serializeForSorter(buf);
+    }
     static BSONObj deserializeForSorter(BufReader& buf, const SorterDeserializeSettings&) {
         const int size = buf.peek<LittleEndian<int>>();
         const void* ptr = buf.skip(size);

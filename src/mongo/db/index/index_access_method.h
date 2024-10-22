@@ -34,6 +34,7 @@
 #include <set>
 
 #include "mongo/bson/simple_bsonobj_comparator.h"
+#include "mongo/db/catalog/index_extra_validate_result.h"
 #include "mongo/db/field_ref.h"
 #include "mongo/db/index/index_descriptor.h"
 #include "mongo/db/index/multikey_metadata_access_stats.h"
@@ -82,13 +83,33 @@ public:
                               bool fromUnclean) { return Status::OK(); }
     virtual void onFlush(OperationContext* opCtx) {}
     virtual void onBackup(OperationContext* opCtx) {}
+    virtual void onCheckpoint(OperationContext* opCtx) {}
     virtual bool needCache() const {
         return false;
     }
-    virtual bool isCacheEmpty() const {
-        return true;
-    }
     virtual void getStats(OperationContext* opCtx, MutableDocument& res) {}
+
+    virtual bool validateExtraKey(
+        const KeyString::Value& keyString,
+        IndexExtraValidateResult* result,
+        bool firstPass
+    ) const {
+        return false;
+    }
+
+    virtual void repairExtraKey(
+        OperationContext* opCtx,
+        IndexExtraValidateResult* result
+    ) {}
+
+    virtual bool keyHasExtraInfo() const {
+        return false;
+    }
+
+    virtual std::unique_ptr<IndexExtraValidateResult>
+    createExtraValidateResult() const {
+        return nullptr;
+    }
 
     /**
      * Equivalent to (but shorter and faster than): dynamic_cast<SortedDataIndexAccessMethod*>(this)
@@ -142,7 +163,8 @@ public:
      * only called once for the lifetime of the index
      * if called multiple times, is an error
      */
-    virtual Status initializeAsEmpty(OperationContext* opCtx) = 0;
+    virtual Status initializeAsEmpty(OperationContext* opCtx,
+                                     const CollectionPtr& collection) = 0;
 
     /**
      * Walk the entire index, checking the internal structure for consistency.
@@ -474,6 +496,7 @@ public:
                                            const KeyStringSet& multikeyMetadataKeys,
                                            const MultikeyPaths& multikeyPaths) const;
 
+
     /**
      * Provides direct access to the SortedDataInterface. This should not be used to insert
      * documents into an index, except for testing purposes.
@@ -521,7 +544,8 @@ public:
                   int64_t* numInserted,
                   int64_t* numDeleted) final;
 
-    Status initializeAsEmpty(OperationContext* opCtx) final;
+    Status initializeAsEmpty(OperationContext* opCtx,
+                             const CollectionPtr& collection) override;
 
     void validate(OperationContext* opCtx,
                   int64_t* numKeys,

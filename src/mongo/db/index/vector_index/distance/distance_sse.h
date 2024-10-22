@@ -196,7 +196,9 @@ _normScalarProduct4SSE(
 }
 
 static float
-NormScalarProduct16SSE(const float* pVect1, const float* pVect2, size_t qty) {
+NormScalarProduct16SSE(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m128 sumProd = _mm_set1_ps(0);
     __m128 sumSquare1 = sumProd;
     __m128 sumSquare2 = sumProd;
@@ -205,7 +207,9 @@ NormScalarProduct16SSE(const float* pVect1, const float* pVect2, size_t qty) {
 }
 
 static float
-NormScalarProduct4SSE(const float* pVect1, const float* pVect2, size_t qty) {
+NormScalarProduct4SSE(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m128 sumProd = _mm_set1_ps(0);
     __m128 sumSquare1 = sumProd;
     __m128 sumSquare2 = sumProd;
@@ -217,7 +221,9 @@ NormScalarProduct4SSE(const float* pVect1, const float* pVect2, size_t qty) {
 }
 
 static float
-NormScalarProductSSE(const float* pVect1, const float* pVect2, size_t qty) {
+NormScalarProductSSE(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m128 sumProd = _mm_set1_ps(0);
     __m128 sumSquare1 = sumProd;
     __m128 sumSquare2 = sumProd;
@@ -264,7 +270,9 @@ _normScalarProduct16I8SSE(
 }
 
 static float
-NormScalarProduct16I8SSE(const int8_t* pVect1, const int8_t* pVect2, size_t qty) {
+NormScalarProduct16I8SSE(const void* p1, const void* p2, size_t qty) {
+    const int8_t* pVect1 = static_cast<const int8_t*>(p1);
+    const int8_t* pVect2 = static_cast<const int8_t*>(p2);
     __m128i sumProd = _mm_set1_epi8(0);
     __m128i sumSquare1 = sumProd;
     __m128i sumSquare2 = sumProd;
@@ -277,7 +285,9 @@ NormScalarProduct16I8SSE(const int8_t* pVect1, const int8_t* pVect2, size_t qty)
 }
 
 static float
-NormScalarProductI8SSE(const int8_t* pVect1, const int8_t* pVect2, size_t qty) {
+NormScalarProductI8SSE(const void* p1, const void* p2, size_t qty) {
+    const int8_t* pVect1 = static_cast<const int8_t*>(p1);
+    const int8_t* pVect2 = static_cast<const int8_t*>(p2);
     __m128i sumProd = _mm_set1_epi8(0);
     __m128i sumSquare1 = sumProd;
     __m128i sumSquare2 = sumProd;
@@ -357,14 +367,18 @@ _innerProduct4SSE(
 }
 
 static float
-InnerProduct16SSE(const float* pVect1, const float* pVect2, size_t qty) {
+InnerProduct16SSE(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m128 sumProd = _mm_set1_ps(0);
     _innerProduct16SSE(pVect1, pVect2, qty, sumProd);
     return _mergeResultSSE(sumProd);
 }
 
 static float
-InnerProduct4SSE(const float* pVect1, const float* pVect2, size_t qty) {
+InnerProduct4SSE(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m128 sumProd = _mm_set1_ps(0);
     if (qty >= 16) {
         _innerProduct16SSE(pVect1, pVect2, qty & ~0xF, sumProd);
@@ -374,7 +388,10 @@ InnerProduct4SSE(const float* pVect1, const float* pVect2, size_t qty) {
 }
 
 static float
-InnerProductSSE(const float* pVect1, const float* pVect2, size_t qty) {
+InnerProductSSE(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
+
     __m128 sumProd = _mm_set1_ps(0);
 
     if (qty >= 16) {
@@ -414,14 +431,19 @@ _innerProduct16I8SSE(
 }
 
 static float
-InnerProduct16I8SSE(const int8_t* pVect1, const int8_t* pVect2, size_t qty) {
+InnerProduct16I8SSE(const void* p1, const void* p2, size_t qty) {
+    const int8_t* pVect1 = static_cast<const int8_t*>(p1);
+    const int8_t* pVect2 = static_cast<const int8_t*>(p2);
     __m128i sumProd = _mm_set1_epi8(0);
     _innerProduct16I8SSE(pVect1, pVect2, qty, sumProd);
     return (float)_mergeResultI8SSE(sumProd);
 }
 
 static float
-InnerProductI8SSE(const int8_t* pVect1, const int8_t* pVect2, size_t qty) {
+InnerProductI8SSE(const void* p1, const void* p2, size_t qty) {
+    const int8_t* pVect1 = static_cast<const int8_t*>(p1);
+    const int8_t* pVect2 = static_cast<const int8_t*>(p2);
+
     __m128i sumProd = _mm_set1_epi8(0);
 
     if (qty >= 16) {
@@ -498,14 +520,18 @@ _l2Square4SSE(
 }
 
 static float
-L2Square16SSE(const float* pVect1, const float* pVect2, size_t qty) {
+L2Square16SSE(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m128 sum = _mm_set1_ps(0);
     _l2Square16SSE(pVect1, pVect2, qty, sum);
     return _mergeResultSSE(sum);
 }
 
 static float
-L2Square4SSE(const float* pVect1, const float* pVect2, size_t qty) {
+L2Square4SSE(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m128 sum = _mm_set1_ps(0);
     if (qty >= 16) {
         _l2Square16SSE(pVect1, pVect2, qty & ~0xF, sum);
@@ -515,7 +541,10 @@ L2Square4SSE(const float* pVect1, const float* pVect2, size_t qty) {
 }
 
 static float
-L2SquareSSE(const float* pVect1, const float* pVect2, size_t qty) {
+L2SquareSSE(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
+
     __m128 sum = _mm_set1_ps(0);
 
     if (qty >= 16) {
@@ -556,14 +585,19 @@ _l2Squire16I8SSE(
 }
 
 static float
-L2Square16I8SSE(const int8_t* pVect1, const int8_t* pVect2, size_t qty) {
+L2Square16I8SSE(const void* p1, const void* p2, size_t qty) {
+    const int8_t* pVect1 = static_cast<const int8_t*>(p1);
+    const int8_t* pVect2 = static_cast<const int8_t*>(p2);
     __m128i sum = _mm_set1_epi8(0);
     _l2Squire16I8SSE(pVect1, pVect2, qty, sum);
     return (float)_mergeResultI8SSE(sum);
 }
 
 static float
-L2SquareI8SSE(const int8_t* pVect1, const int8_t* pVect2, size_t qty) {
+L2SquareI8SSE(const void* p1, const void* p2, size_t qty) {
+    const int8_t* pVect1 = static_cast<const int8_t*>(p1);
+    const int8_t* pVect2 = static_cast<const int8_t*>(p2);
+
     __m128i sum = _mm_set1_epi8(0);
 
     if (qty >= 16) {
@@ -623,14 +657,16 @@ _normalizeSquare4SSE(
 }
 
 static float
-NormalizeSquare16SSE(const float* pVect, size_t qty) {
+NormalizeSquare16SSE(const void* p, size_t qty) {
+    const float* pVect = static_cast<const float*>(p);
     __m128 sumProd = _mm_set1_ps(0);
     _normalizeSquare16SSE(pVect, qty, sumProd);
     return _mergeResultSSE(sumProd);
 }
 
 static float
-NormalizeSquare4SSE(const float* pVect, size_t qty) {
+NormalizeSquare4SSE(const void* p, size_t qty) {
+    const float* pVect = static_cast<const float*>(p);
     __m128 sumProd = _mm_set1_ps(0);
     if (qty >= 16) {
         _normalizeSquare16SSE(pVect, qty & ~0xF, sumProd);
@@ -640,7 +676,9 @@ NormalizeSquare4SSE(const float* pVect, size_t qty) {
 }
 
 static float
-NormalizeSquareSSE(const float* pVect, size_t qty) {
+NormalizeSquareSSE(const void* p, size_t qty) {
+    const float* pVect = static_cast<const float*>(p);
+
     __m128 sumProd = _mm_set1_ps(0);
 
     if (qty >= 16) {

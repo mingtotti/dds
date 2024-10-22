@@ -37,7 +37,7 @@ protected:
     class VectorSearchContextHNSW;
 
 public:
-    using HNSWIndex = hnswlib::HierarchicalNSW<float>;
+    using HNSWIndex = hnswlib::HierarchicalNSW;
     using HNSWLabelManager = hnswlib::HNSWLabelManager;
     using HNSWNodeIDSet = std::set<hnswlib::tableint>;
     using HNSWNodeIDMap = std::map<hnswlib::labeltype, hnswlib::tableint>;
@@ -47,52 +47,109 @@ public:
                     const VectorSearchDefinition& definition);
     virtual ~VectorIndexHNSW();
 
-    virtual Status insert(OperationContext* opCtx,
-                          const CollectionPtr& collection,
-                          const std::unique_ptr<float[]> &vec,
-                          const RecordId& loc,
-                          const InsertDeleteOptions& options) override;
-    virtual Status insertForRebuild(OperationContext* opCtx,
-                                    const std::unique_ptr<float[]> &vec,
-                                    const RecordId& loc,
-                                    bool replaceOnDuplicated) override;
+    virtual Status insert(
+        OperationContext* opCtx,
+        const CollectionPtr& collection,
+        const vector_index::Vector &vec,
+        const RecordId& loc,
+        const InsertDeleteOptions& options
+    ) override;
+    virtual Status insertForRebuild(
+        OperationContext* opCtx,
+        const vector_index::Vector &vec,
+        const RecordId& loc,
+        bool replaceOnDuplicated
+    ) override;
     virtual Status optimizeForRebuild(OperationContext* opCtx) override;
+    virtual void remove(
+        OperationContext* opCtx,
+        const CollectionPtr& collection,
+        const RecordId& loc,
+        const InsertDeleteOptions& options
+    ) override;
+    virtual Status update(
+        OperationContext* opCtx,
+        const CollectionPtr& collection,
+        const vector_index::Vector &vec,
+        const RecordId& loc,
+        const InsertDeleteOptions& options
+    ) override;
 
-    virtual void remove(OperationContext* opCtx,
-                        const CollectionPtr& collection,
-                        const RecordId& loc,
-                        const InsertDeleteOptions& options) override;
+    virtual std::unique_ptr<VectorSearchContext>
+    createSearchContext(
+        vector_index::Vector &&query,
+        const VectorSearchSpec& request,
+        long long limit
+    ) override;
 
-    virtual Status update(OperationContext* opCtx,
-                          const CollectionPtr& collection,
-                          const std::unique_ptr<float[]> &vec,
-                          const RecordId& loc,
-                          const InsertDeleteOptions& options) override;
+    virtual VectorIndexInterface::SearchResult search(
+        OperationContext* opCtx,
+        VectorSearchContext& context,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) override;
 
-    virtual std::unique_ptr<VectorSearchContext> createSearchContext(
-                                std::unique_ptr<float[]> &&query,
-                                const VectorSearchSpec& request,
-                                long long limit) override;
-    virtual VectorIndexInterface::SearchResult search(OperationContext* opCtx,
-                                                      VectorSearchContext& context) override;
+    virtual void doGetKeys(
+        OperationContext* opCtx,
+        const CollectionPtr& collection,
+        SharedBufferFragmentBuilder& pooledBufferBuilder,
+        const BSONObj& obj,
+        SortedDataIndexAccessMethod::GetKeysContext context,
+        KeyStringSet* keys,
+        KeyStringSet* multikeyMetadataKeys,
+        MultikeyPaths* multikeyPaths,
+        boost::optional<RecordId> id
+    ) override {}
 
-    virtual void save(OperationContext* opCtx,
-                      const std::unique_ptr<SortedDataInterface> &interface) override;
-    virtual Status loadMetadata(OperationContext* opCtx,
-                                const std::unique_ptr<SortedDataInterface> &interface) override;
-    virtual Status load(OperationContext* opCtx,
-                        const std::unique_ptr<SortedDataInterface> &interface) override;
+    virtual void save(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) override;
+    virtual void saveStats(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) override {}
+    virtual bool needRecoveryCache() override {
+        // always recover from cache
+        return true;
+    }
+    virtual Status loadMetadata(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) override;
+    virtual Status loadCache(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) override;
 
-    virtual void truncate(OperationContext* opCtx,
-                          const std::unique_ptr<SortedDataInterface> &interface) override;
+    virtual void truncate(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) override;
+
+    virtual Status prepareRebuild(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        const CollectionPtr& collection) override;
 
     virtual Timestamp getLoadedTimestamp() override {
         return _oplogTimestamp;
     }
 
+    virtual bool needCacheConsist() const override {
+        return true;
+    }
 
     virtual bool isCacheEmpty() const override;
     virtual void getStats(OperationContext* opCtx, MutableDocument& res) override;
+    virtual bool validateExtraKey(
+        const KeyString::Value& keyString,
+        IndexExtraValidateResult* result,
+        bool firstPass
+    ) const override;
+
+    virtual bool keyHasExtraInfo() const override {
+        return true;
+    }
 
     void commitForCreatedIDSet(const HNSWNodeIDSet& createdIDSet,
                                const Timestamp& ts);
@@ -104,14 +161,20 @@ protected:
     std::unique_ptr<HNSWIndex> _createIndex(const VectorSearchDefinition& definition);
     void _saveMetadata(OperationContext* opCtx);
     Status _loadMetadata(OperationContext* opCtx);
+    Status _loadIndexMetadata(
+        const std::map<std::string, std::any>& hnswExtraInfo,
+        std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index
+    );
     Status _loadData(const KeyString::Value& keyString, BufBuilder &keyBuffer);
 
     std::string _dumpData(const void* data, size_t size);
 
-    hnswlib::tableint _insert(const std::unique_ptr<float[]> &vec,
-                              const RecordId& loc,
-                              std::shared_lock<std::shared_mutex>& lock,
-                              bool replaceOnDuplicated);
+    hnswlib::tableint _insert(
+        const vector_index::Vector &vec,
+        const RecordId& loc,
+        std::shared_lock<std::shared_mutex>& lock,
+        bool replaceOnDuplicated
+    );
     void _resize(size_t lastMaxElements);
 
     // created node ID, deleted node ID
@@ -128,7 +191,7 @@ protected:
     std::mutex _resizeLock;
 
     std::shared_mutex _writeLock;
-    std::shared_mutex _readLock;
+    mutable std::shared_mutex _readLock;
 };
 
 }  // namespace mongo

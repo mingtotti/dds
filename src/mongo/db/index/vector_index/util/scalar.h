@@ -29,41 +29,40 @@
 
 #pragma once
 
-#include "mongo/db/index/vector_index/quantizer/quantizer.h"
+#include "mongo/util/assert_util.h"
 
 namespace mongo {
 namespace vector_index {
 
-template<typename MTYPE>
-class QuantizerNone : public QuantizerInterface<MTYPE> {
-    using QuantizerInterface<MTYPE>::_space;
-public:
-    QuantizerNone(SpaceInterface<MTYPE>* space)
-    : QuantizerInterface<MTYPE>(space) {
-    }
-
-    virtual ~QuantizerNone() = default;
-
-    virtual size_t getQuantizedDim() const {
-        return _space->getDim();
-    }
-
-    virtual size_t getQuantizedSize() const {
-        return _space->getDataSize();
-    }
-
-    virtual void encode(const void *from, void *to) const {
-        memcpy(to, from, _space->getDataSize());
-    }
-
-    virtual bool isTheSame(const void *encoded, const void *decoded) {
-        return 0 == memcmp(encoded, decoded, _space->getDataSize());
-    }
-
-    virtual float calcDist(const void* pVect1, const void* pVect2) {
-        return _space->calcDist(pVect1, pVect2);
-    }
+enum class ScalarType {
+    kInt8 = 0,
+    kInt16,
+    kInt32,
+    kInt64,
+    kUint8,
+    kUint16,
+    kUint32,
+    kUint64,
+    kFloat,
+    kDouble,
 };
+
+const size_t kVectorScalarSize[] = {
+    1, // kInt8
+    2, // kInt16
+    4, // kInt32
+    8, // kInt64
+    1, // kUint8
+    2, // kUint16
+    4, // kUint32
+    8, // kUint64
+    4, // kFloat
+    8, // kDouble
+};
+
+inline size_t getScalarSize(ScalarType type) {
+    return kVectorScalarSize[static_cast<int>(type)];
+}
 
 } // namespace vector_index
 } // namespace mongo

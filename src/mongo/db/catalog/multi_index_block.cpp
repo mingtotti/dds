@@ -318,7 +318,7 @@ StatusWith<std::vector<BSONObj>> MultiIndexBlock::init(
             auto indexCatalogEntry =
                 index.block->getEntry(opCtx, collection.getWritableCollection());
             index.real = indexCatalogEntry->accessMethod();
-            status = index.real->initializeAsEmpty(opCtx);
+            status = index.real->initializeAsEmpty(opCtx, collection.get());
             if (!status.isOK())
                 return status;
 

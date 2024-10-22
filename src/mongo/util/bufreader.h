@@ -76,6 +76,17 @@ public:
         return out;
     }
 
+    template <typename T>
+    StatusWith<T> readNoThrow() {
+        ConstDataRangeCursor cdrc(_pos, _end);
+        auto status = cdrc.readAndAdvanceNoThrow<T>();
+        if (!status.isOK()) {
+            return status;
+        }
+        _pos = cdrc.data();
+        return status;
+    }
+
     /** read in the object specified, but do not advance buffer pointer */
     template <typename T>
     void peek(T& t) const {
@@ -115,6 +126,15 @@ public:
     const void* skip(unsigned len) {
         ConstDataRangeCursor cdrc(_pos, _end);
         cdrc.advance(len);
+        return std::exchange(_pos, cdrc.data());
+    }
+
+    StatusWith<const void*> skipNoThrow(unsigned len) {
+        ConstDataRangeCursor cdrc(_pos, _end);
+        auto status = cdrc.advanceNoThrow(len);
+        if (!status.isOK()) {
+            return status;
+        }
         return std::exchange(_pos, cdrc.data());
     }
 

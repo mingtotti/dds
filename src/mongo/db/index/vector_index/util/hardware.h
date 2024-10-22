@@ -169,7 +169,7 @@ namespace mongo {
 namespace vector_index {
 
 enum class VectorHardwareSupport {
-    kMin = 0,
+    kNone = 0,
     kSSE = 1,
     kAVX = 2,
     kAVX512 = 3,
@@ -183,7 +183,7 @@ static VectorHardwareSupport getVectorHardwareSupport(VectorHardwareSupport expe
     } else if (expected >= VectorHardwareSupport::kSSE) {
         return VectorHardwareSupport::kSSE;
     } else {
-        return VectorHardwareSupport::kMin;
+        return VectorHardwareSupport::kNone;
     }
 #elif defined(USE_AVX512)
     if (AVX512Capable() && expected >= VectorHardwareSupport::kAVX512) {
@@ -193,7 +193,7 @@ static VectorHardwareSupport getVectorHardwareSupport(VectorHardwareSupport expe
     } else if (expected >= VectorHardwareSupport::kSSE) {
         return VectorHardwareSupport::kSSE;
     } else {
-        return VectorHardwareSupport::kMin;
+        return VectorHardwareSupport::kNone;
     }
 #elif defined(USE_AVX)
     if (AVXCapable() && expected >= VectorHardwareSupport::kAVX) {
@@ -201,16 +201,16 @@ static VectorHardwareSupport getVectorHardwareSupport(VectorHardwareSupport expe
     } else if (expected >= VectorHardwareSupport::kSSE) {
         return VectorHardwareSupport::kSSE;
     } else {
-        return VectorHardwareSupport::kMin;
+        return VectorHardwareSupport::kNone;
     }
 #elif defined(USE_SSE)
     if (expected >= VectorHardwareSupport::kSSE) {
         return VectorHardwareSupport::kSSE;
     } else {
-        return VectorHardwareSupport::kMin;
+        return VectorHardwareSupport::kNone;
     }
 #else
-    return VectorHardwareSupport::kMin;
+    return VectorHardwareSupport::kNone;
 #endif
 }
 

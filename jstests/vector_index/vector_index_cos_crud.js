@@ -13,19 +13,11 @@ var testdata = {
     query_after_update: [{_id:2, a:[1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2]}],
 }
 
-test_curd(db, testdata, 3, "cosine", false)
-test_curd(db, testdata, 5, "cosine", false)
-test_curd(db, testdata, 8, "cosine", false)
-test_curd(db, testdata, 10, "cosine", false)
-test_curd(db, testdata, 12, "cosine", false)
-test_curd(db, testdata, 15, "cosine", false)
-test_curd(db, testdata, 16, "cosine", false)
-test_curd(db, testdata, 20, "cosine", false)
-test_curd(db, testdata, 24, "cosine", false)
-test_curd(db, testdata, 25, "cosine", false)
-test_curd(db, testdata, 31, "cosine", false)
-test_curd(db, testdata, 32, "cosine", false)
-test_curd(db, testdata, 33, "cosine", false)
-test_curd(db, testdata, 36, "cosine", false)
+var dims = [3, 5, 8, 10, 12, 15, 16, 20, 24, 25, 31, 32, 33, 36]
+
+for (let dim of dims) {
+    test_curd(db, testdata, "HNSW", dim, "cosine", false, ["SQ8"])
+    test_curd(db, testdata, "IVF", dim, "cosine", false, ["SQ8"])
+}
 
 }());

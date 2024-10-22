@@ -266,6 +266,10 @@ public:
         _holder->serialize(buf);
     }
 
+    void serializeForSorterWithExtraInfo(BufBuilder& buf) const {
+        return serializeForSorter(buf);
+    }
+
     int memUsageForSorter() const {
         return _holder->getMemUsage();
     }

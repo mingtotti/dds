@@ -86,7 +86,7 @@ void startStorageControls(ServiceContext* serviceContext, bool forTestOnly) {
 
     if (!storageEngine->isEphemeral() && !storageGlobalParams.readOnly) {
         std::unique_ptr<Checkpointer> checkpointer =
-            std::make_unique<Checkpointer>(storageEngine->getEngine());
+            std::make_unique<Checkpointer>(storageEngine->getEngine(), storageEngine);
         checkpointer->go();
         Checkpointer::set(serviceContext, std::move(checkpointer));
     }

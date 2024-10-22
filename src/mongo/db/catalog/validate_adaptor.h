@@ -86,6 +86,10 @@ public:
                                const IndexCatalogEntry* index,
                                IndexValidateResults& results);
 
+    IndexConsistency* getIndexConsistency() {
+        return _indexConsistency;
+    }
+
 private:
     IndexConsistency* _indexConsistency;
     CollectionValidation::ValidateState* _validateState;

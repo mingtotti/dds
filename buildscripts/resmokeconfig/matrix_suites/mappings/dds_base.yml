@@ -293,8 +293,8 @@
   overrides:
     - "dds_base.vector_index"
 
-- suite_name: vector_index_min_dds_base
-  base_suite: vector_index_min
+- suite_name: vector_index_none_dds_base
+  base_suite: vector_index_none
   overrides:
     - "dds_base.vector_index"
 

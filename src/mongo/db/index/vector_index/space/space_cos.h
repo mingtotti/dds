@@ -29,7 +29,7 @@
 
 #pragma once
 
-#include "mongo/db/index/vector_index/space/space.h"
+#include "mongo/db/index/vector_index/space/space_interface.h"
 
 #include <limits>
 #include <math.h>
@@ -37,29 +37,27 @@
 namespace mongo {
 namespace vector_index {
 
-template <typename MTYPE>
-class CosineSpaceInterface : public SpaceInterface<MTYPE> {
+class CosineSpaceInterface : public SpaceFuncInterface {
 public:
-    CosineSpaceInterface(size_t dim, DIST_FUNC<MTYPE> distFunc)
-    : SpaceInterface<MTYPE>(dim, distFunc) {
+    CosineSpaceInterface(ScalarType type, size_t dim, DIST_FUNC distFunc)
+    : SpaceFuncInterface(type, dim, distFunc) {
     }
 
     virtual ~CosineSpaceInterface() = default;
 
-    virtual inline float normalize(float dist) {
+    virtual inline float toScore(float dist) override {
         return (2.0 - dist) / 2.0;
     }
 
-protected:
-    virtual inline float _fixup(float dist) {
+    virtual inline float fixup(float dist) override {
         return std::max<float>(0.0, 1.0 - dist);
     }
 };
 
-class CosineSpace : public CosineSpaceInterface<float> {
+class CosineSpace : public CosineSpaceInterface {
 public:
     CosineSpace(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
-    : CosineSpaceInterface<float>(dim, NormScalarProduct) {
+    : CosineSpaceInterface(ScalarType::kFloat, dim, NormScalarProduct) {
         #if defined(__aarch64__)
             if (support >= VectorHardwareSupport::kAVX512) {
                 if (dim % 16 == 0) {
@@ -134,10 +132,10 @@ public:
     virtual ~CosineSpace() = default;
 };
 
-class CosineSpaceI8 : public CosineSpaceInterface<int8_t> {
+class CosineSpaceI8 : public CosineSpaceInterface {
 public:
     CosineSpaceI8(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
-    : CosineSpaceInterface<int8_t>(dim, NormScalarProductI8) {
+    : CosineSpaceInterface(ScalarType::kInt8, dim, NormScalarProductI8) {
         #if defined(USE_SSE)
             if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {

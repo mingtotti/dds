@@ -47,27 +47,58 @@ public:
                               bool fromUnclean) override;
     virtual void onFlush(OperationContext* opCtx) override;
     virtual void onBackup(OperationContext* opCtx) override;
+    virtual void onCheckpoint(OperationContext* opCtx) override;
     virtual bool needCache() const override {
         return true;
     }
-    virtual bool isCacheEmpty() const override;
     virtual void getStats(OperationContext* opCtx, MutableDocument& res) override;
+    virtual bool validateExtraKey(
+        const KeyString::Value& keyString,
+        IndexExtraValidateResult* result,
+        bool firstPass
+    ) const override;
+    virtual void repairExtraKey(
+        OperationContext* opCtx,
+        IndexExtraValidateResult* result
+    ) override {
+        return _index->repairExtraKey(opCtx, result);
+    }
+    virtual bool keyHasExtraInfo() const override {
+        return _index->keyHasExtraInfo();
+    }
 
-    std::unique_ptr<VectorIndexInterface::VectorSearchContext> createSearchContext(
-                                                std::unique_ptr<float[]> &&query,
-                                                const VectorSearchSpec &request,
-                                                long long limit);
+    virtual std::unique_ptr<IndexExtraValidateResult>
+    createExtraValidateResult() const override {
+        return _index->createExtraValidateResult();
+    }
 
-    void normalizeVector(const std::unique_ptr<float[]>& vector) {
-        _index->normalizeVector(vector);
+    std::unique_ptr<VectorIndexInterface::VectorSearchContext>
+    createSearchContext(
+        vector_index::Vector &&query,
+        const VectorSearchSpec &request,
+        long long limit
+    );
+
+    StatusWith<vector_index::Vector>
+    generateVector(
+        const std::vector<double>& vector,
+        bool normalize = true,
+        bool quantize = true
+    ) {
+        return _index->generateVector(vector, normalize, quantize);
     }
 
     VectorIndexInterface::SearchResult searchKnn(OperationContext* opCtx,
                                                  VectorIndexInterface::VectorSearchContext &context);
 
-    std::unique_ptr<BulkBuilder> initiateBulk(size_t maxMemoryUsageBytes,
-                                              const boost::optional<IndexStateInfo>& stateInfo,
-                                              StringData dbName) override;
+    Status initializeAsEmpty(OperationContext* opCtx,
+                             const CollectionPtr& collection) override;
+
+    std::unique_ptr<BulkBuilder> initiateBulk(
+        size_t maxMemoryUsageBytes,
+        const boost::optional<IndexStateInfo>& stateInfo,
+        StringData dbName
+    ) override;
 
     Status insertForRebuild(OperationContext* opCtx,
                             const BSONObj& obj,
@@ -118,8 +149,6 @@ private:
                              const BSONObj& newDoc,
                              const RecordId& loc,
                              const InsertDeleteOptions& options) override;
-
-    StatusWith<std::unique_ptr<float[]>> _generateVector(const BSONObj& doc);
 
     Status _rebuild(OperationContext* opCtx,
                     const Collection* collection);

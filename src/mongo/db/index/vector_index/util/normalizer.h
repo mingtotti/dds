@@ -30,47 +30,19 @@
 #pragma once
 
 #include "mongo/db/index/vector_index/util/hardware.h"
+#include "mongo/db/index/vector_index/util/vector.h"
 #include "mongo/db/index/vector_index/distance/distance.h"
 
 namespace mongo {
 namespace vector_index {
 
-template<typename MTYPE>
-using NORM_FUNC = float(*)(const MTYPE *, size_t);
+using NORM_FUNC = float(*)(const void*, size_t);
 
-template<typename MTYPE>
-class NormalizerInterface {
-public:
-    NormalizerInterface(size_t dim, NORM_FUNC<MTYPE> normFunc)
-    : _dim(dim),
-      _normFunc(normFunc) {}
-
-    ~NormalizerInterface() = default;
-
-    size_t getDim() const {
-        return _dim;
-    }
-
-    void normalize(MTYPE* vect) {
-        static const float eps = std::numeric_limits<float>::min() * 2;
-        float normSqr = _normFunc(vect, _dim);
-        if (normSqr > 0.0 && std::abs(1.0f - normSqr) > eps) {
-            float norm = std::sqrt(normSqr);
-            for (size_t i = 0; i < _dim; i++) {
-                vect[i] = (MTYPE)((float)vect[i] / norm);
-            }
-        }
-    }
-
-protected:
-    size_t _dim;
-    NORM_FUNC<MTYPE> _normFunc;
-};
-
-class Normalizer : public NormalizerInterface<float> {
+class Normalizer {
 public:
     Normalizer(size_t dim)
-    : NormalizerInterface<float>(dim, NormalizeSquare) {
+    : _dim(dim),
+      _normFunc(NormalizeSquare) {
         #if defined(__aarch64__)
             if (dim % 16 == 0) {
                 _normFunc = NormalizeSquare16AVX512;
@@ -115,6 +87,24 @@ public:
     }
 
     ~Normalizer() = default;
+
+    void normalize(Vector& vector) {
+        dassert(vector.getType() == ScalarType::kFloat);
+        dassert(vector.getDim() == _dim);
+        float* vect = static_cast<float*>(vector.getRawData());
+        static const float eps = std::numeric_limits<float>::min() * 2;
+        float normSqr = _normFunc(vect, _dim);
+        if (normSqr > 0.0 && std::abs(1.0f - normSqr) > eps) {
+            float norm = std::sqrt(normSqr);
+            for (size_t i = 0; i < _dim; i++) {
+                vect[i] = vect[i] / norm;
+            }
+        }
+    }
+
+protected:
+    size_t _dim;
+    NORM_FUNC _normFunc;
 };
 
 } // namespace vector_index

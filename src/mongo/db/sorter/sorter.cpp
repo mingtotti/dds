@@ -1346,7 +1346,11 @@ void SortedFileWriter<Key, Value>::addAlreadySorted(const Key& key, const Value&
     int _nextObjPos = _buffer.len();
 
     // Add serialized key and value to the buffer.
-    key.serializeForSorter(_buffer);
+    if (_opts.hasExtraInfo) {
+        key.serializeForSorterWithExtraInfo(_buffer);
+    } else {
+        key.serializeForSorter(_buffer);
+    }
     val.serializeForSorter(_buffer);
 
     // Serializing the key and value grows the buffer, but _buffer.buf() still points to the

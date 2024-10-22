@@ -46,6 +46,7 @@ public:
     virtual Status onRecovery(OperationContext* opCtx, bool fromUnclean) override;
     virtual void onFlush(OperationContext* opCtx) override;
     virtual void onBackup(OperationContext* opCtx) override;
+    virtual void onCheckpoint(OperationContext* opCtx) override;
 
     virtual std::string getName() const override {
         return "IndexCacheManager";

@@ -9,8 +9,7 @@
 #endif
 
 #include "mongo/db/index/vector_index/util/hardware.h"
-#include "mongo/db/index/vector_index/space/space.h"
-#include "mongo/db/index/vector_index/quantizer/quantizer.h"
+#include "mongo/db/index/vector_index/space/space_interface.h"
 
 #include <queue>
 #include <vector>
@@ -50,20 +49,19 @@ private:
     std::set<hnswlib::labeltype> filterSet_;
 };
 
-template<typename dist_t>
 class BaseSearchStopCondition {
  public:
-    virtual void add_point_to_result(labeltype label, const void *datapoint, dist_t dist) = 0;
+    virtual void add_point_to_result(labeltype label, const void *datapoint, float dist) = 0;
 
-    virtual void remove_point_from_result(labeltype label, const void *datapoint, dist_t dist) = 0;
+    virtual void remove_point_from_result(labeltype label, const void *datapoint, float dist) = 0;
 
-    virtual bool should_stop_search(dist_t candidate_dist, dist_t lowerBound) = 0;
+    virtual bool should_stop_search(float candidate_dist, float lowerBound) = 0;
 
-    virtual bool should_consider_candidate(dist_t candidate_dist, dist_t lowerBound) = 0;
+    virtual bool should_consider_candidate(float candidate_dist, float lowerBound) = 0;
 
     virtual bool should_remove_extra() = 0;
 
-    virtual void filter_results(std::vector<std::pair<dist_t, labeltype >> &candidates) = 0;
+    virtual void filter_results(std::vector<std::pair<float, labeltype >> &candidates) = 0;
 
     virtual ~BaseSearchStopCondition() {}
 };
@@ -75,16 +73,6 @@ class pairGreater {
         return p1.first > p2.first;
     }
 };
-
-template<typename T>
-static void writeBinaryPOD(std::ostream &out, const T &podRef) {
-    out.write((char *) &podRef, sizeof(T));
-}
-
-template<typename T>
-static void readBinaryPOD(std::istream &in, T &podRef) {
-    in.read((char *) &podRef, sizeof(T));
-}
 
 
 class HNSWLabelManager {

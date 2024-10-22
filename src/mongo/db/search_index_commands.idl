@@ -41,6 +41,8 @@ enums:
         values:
             HNSW: "HNSW"
             HNSW_SQ8: "HNSW_SQ8"
+            IVF: "IVF"
+            IVF_SQ8: "IVF_SQ8"
 
     VectorSimilarity:
         description: "The similarity for vector index"
@@ -51,6 +53,34 @@ enums:
             DOT_PRODUCT: "dotProduct"
 
 structs:
+    HNSWOptions:
+        description: "The definition of a hnsw index"
+        fields:
+            m:
+                description: "Tightly connected with internal dimensionality of the data strongly affects the memory consumption."
+                type: int
+                default: 16
+                validator: { gte: 2, lte: 8192 }
+            efConstruction:
+                description: "Controls index search speed/build speed tradeoff."
+                type: int
+                default: 200
+                validator: { gte: 2 }
+
+    IVFOptions:
+        description: "The definition of a ivf index"
+        fields:
+            nlist:
+                description: "The number of cluster units."
+                type: int
+                default: 128
+                validator: { gte: 1, lte: 65536 }
+            trainSize:
+                description: "The number of training vectors."
+                type: int
+                default: 0
+                validator: { gte: 0 }
+
     VectorSearchDefinition:
         description: "The complete definition of a vector index"
         fields:
@@ -67,15 +97,23 @@ structs:
                 description: "The type of vector index"
                 type: VectorIndexType
                 default: HNSW
+            hnswOptions:
+                description: "The options for HNSW index"
+                type: HNSWOptions
+                optional: true
+            ivfOptions:
+                description: "The options for IVF index"
+                type: IVFOptions
+                optional: true
             m:
-                description: "Tightly connected with internal dimensionality of the data strongly affects the memory consumption."
+                description: "deprecated, see HNSWOptions.m"
                 type: int
-                default: 16
+                optional: true
                 validator: { gte: 2, lte: 8192 }
             efConstruction:
-                description: "Controls index search speed/build speed tradeoff."
+                description: "deprecated, see HNSWOptions.efConstruction"
                 type: int
-                default: 200
+                optional: true
                 validator: { gte: 2 }
             normalize:
                 description: "Whether to normalize the vectors before indexing"

@@ -5,6 +5,7 @@ selector:
   - jstests/vector_index/*.js
   exclude_files:
   - jstests/vector_index/*_trans_*.js
+  - jstests/vector_index/*_replicaset_*.js
 executor:
   archive:
     hooks:

@@ -2141,6 +2141,44 @@ public:
 
         return Status::OK();
     }
+
+    Status updateKey(const KeyString::Value& keyString) override {
+        auto& metricsCollector = ResourceConsumption::MetricsCollector::get(_opCtx);
+        // Can't use WiredTigerCursor since we aren't using the cache.
+        WiredTigerItem item(keyString.getBuffer(), keyString.getSize());
+        setKey(_cursor, item.Get());
+        BufReader afterKey = keyString.getAfterKey();
+        int len = afterKey.remaining();
+        WiredTigerItem valueItem(afterKey.start(), len);
+        bool skipUpdate = false;
+        int ret = _cursor->search(_cursor);
+        if (ret == WT_NOTFOUND) {
+            metricsCollector.incrementOneCursorSeek();
+            return addKey(keyString);
+        }
+        invariantWTOK(ret, _cursor->session);
+        metricsCollector.incrementOneCursorSeek();
+
+        WT_ITEM oldValue;
+        invariantWTOK(_cursor->get_value(_cursor, &oldValue), _cursor->session);
+        int oldLen = oldValue.size;
+        if (oldLen == len &&
+            memcmp(oldValue.data, valueItem.Get()->data, len) == 0) {
+            skipUpdate = true;
+        }
+
+        if (!skipUpdate) {
+            _cursor->set_value(_cursor, valueItem.Get());
+            int ret = wiredTigerCursorUpdate(_opCtx, _cursor);
+            if (ret == WT_NOTFOUND) {
+                return addKey(keyString);
+            }
+            invariantWTOK(ret, _cursor->session);
+            metricsCollector.incrementOneIdxEntryWritten(item.size);
+        }
+
+        return Status::OK();
+    }
 };
 
 class WiredTigerIndexVectorCursor final : public WiredTigerIndexCursorBase {

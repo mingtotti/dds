@@ -656,7 +656,7 @@ StatusWith<BSONObj> IndexCatalogImpl::createIndexOnEmptyCollection(OperationCont
     IndexDescriptor* descriptor = entry->descriptor();
     invariant(descriptor);
 
-    status = entry->accessMethod()->initializeAsEmpty(opCtx);
+    status = entry->accessMethod()->initializeAsEmpty(opCtx, collection);
     if (!status.isOK())
         return status;
     indexBuildBlock.success(opCtx, collection);
@@ -955,10 +955,14 @@ Status IndexCatalogImpl::_isSpecOk(OperationContext* opCtx,
 
     // Vector index is not allowed to create on clustered collection
     if (spec.hasField(IndexDescriptor::kVectorSearchDefinitionFieldName)) {
+        IDLParserErrorContext ctx("VectorSearchDefinition Parser");
+        VectorSearchDefinition vsd = VectorSearchDefinition::parse(
+                ctx, spec.getObjectField(IndexDescriptor::kVectorSearchDefinitionFieldName));
         if (collection->isClustered()) {
             return {
                 ErrorCodes::CannotCreateIndex,
-                "Cannot build vector index on clustered collection"};
+                "Cannot build HNSW vector index on clustered collection"
+            };
         }
         // Plugin name is check in validateIndexSpec
         invariant(pluginName == IndexNames::VECTOR);

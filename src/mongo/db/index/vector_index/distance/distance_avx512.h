@@ -100,7 +100,9 @@ _normScalarProduct16AVX512(
 }
 
 static float
-NormScalarProduct16AVX512(const float* pVect1, const float* pVect2, size_t qty) {
+NormScalarProduct16AVX512(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m512 sumProd = _mm512_set1_ps(0);
     __m512 sumSquare1 = sumProd;
     __m512 sumSquare2 = sumProd;
@@ -109,7 +111,10 @@ NormScalarProduct16AVX512(const float* pVect1, const float* pVect2, size_t qty) 
 }
 
 static float
-NormScalarProductAVX512(const float* pVect1, const float* pVect2, size_t qty) {
+NormScalarProductAVX512(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
+
     __m512 sumProd = _mm512_set1_ps(0);
     __m512 sumSquare1 = sumProd;
     __m512 sumSquare2 = sumProd;
@@ -149,14 +154,19 @@ _innerProduct16AVX512(
 }
 
 static float
-InnerProduct16AVX512(const float* pVect1, const float* pVect2, size_t qty) {
+InnerProduct16AVX512(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m512 sumProd = _mm512_set1_ps(0);
     _innerProduct16AVX512(pVect1, pVect2, qty, sumProd);
     return _mergeResultAVX512(sumProd);
 }
 
 static float
-InnerProductAVX512(const float* pVect1, const float* pVect2, size_t qty) {
+InnerProductAVX512(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
+
     __m512 sumProd = _mm512_set1_ps(0);
 
     if (qty >= 16) {
@@ -193,14 +203,19 @@ _l2Square16AVX512(
 }
 
 static float
-L2Square16AVX512(const float* pVect1, const float* pVect2, size_t qty) {
+L2Square16AVX512(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m512 sum = _mm512_set1_ps(0);
     _l2Square16AVX512(pVect1, pVect2, qty, sum);
     return _mergeResultAVX512(sum);
 }
 
 static float
-L2SquareAVX512(const float* pVect1, const float* pVect2, size_t qty) {
+L2SquareAVX512(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
+
     __m512 sum = _mm512_set1_ps(0);
 
     if (qty >= 16) {
@@ -234,14 +249,17 @@ _normalizeSquare16AVX512(
 }
 
 static float
-NormalizeSquare16AVX512(const float* pVect, size_t qty) {
+NormalizeSquare16AVX512(const void* p, size_t qty) {
+    const float* pVect = static_cast<const float*>(p);
     __m512 sumProd = _mm512_set1_ps(0);
     _normalizeSquare16AVX512(pVect, qty, sumProd);
     return _mergeResultAVX512(sumProd);
 }
 
 static float
-NormalizeSquareAVX512(const float* pVect, size_t qty) {
+NormalizeSquareAVX512(const void* p, size_t qty) {
+    const float* pVect = static_cast<const float*>(p);
+
     __m512 sumProd = _mm512_set1_ps(0);
 
     if (qty >= 16) {

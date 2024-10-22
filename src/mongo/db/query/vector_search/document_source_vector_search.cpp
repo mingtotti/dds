@@ -126,6 +126,10 @@ boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
             RecordId rid = res.second;
             // Get one record by RecordID
             boost::optional<Record> rec = _collCursor->seekExact(rid);
+            if (!rec) {
+                _results.value().pop();
+                continue;
+            }
             auto resObj = rec.value().data.toBson();
 
             if (_filterExpr) {
@@ -162,7 +166,7 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
         // Get RecordIds from vector index
         if (!_results) {
             pExpCtx->opCtx->recoveryUnit()->preallocateSnapshot();
-            AutoGetCollectionForRead coll(pExpCtx->opCtx, pExpCtx->ns);
+            AutoGetCollection coll(pExpCtx->opCtx, pExpCtx->ns, MODE_IS);
             auto index = _request.getIndex();
             uassert(ErrorCodes::InternalError,
                     str::stream() << "'index' is not specified for '$vectorSearch' operator", index);
@@ -179,29 +183,15 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
                     vectorAccessMethod);
             if (!_searchContext) {
                 auto definition = vectorAccessMethod->getDefinition();
-                std::unique_ptr<float[]> queryVector;
                 // generate query vector
                 const std::vector<double>& origVec = _request.getQueryVector();
-                size_t numDimensions = definition.getNumDimensions();
-                // Check if dimension in query is the same with dimension in index definition
-                uassert(ErrorCodes::InternalError,
-                        str::stream() << "Vector field is indexed with " << definition.getNumDimensions()
-                                      << " dimensions but queried with " << origVec.size(),
-                        numDimensions == static_cast<std::size_t>(origVec.size()));
-                std::unique_ptr<float []> vec(new float[origVec.size()]);
-                uassert(ErrorCodes::InternalError,
-                        str::stream() << "Out of memory while executing searchKnn", vec);
-                for (size_t i = 0; i < numDimensions; i++) {
-                    vec[i] = origVec[i];
-                }
-                if (vectorAccessMethod->getDefinition().getNormalize().get_value_or(false)) {
-                    vectorAccessMethod->normalizeVector(vec);
-                }
-                queryVector = std::move(vec);
-                uassert(ErrorCodes::InternalError,
-                        str::stream() << "Out of memory while executing searchKnn", queryVector);
-
-                _searchContext = vectorAccessMethod->createSearchContext(std::move(queryVector), _request, _limit);
+                auto res = vectorAccessMethod->generateVector(origVec);
+                uassert(res.getStatus().code(),
+                        str::stream() << "Failed to generate vector from BSON object: "
+                                      << res.getStatus().reason(),
+                        res.isOK());
+                _searchContext = vectorAccessMethod->createSearchContext(
+                    std::move(res.getValue()), _request, _limit);
                 uassert(ErrorCodes::InternalError,
                         str::stream() << "Failed to create search context for vector index "
                                       << *index << " on " << pExpCtx->ns.toString(),
@@ -220,7 +210,7 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
             }
             _collCursor = coll->getCursor(pExpCtx->opCtx);
         } else if (!_collCursor) {
-            AutoGetCollectionForRead coll(pExpCtx->opCtx, pExpCtx->ns);
+            AutoGetCollection coll(pExpCtx->opCtx, pExpCtx->ns, MODE_IS);
             _collCursor = coll->getCursor(pExpCtx->opCtx);
         }
 

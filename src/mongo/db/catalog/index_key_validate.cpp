@@ -315,6 +315,8 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
     bool hasWeightsField = false;
     bool hasVectorSearchDefinitionField = false;
     VectorSearchDefinition vsd;
+    bool hasNewHNSWOptionsM = false;
+    bool hasNewHNSWOptionsEfConstruction = false;
     auto keyPatternFieldsNum = 0;
     bool hasOriginalSpecField = false;
     bool unique = false;
@@ -548,7 +550,14 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
             }
             hasVectorSearchDefinitionField = true;
             IDLParserErrorContext ctx("VectorSearchDefinition Parser");
-            vsd = VectorSearchDefinition::parse(ctx, indexSpecElem.embeddedObject());
+            BSONObj def = indexSpecElem.embeddedObject();
+            vsd = VectorSearchDefinition::parse(ctx, def);
+            if (def.getObjectField(VectorSearchDefinition::kHnswOptionsFieldName).hasElement(HNSWOptions::kMFieldName)) {
+                hasNewHNSWOptionsM = true;
+            }
+            if (def.getObjectField(VectorSearchDefinition::kHnswOptionsFieldName).hasElement(HNSWOptions::kEfConstructionFieldName)) {
+                hasNewHNSWOptionsEfConstruction = true;
+            }
         } else if ((IndexDescriptor::kBackgroundFieldName == indexSpecElemFieldName ||
                     IndexDescriptor::kUniqueFieldName == indexSpecElemFieldName ||
                     IndexDescriptor::kSparseFieldName == indexSpecElemFieldName ||
@@ -697,6 +706,65 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                                   << indexSpec << "; '"
                                   << IndexDescriptor::kKeyPatternFieldName
                                   << "' should have only one field for vector index"};
+        }
+        if (vsd.getHnswOptions()) {
+            if (vsd.getType() != VectorIndexTypeEnum::HNSW &&
+                vsd.getType() != VectorIndexTypeEnum::HNSW_SQ8) {
+                return {ErrorCodes::CannotCreateIndex,
+                        str::stream() << "Invalid index specification "
+                                      << indexSpec << "; '"
+                                      << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                      << "' should not have HNSW options for "
+                                      << VectorIndexType_serializer(vsd.getType())
+                                      << " index"};
+            } else if (vsd.getIvfOptions()) {
+                return {ErrorCodes::CannotCreateIndex,
+                        str::stream() << "Invalid index specification "
+                                      << indexSpec << "; '"
+                                      << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                      << "' should not have IVF options for HNSW index"};
+            }
+        } else if (vsd.getIvfOptions()) {
+            if (vsd.getType() != VectorIndexTypeEnum::IVF &&
+                vsd.getType() != VectorIndexTypeEnum::IVF_SQ8) {
+                return {ErrorCodes::CannotCreateIndex,
+                        str::stream() << "Invalid index specification "
+                                      << indexSpec << "; '"
+                                      << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                      << "' should not have IVF options for "
+                                      << VectorIndexType_serializer(vsd.getType())
+                                      << " index"};
+            } else if (vsd.getM() || vsd.getEfConstruction()) {
+                return {ErrorCodes::CannotCreateIndex,
+                        str::stream() << "Invalid index specification "
+                                      << indexSpec << "; '"
+                                      << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                      << "' should not have M or efConstruction for IVF index"};
+            }
+        }
+        // rewrite HNSW options
+        if (vsd.getType() == VectorIndexTypeEnum::HNSW ||
+            vsd.getType() == VectorIndexTypeEnum::HNSW_SQ8) {
+            HNSWOptions options;
+            if (vsd.getHnswOptions()) {
+                options = vsd.getHnswOptions().value();
+                if (!hasNewHNSWOptionsM && vsd.getM()) {
+                    options.setM(vsd.getM().value());
+                }
+                if (!hasNewHNSWOptionsEfConstruction && vsd.getEfConstruction()) {
+                    options.setEfConstruction(vsd.getEfConstruction().value());
+                }
+            } else {
+                if (vsd.getM()) {
+                    options.setM(vsd.getM().value());
+                }
+                if (vsd.getEfConstruction()) {
+                    options.setEfConstruction(vsd.getEfConstruction().value());
+                }
+            }
+            vsd.setHnswOptions(options);
+            vsd.setM(boost::none);
+            vsd.setEfConstruction(boost::none);
         }
         modifiedSpec = modifiedSpec.removeField(IndexDescriptor::kVectorSearchDefinitionFieldName);
         BSONObjBuilder builder;

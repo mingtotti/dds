@@ -190,7 +190,7 @@ void logCommonStartupWarnings(const ServerGlobalParams& serverParams) {
     if ((softMemoryLimitCGroup && *softMemoryLimitCGroup > 0) &&
         (hardMemoryLimit && *hardMemoryLimit > 0) &&
         (*hardMemoryLimit < *softMemoryLimitCGroup)) {
-        LOGV2_OPTIONS(7000061, {logv2::LogTag::kStartupWarnings},
+        LOGV2_OPTIONS(7000064, {logv2::LogTag::kStartupWarnings},
                       "The soft memory limit by cgroup exceeds the hard memory limit",
                       "softMemoryLimitMB"_attr = static_cast<double>(*softMemoryLimitCGroup) / (1024 * 1024),
                       "hardMemoryLimitMB"_attr = static_cast<double>(*hardMemoryLimit) / (1024 * 1024));

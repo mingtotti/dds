@@ -113,6 +113,10 @@ void Checkpointer::run() {
 
         const Date_t startTime = Date_t::now();
 
+        if (_cachedManager) {
+            _cachedManager->onCheckpoint(opCtx.get());
+        }
+
         // TODO SERVER-50861: Access the storage engine via the ServiceContext.
         _kvEngine->checkpoint();
 

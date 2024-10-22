@@ -29,6 +29,7 @@
 
 #pragma once
 
+#include "mongo/db/storage/storage_cached_extension.h"
 #include "mongo/platform/mutex.h"
 #include "mongo/stdx/condition_variable.h"
 #include "mongo/util/background.h"
@@ -42,9 +43,11 @@ class Timestamp;
 
 class Checkpointer : public BackgroundJob {
 public:
-    Checkpointer(KVEngine* kvEngine)
+    Checkpointer(KVEngine* kvEngine,
+                 StorageCachedExtensionManager* cachedManager = nullptr)
         : BackgroundJob(false /* deleteSelf */),
           _kvEngine(kvEngine),
+          _cachedManager(cachedManager),
           _shuttingDown(false),
           _shutdownReason(Status::OK()),
           _hasTriggeredFirstStableCheckpoint(false),
@@ -92,6 +95,7 @@ private:
     // setup the ServiceContext.
     // TODO SERVER-50861: Remove this pointer.
     KVEngine* const _kvEngine;
+    StorageCachedExtensionManager* const _cachedManager;
 
     // Protects the state below.
     Mutex _mutex = MONGO_MAKE_LATCH("Checkpointer::_mutex");

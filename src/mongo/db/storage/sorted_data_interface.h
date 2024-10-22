@@ -426,6 +426,10 @@ public:
      * any parent WriteUnitOfWork.
      */
     virtual Status addKey(const KeyString::Value& keyString) = 0;
+
+    virtual Status updateKey(const KeyString::Value& keyString) {
+        MONGO_UNIMPLEMENTED
+    }
 };
 
 }  // namespace mongo

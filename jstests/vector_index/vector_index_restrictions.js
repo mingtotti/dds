@@ -141,7 +141,7 @@ coll.runCommand(
         {
             $project: {_id:1}
         }
-    ],   
+    ],
     cursor:{}}
 ), 7912700);
 
@@ -300,7 +300,35 @@ res = db.runCommand({
         vectorSearchDefinition: {
             numDimensions: NumberInt(3),
             similarity: "cosine",
+            hnswOptions: {m: NumberInt(-10)}
+        }
+    }]
+});
+assert.eq(res.code, 51024);
+
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine",
             m: NumberInt(1024000)
+        }
+    }]
+});
+assert.eq(res.code, 51024);
+
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine",
+            hnswOptions: {m: NumberInt(1024000)}
         }
     }]
 });
@@ -317,6 +345,21 @@ res = db.runCommand({
             similarity: "cosine",
             m: NumberInt(16),
             efConstruction: NumberInt(0)
+        }
+    }]
+});
+assert.eq(res.code, 51024);
+
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine",
+            m: NumberInt(16),
+            hnswOptions: {efConstruction: NumberInt(0)}
         }
     }]
 });

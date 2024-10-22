@@ -124,7 +124,9 @@ _normScalarProduct8AVX(
 }
 
 static float
-NormScalarProduct16AVX(const float* pVect1, const float* pVect2, size_t qty) {
+NormScalarProduct16AVX(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m256 sumProd = _mm256_set1_ps(0);
     __m256 sumSquare1 = sumProd;
     __m256 sumSquare2 = sumProd;
@@ -133,7 +135,9 @@ NormScalarProduct16AVX(const float* pVect1, const float* pVect2, size_t qty) {
 }
 
 static float
-NormScalarProduct8AVX(const float* pVect1, const float* pVect2, size_t qty) {
+NormScalarProduct8AVX(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m256 sumProd = _mm256_set1_ps(0);
     __m256 sumSquare1 = sumProd;
     __m256 sumSquare2 = sumProd;
@@ -145,7 +149,10 @@ NormScalarProduct8AVX(const float* pVect1, const float* pVect2, size_t qty) {
 }
 
 static float
-NormScalarProductAVX(const float* pVect1, const float* pVect2, size_t qty) {
+NormScalarProductAVX(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
+
     __m256 sumProd = _mm256_set1_ps(0);
     __m256 sumSquare1 = sumProd;
     __m256 sumSquare2 = sumProd;
@@ -214,14 +221,18 @@ _innerProduct8AVX(
 }
 
 static float
-InnerProduct16AVX(const float* pVect1, const float* pVect2, size_t qty) {
+InnerProduct16AVX(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m256 sumProd = _mm256_set1_ps(0);
     _innerProduct16AVX(pVect1, pVect2, qty, sumProd);
     return _mergeResultAVX(sumProd);
 }
 
 static float
-InnerProduct8AVX(const float* pVect1, const float* pVect2, size_t qty) {
+InnerProduct8AVX(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m256 sumProd = _mm256_set1_ps(0);
     if (qty >= 16) {
         _innerProduct16AVX(pVect1, pVect2, qty & ~0xF, sumProd);
@@ -231,7 +242,10 @@ InnerProduct8AVX(const float* pVect1, const float* pVect2, size_t qty) {
 }
 
 static float
-InnerProductAVX(const float* pVect1, const float* pVect2, size_t qty) {
+InnerProductAVX(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
+
     __m256 sumProd = _mm256_set1_ps(0);
 
     if (qty >= 16) {
@@ -299,14 +313,18 @@ _l2Square8AVX(
 }
 
 static float
-L2Square16AVX(const float* pVect1, const float* pVect2, size_t qty) {
+L2Square16AVX(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m256 sum = _mm256_set1_ps(0);
     _l2Square16AVX(pVect1, pVect2, qty, sum);
     return _mergeResultAVX(sum);
 }
 
 static float
-L2Square8AVX(const float* pVect1, const float* pVect2, size_t qty) {
+L2Square8AVX(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
     __m256 sum = _mm256_set1_ps(0);
     if (qty >= 16) {
         _l2Square16AVX(pVect1, pVect2, qty & ~0xF, sum);
@@ -316,7 +334,10 @@ L2Square8AVX(const float* pVect1, const float* pVect2, size_t qty) {
 }
 
 static float
-L2SquareAVX(const float* pVect1, const float* pVect2, size_t qty) {
+L2SquareAVX(const void* p1, const void* p2, size_t qty) {
+    const float* pVect1 = static_cast<const float*>(p1);
+    const float* pVect2 = static_cast<const float*>(p2);
+
     __m256 sum = _mm256_set1_ps(0);
 
     if (qty >= 16) {
@@ -374,14 +395,16 @@ _normalizeSquare8AVX(
 }
 
 static float
-NormalizeSquare16AVX(const float* pVect, size_t qty) {
+NormalizeSquare16AVX(const void* p, size_t qty) {
+    const float* pVect = static_cast<const float*>(p);
     __m256 sumProd = _mm256_set1_ps(0);
     _normalizeSquare16AVX(pVect, qty, sumProd);
     return _mergeResultAVX(sumProd);
 }
 
 static float
-NormalizeSquare8AVX(const float* pVect, size_t qty) {
+NormalizeSquare8AVX(const void* p, size_t qty) {
+    const float* pVect = static_cast<const float*>(p);
     __m256 sumProd = _mm256_set1_ps(0);
     if (qty >= 16) {
         _normalizeSquare16AVX(pVect, qty & ~0xF, sumProd);
@@ -391,7 +414,8 @@ NormalizeSquare8AVX(const float* pVect, size_t qty) {
 }
 
 static float
-NormalizeSquareAVX(const float* pVect, size_t qty) {
+NormalizeSquareAVX(const void* p, size_t qty) {
+    const float* pVect = static_cast<const float*>(p);
     __m256 sumProd = _mm256_set1_ps(0);
 
     if (qty >= 16) {

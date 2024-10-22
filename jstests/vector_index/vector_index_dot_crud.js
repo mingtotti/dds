@@ -13,19 +13,11 @@ var testdata = {
     query_after_update: [{_id:2, a:[1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2,3,4,5,1,2]}],
 }
 
-test_curd(db, testdata, 3, "dotProduct", true)
-test_curd(db, testdata, 5, "dotProduct", true)
-test_curd(db, testdata, 8, "dotProduct", true)
-test_curd(db, testdata, 10, "dotProduct", true)
-test_curd(db, testdata, 12, "dotProduct", true)
-test_curd(db, testdata, 15, "dotProduct", true)
-test_curd(db, testdata, 16, "dotProduct", true)
-test_curd(db, testdata, 20, "dotProduct", true)
-test_curd(db, testdata, 24, "dotProduct", true)
-test_curd(db, testdata, 25, "dotProduct", true)
-test_curd(db, testdata, 31, "dotProduct", true)
-test_curd(db, testdata, 32, "dotProduct", true)
-test_curd(db, testdata, 33, "dotProduct", true)
-test_curd(db, testdata, 36, "dotProduct", true)
+var dims = [3, 5, 8, 10, 12, 15, 16, 20, 24, 25, 31, 32, 33, 36];
+
+for (let dim of dims) {
+    test_curd(db, testdata, "HNSW", dim, "dotProduct", true, ["SQ8"])
+    test_curd(db, testdata, "IVF", dim, "dotProduct", true, ["SQ8"])
+}
 
 }());

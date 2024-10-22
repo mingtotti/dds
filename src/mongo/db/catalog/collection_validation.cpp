@@ -213,6 +213,15 @@ void _validateIndexKeyCount(OperationContext* opCtx,
 
         if (curIndexResults.valid) {
             indexValidator->validateIndexKeyCount(opCtx, index.get(), curIndexResults);
+            if (curIndexResults.valid) {
+                auto& indexInfo =
+                    indexValidator->getIndexConsistency()->
+                        getIndexInfo(descriptor->indexName());
+                indexInfo.accessMethod->repairExtraKey(
+                    opCtx,
+                    indexInfo.extraValidateResult.get()
+                );
+            }
         }
     }
 }

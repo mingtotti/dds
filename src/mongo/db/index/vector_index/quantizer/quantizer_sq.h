@@ -29,61 +29,43 @@
 
 #pragma once
 
-#include "mongo/db/index/vector_index/quantizer/quantizer.h"
+#include "mongo/db/index/vector_index/quantizer/quantizer_interface.h"
 #include <cmath>
 #include <memory>
 
 namespace mongo {
 namespace vector_index {
 
-template<typename FROM_TYPE, typename TO_TYPE>
-class QuantizerSQBase : public QuantizerInterface<FROM_TYPE> {
+template<typename TO_TYPE>
+class QuantizerSQBase : public QuantizerInterface {
 protected:
-    typedef QuantizerInterface<FROM_TYPE> BASE;
+    typedef QuantizerInterface BASE;
 public:
-    QuantizerSQBase(SpaceInterface<FROM_TYPE>* fromSpace,
-                    std::unique_ptr<SpaceInterface<TO_TYPE>>&& toSpace)
-    : BASE(fromSpace),
-      _quantizedSpace(std::move(toSpace)),
-      _step(std::pow(2.0, 8 * sizeof(TO_TYPE) - 1) - 1.0),
-      _step2(_step * _step) {
+    QuantizerSQBase(
+        size_t dim,
+        ScalarType quantizedType
+    ) : BASE(ScalarType::kFloat, dim, quantizedType, dim),
+        _step(std::pow(2.0, 8 * getScalarSize(quantizedType) - 1) - 1.0),
+        _step2(_step * _step) {
+        dassert(getScalarSize(quantizedType) == sizeof(TO_TYPE));
     }
 
     virtual ~QuantizerSQBase() = default;
 
-    virtual size_t getQuantizedDim() const {
-        return _quantizedSpace->getDim();
+    virtual inline float fixup(float dist) override {
+        return dist / _step2;
     }
 
-    virtual size_t getQuantizedSize() const {
-        return _quantizedSpace->getDataSize();
-    }
-
-    virtual void encode(const void *from, void *to) const {
-        const FROM_TYPE *from_ptr = static_cast<const FROM_TYPE *>(from);
-        TO_TYPE *toPtr = static_cast<TO_TYPE *>(to);
-        for (size_t i = 0; i < _quantizedSpace->getDim(); ++i) {
+protected:
+    virtual void _encode(const void *from, void *to) const override {
+        const float* from_ptr = static_cast<const float*>(from);
+        TO_TYPE* toPtr = static_cast<TO_TYPE*>(to);
+        for (size_t i = 0; i < _dim; ++i) {
             toPtr[i] = _calcQuantizedValue(from_ptr[i]);
         }
     }
 
-    virtual float calcDist(const void* pVect1, const void* pVect2) {
-        return _quantizedSpace->calcDist(pVect1, pVect2) / _step2;
-    }
-
-    virtual bool isTheSame(const void *encoded, const void *decoded) {
-        const TO_TYPE *encoded_ptr = static_cast<const TO_TYPE *>(encoded);
-        const FROM_TYPE *decoded_ptr = static_cast<const FROM_TYPE *>(decoded);
-        for (size_t i = 0; i < _quantizedSpace->getDim(); ++i) {
-            if (encoded_ptr[i] != _calcQuantizedValue(decoded_ptr[i])) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-protected:
-    inline TO_TYPE _calcQuantizedValue(FROM_TYPE value) const {
+    inline TO_TYPE _calcQuantizedValue(float value) const {
         if (value > 1.0) {
             value = 1.0;
         } else if (value < -1.0) {
@@ -93,21 +75,22 @@ protected:
     }
 
 protected:
-    std::unique_ptr<SpaceInterface<TO_TYPE>> _quantizedSpace;
     float _step;
-    // squared step
     float _step2;
 };
 
-template<typename FROM_TYPE>
-class QuantizerSQ8 : public QuantizerSQBase<FROM_TYPE, int8_t> {
+class QuantizerSQ8 : public QuantizerSQBase<int8_t> {
 public:
-    QuantizerSQ8(SpaceInterface<FROM_TYPE>* fromSpace,
-                 std::unique_ptr<SpaceInterface<int8_t>>&& toSpace)
-    : QuantizerSQBase<FROM_TYPE, int8_t>(fromSpace, std::move(toSpace)) {
+    QuantizerSQ8(size_t dim)
+    : QuantizerSQBase(dim, ScalarType::kInt8) {
     }
 
     virtual ~QuantizerSQ8() = default;
+
+protected:
+    bool _canEncodeOnSelf() const {
+        return true;
+    }
 };
 
 } // namespace vector_index

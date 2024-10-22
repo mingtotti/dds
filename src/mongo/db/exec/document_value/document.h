@@ -360,6 +360,9 @@ public:
     /// members for Sorter
     struct SorterDeserializeSettings {};  // unused
     void serializeForSorter(BufBuilder& buf) const;
+    void serializeForSorterWithExtraInfo(BufBuilder& buf) const {
+        return serializeForSorter(buf);
+    }
     static Document deserializeForSorter(BufReader& buf, const SorterDeserializeSettings&);
 
     /**

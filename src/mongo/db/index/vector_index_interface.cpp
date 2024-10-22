@@ -27,15 +27,15 @@
  *    it in the license file.
  */
 
+#define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kVectorIndex
+
 #include "mongo/db/index/vector_index_interface.h"
 
+#include "mongo/db/catalog/collection.h"
 #include "mongo/db/index/vector_index_gen.h"
-#include "mongo/db/index/vector_index/space/space_cos.h"
-#include "mongo/db/index/vector_index/space/space_ip.h"
-#include "mongo/db/index/vector_index/space/space_l2.h"
-#include "mongo/db/index/vector_index/quantizer/quantizer_none.h"
+#include "mongo/db/index/vector_index/space/space.h"
 #include "mongo/db/index/vector_index/quantizer/quantizer_sq.h"
-
+#include "mongo/logv2/log.h"
 
 namespace mongo {
 
@@ -50,8 +50,8 @@ InternalVectorHaredwareSupportServerParameter::append(
     const std::string& name
 ) {
     switch (gExpectedVectorHardwareSupport) {
-        case vector_index::VectorHardwareSupport::kMin:
-            builder.append(name, "min");
+        case vector_index::VectorHardwareSupport::kNone:
+            builder.append(name, "none");
             break;
         case vector_index::VectorHardwareSupport::kSSE:
             builder.append(name, "sse");
@@ -73,8 +73,8 @@ InternalVectorHaredwareSupportServerParameter::setFromString(
     const std::string& valueStr
 ) {
     vector_index::VectorHardwareSupport expect = vector_index::VectorHardwareSupport::kMax;
-    if (valueStr == "min") {
-        expect = vector_index::VectorHardwareSupport::kMin;
+    if (valueStr == "none") {
+        expect = vector_index::VectorHardwareSupport::kNone;
     } else if (valueStr == "sse") {
         expect = vector_index::VectorHardwareSupport::kSSE;
     } else if (valueStr == "avx") {
@@ -88,69 +88,460 @@ InternalVectorHaredwareSupportServerParameter::setFromString(
 
 VectorIndexInterface::VectorIndexInterface(const IndexCatalogEntry* entry,
                                            const VectorSearchDefinition& definition)
-: _entry(entry), _definition(definition) {
+: _entry(entry),
+  _descriptor(entry->descriptor()),
+  _definition(definition) {
+    // key path
+    auto keyPattern = _descriptor->keyPattern();
+    _keyPath = keyPattern.firstElementFieldName();
+    // parameters
     VectorSimilarityEnum similarity = _definition.getSimilarity();
-    size_t dimemsions = _definition.getNumDimensions();
+    size_t dimensions = _definition.getNumDimensions();
     // create normalizer
     if (_definition.getNormalize().get_value_or(false)) {
-        _normalizer = std::make_unique<vector_index::Normalizer>(dimemsions);
+        _normalizer = std::make_unique<vector_index::Normalizer>(dimensions);
         uassert(ErrorCodes::InternalError, "failed to create normalizer", _normalizer);
     }
-    // create space
-    _space = _createSpace(similarity, dimemsions);
-    uassert(ErrorCodes::InternalError, "failed to create similarity space", _space);
     // create quantizer
-    if (_definition.getType() == VectorIndexTypeEnum::HNSW_SQ8) {
-        auto space = _createSpaceI8(similarity, dimemsions);
-        _quantizer = std::make_unique<vector_index::QuantizerSQ8<float>>(_space.get(), std::move(space));
+    switch (_definition.getType()) {
+        case VectorIndexTypeEnum::HNSW_SQ8:
+        case VectorIndexTypeEnum::IVF_SQ8:
+            _quantizer = std::make_unique<vector_index::QuantizerSQ8>(dimensions);
+            uassert(ErrorCodes::InternalError, "Failed to create vector quantizer", _quantizer);
+            _space = std::make_unique<vector_index::SpaceQuantized>(
+                *_quantizer,
+                similarity,
+                gExpectedVectorHardwareSupport
+            );
+            uassert(ErrorCodes::InternalError, "Failed to create similarity space", _space);
+            break;
+        default:
+            // create space
+            _space = vector_index::SpaceFactory::createSpaceF32(
+                similarity,
+                dimensions,
+                gExpectedVectorHardwareSupport
+            );
+            uassert(ErrorCodes::InternalError, "Failed to create similarity space", _space);
+            break;
+    }
+}
+
+StatusWith<vector_index::Vector>
+VectorIndexInterface::generateVector(
+    const std::vector<double>& vector,
+    bool normalize,
+    bool quantize
+) const {
+    size_t dimensions = _definition.getNumDimensions();
+    if (vector.size() != dimensions) {
+        return {
+            ErrorCodes::InternalError,
+            str::stream()
+                    << "Data in query dimension " << vector.size()
+                    << " is not equal to dimension " << dimensions << " in "
+                    << IndexDescriptor::kVectorSearchDefinitionFieldName
+        };
+    }
+    vector_index::Vector vec(dimensions);
+    for (size_t i = 0; i < dimensions; ++i) {
+        vec.setScalarAs<float>(i, static_cast<float>(vector[i]));
+    }
+    if (normalize && _normalizer) {
+        _normalizer->normalize(vec);
+    }
+    if (quantize && _quantizer) {
+        _quantizer->encode(vec);
+    }
+    return {std::move(vec)};
+}
+
+StatusWith<vector_index::Vector>
+VectorIndexInterface::generateVector(
+    const BSONObj& doc,
+    const std::string& keyPath,
+    bool normalize,
+    bool quantize
+) const {
+    BSONElement ele = doc.getField(keyPath);
+    if (ele.eoo()) {
+        return {
+            ErrorCodes::TypeMismatch,
+            str::stream() << "Field " << keyPath << " not found in record"
+        };
+    }
+
+    if (ele.type() != BSONType::Array) {
+        return {
+            ErrorCodes::TypeMismatch,
+            str::stream() << "Field " << keyPath << " is not an array"
+        };
+    }
+
+    size_t dimensions = _definition.getNumDimensions();
+    vector_index::Vector vec(dimensions);
+    size_t count = 0;
+    for (auto elem : ele.embeddedObject()) {
+        if (!elem.isNumber()) {
+            return {
+                ErrorCodes::TypeMismatch,
+                str::stream() << elem << " is not a number"
+            };
+        }
+        if (count < dimensions) {
+            vec.setScalarAs<float>(count++, static_cast<float>(elem.numberDouble()));
+        } else {
+            ++count;
+        }
+    }
+    if (count != dimensions) {
+        return {
+            ErrorCodes::TypeMismatch,
+            str::stream()
+                    << "Data in Field " << keyPath
+                    << " dimension " << count << " is not equal to dimension "
+                    << dimensions << " in "
+                    << IndexDescriptor::kVectorSearchDefinitionFieldName
+        };
+    }
+    if (normalize && _normalizer) {
+        _normalizer->normalize(vec);
+    }
+    if (quantize && _quantizer) {
+        _quantizer->encode(vec);
+    }
+    return {std::move(vec)};
+}
+
+Status VectorIndexInterface::checkVector(
+    const BSONObj& doc,
+    const std::string& keyPath
+) const {
+    BSONElement ele = doc.getField(keyPath);
+    if (ele.eoo()) {
+        return {
+            ErrorCodes::TypeMismatch,
+            str::stream() << "Field " << keyPath << " not found in record"
+        };
+    }
+
+    if (ele.type() != BSONType::Array) {
+        return {
+            ErrorCodes::TypeMismatch,
+            str::stream() << "Field " << keyPath << " is not an array"
+        };
+    }
+
+    int32_t count = 0;
+    for (auto elem : ele.embeddedObject()) {
+        if (!elem.isNumber()) {
+            return {
+                ErrorCodes::TypeMismatch,
+                str::stream() << elem << " is not a number"
+            };
+        }
+        ++count;
+    }
+    if (count != _definition.getNumDimensions()) {
+        return {
+            ErrorCodes::TypeMismatch,
+            str::stream()
+                    << "Data in Field " << keyPath
+                    << " dimension " << count << " is not equal to dimension "
+                    << _definition.getNumDimensions() << " in "
+                    << IndexDescriptor::kVectorSearchDefinitionFieldName
+        };
+    }
+    return Status::OK();
+}
+
+StatusWith<std::string>
+VectorIndexInterface::_getStringFromAnyMap(
+    const std::map<std::string, std::any>& map,
+    const std::string& key
+) {
+    if (!map.count(key)) {
+        return {
+            ErrorCodes::InternalError,
+            str::stream() << key << " is missing"
+        };
+    }
+    auto& anyValue = map.at(key);
+    if (anyValue.type() != typeid(std::string)) {
+        return {
+            ErrorCodes::InternalError,
+            str::stream() << "Invalid type of " << key
+        };
+    }
+    return std::any_cast<std::string>(anyValue);
+}
+
+std::unique_ptr<VectorIndexInterface::FullTrainContext> VectorIndexInterface::_createFullTrainContext(
+    const CollectionPtr& collection,
+    OperationContext* opCtx
+) {
+    auto res = std::make_unique<FullTrainContext>(
+        *this,
+        collection,
+        opCtx
+    );
+    uassert(ErrorCodes::InternalError, "Failed to create train context", res);
+    return res;
+}
+
+std::unique_ptr<VectorIndexInterface::SampleTrainContext>
+VectorIndexInterface::_createSampleTrainContext(
+    const CollectionPtr& collection,
+    size_t sampleSize,
+    OperationContext* opCtx
+) {
+    auto res = std::make_unique<SampleTrainContext>(
+        *this,
+        collection,
+        sampleSize,
+        opCtx
+    );
+    uassert(ErrorCodes::InternalError, "Failed to create train context", res);
+    return res;
+}
+
+bool VectorIndexInterface::TrainContext::sampleRecords(
+    size_t expectedSampleSize,
+    SampleProcessor processor
+) {
+    auto cursor = createRandomCursor(expectedSampleSize);
+    uassert(ErrorCodes::InternalError, "Failed to create random cursor", cursor);
+    while (auto res = cursor->getNext()) {
+        if (!processor(res.get())) {
+            break;
+        }
+    }
+    return cursor->isAllSample();
+}
+
+bool VectorIndexInterface::TrainContext::sampleRecords(
+    size_t expectedSampleSize,
+    SampleCosumer cosumer
+) {
+    auto cursor = createRandomCursor(expectedSampleSize);
+    uassert(ErrorCodes::InternalError, "Failed to create random cursor", cursor);
+    while (cursor->moveNext()) {
+        if (!cosumer(cursor->popCurrent())) {
+            break;
+        }
+    }
+    return cursor->isAllSample();
+}
+
+std::unique_ptr<VectorIndexInterface::TrainContext::Cursor>
+VectorIndexInterface::FullTrainContext::createCursor() {
+    return std::make_unique<FullCursor>(_interface, _collection, _opCtx);
+}
+
+std::unique_ptr<VectorIndexInterface::TrainContext::RandomCursor>
+VectorIndexInterface::FullTrainContext::createRandomCursor(
+    size_t sampleSize
+) {
+    return std::make_unique<FullRandomCursor>(_interface, _collection, sampleSize, _opCtx);
+}
+
+VectorIndexInterface::FullTrainContext::FullCursorBase::FullCursorBase(
+    const VectorIndexInterface& interface,
+    const CollectionPtr& collection,
+    OperationContext* opCtx,
+    bool openCursor
+) : _interface(interface),
+    _collection(collection),
+    _opCtx(opCtx) {
+    if (openCursor) {
+        _cursor = collection->getCursor(opCtx);
+        uassert(ErrorCodes::InternalError, "Failed to create cursor", _cursor);
+    }
+}
+
+bool VectorIndexInterface::FullTrainContext::FullCursor::moveNext() {
+    while (auto record = _cursor->next()) {
+        auto vec = _interface.generateVector(record->data.toBson());
+        if (!vec.isOK()) {
+            if (vec.getStatus().code() != ErrorCodes::TypeMismatch) {
+                uassert(vec.getStatus().code(), vec.getStatus().reason(), false);
+            }
+            continue;
+        }
+        _record.setRecordID(std::move(record->id));
+        _record.setData(std::move(vec.getValue()));
+        return true;
+    }
+    return false;
+}
+
+VectorIndexInterface::FullTrainContext::FullRandomCursor::FullRandomCursor(
+    const VectorIndexInterface& interface,
+    const CollectionPtr& collection,
+    size_t sampleSize,
+    OperationContext* opCtx
+) : RandomCursor(sampleSize, (size_t)(collection->getRecordStore()->numRecords(opCtx))),
+    FullCursorBase(interface, collection, opCtx, false) {
+    static const double kMaxSampleRatioForRandCursor = 0.05;
+    static const long long kMinSampleRecords = 100;
+    if (_sampleSize <= _fullSize * kMaxSampleRatioForRandCursor &&
+        _fullSize > kMinSampleRecords) {
+        _cursor = collection->getRecordStore()->getRandomCursor(opCtx);
     } else {
-        _quantizer = std::make_unique<vector_index::QuantizerNone<float>>(_space.get());
+        _fillSamples();
     }
-    uassert(ErrorCodes::InternalError, "failed to create vector quantizer", _quantizer);
 }
 
-std::unique_ptr<vector_index::SpaceInterface<float>>
-VectorIndexInterface::_createSpace(VectorSimilarityEnum similarity,
-                                   size_t dimemsion) {
-    std::unique_ptr<vector_index::SpaceInterface<float>> space;
-    switch (similarity) {
-    case VectorSimilarityEnum::EUCLIDEAN:
-        space = std::make_unique<vector_index::L2SquareSpace>(dimemsion, gExpectedVectorHardwareSupport);
-        break;
-    case VectorSimilarityEnum::COSINE:
-        space = std::make_unique<vector_index::CosineSpace>(dimemsion, gExpectedVectorHardwareSupport);
-        break;
-    case VectorSimilarityEnum::DOT_PRODUCT:
-        space = std::make_unique<vector_index::InnerProductSpace>(dimemsion, gExpectedVectorHardwareSupport);
-        break;
-    default:
-        uassert(ErrorCodes::InternalError, "unknown similarity function", false);
-        break;
+bool VectorIndexInterface::FullTrainContext::FullRandomCursor::_moveNext() {
+    // try get from cursor
+    if (_cursor) {
+        static const int kRetry = 100;
+        int tryCount = 0;
+        while (auto record = _cursor->next()) {
+            // check seen
+            if (_seenSet.insert(record->id).second == false) {
+                ++tryCount;
+                if (tryCount >= kRetry) {
+                    _fillSamples();
+                    _cursor.release();
+                    break;
+                }
+                continue;
+            }
+            tryCount = 0;
+            auto vec = _interface.generateVector(record->data.toBson());
+            if (!vec.isOK()) {
+                if (vec.getStatus().code() != ErrorCodes::TypeMismatch) {
+                    uassert(vec.getStatus().code(), vec.getStatus().reason(), false);
+                }
+                continue;
+            }
+            _record.setRecordID(std::move(record->id));
+            _record.setData(std::move(vec.getValue()));
+            return true;
+        }
     }
-    uassert(ErrorCodes::InternalError, "failed to create similarity space", space);
-    return space;
+    // try get from samples
+    if (!_samples.empty()) {
+        const auto& sample = _samples.top();
+        auto vec = _interface.generateVector(std::get<2>(sample));
+        if (!vec.isOK()) {
+            dassert(vec.getStatus().code() != ErrorCodes::TypeMismatch);
+            uassert(vec.getStatus().code(), vec.getStatus().reason(), false);
+        }
+        _record.setRecordID(std::get<1>(sample));
+        _record.setData(std::move(vec.getValue()));
+        _samples.pop();
+        return true;
+    }
+    return false;
 }
 
-std::unique_ptr<vector_index::SpaceInterface<int8_t>>
-VectorIndexInterface::_createSpaceI8(VectorSimilarityEnum similarity,
-                                     size_t dimemsion) {
-    std::unique_ptr<vector_index::SpaceInterface<int8_t>> space;
-    switch (similarity) {
-    case VectorSimilarityEnum::EUCLIDEAN:
-        space = std::make_unique<vector_index::L2SquareSpaceI8>(dimemsion, gExpectedVectorHardwareSupport);
-        break;
-    case VectorSimilarityEnum::COSINE:
-        space = std::make_unique<vector_index::CosineSpaceI8>(dimemsion, gExpectedVectorHardwareSupport);
-        break;
-    case VectorSimilarityEnum::DOT_PRODUCT:
-        space = std::make_unique<vector_index::InnerProductSpaceI8>(dimemsion, gExpectedVectorHardwareSupport);
-        break;
-    default:
-        uassert(ErrorCodes::InternalError, "unknown similarity function", false);
-        break;
+void VectorIndexInterface::FullTrainContext::FullRandomCursor::_fillSamples() {
+    PseudoRandom& prng = _opCtx->getClient()->getPrng();
+    size_t sampleSize = _sampleSize - _sampled;
+    auto cursor = _collection->getCursor(_opCtx);
+    while (auto record = cursor->next()) {
+        if (_seenSet.insert(record->id).second == false) {
+            continue;
+        }
+        BSONObj data = record->data.toBson();
+        auto res = _interface.checkVector(data);
+        if (!res.isOK()) {
+            if (res.code() != ErrorCodes::TypeMismatch) {
+                uassert(res.code(), res.reason(), false);
+            }
+            continue;
+        }
+        double rand = prng.nextCanonicalDouble();
+        if (_samples.size() < sampleSize) {
+            _samples.push({rand, record->id, data.getOwned()});
+        } else if (rand > std::get<0>(_samples.top())) {
+            _samples.pop();
+            _samples.push({rand, record->id, data.getOwned()});
+        }
     }
-    uassert(ErrorCodes::InternalError, "failed to create similarity space", space);
-    return space;
+}
+
+VectorIndexInterface::SampleTrainContext::SampleTrainContext(
+    const VectorIndexInterface& interface,
+    const CollectionPtr& collection,
+    size_t sampleSize,
+    OperationContext* opCtx
+) : TrainContext(interface, collection, opCtx) {
+    FullTrainContext tx(_interface, _collection, _opCtx);
+    tx.sampleRecords(
+        sampleSize,
+        [&](TrainRecord&& record) {
+            if (_records.size() < sampleSize) {
+                _records.push_back(std::move(record));
+                return true;
+            }
+            return false;
+        }
+    );
+    LOGV2_INFO(7000079,
+               "Sampled records for train context",
+               "index"_attr = interface._descriptor->indexName(),
+               "sampleSize"_attr = _records.size());
+}
+
+std::unique_ptr<VectorIndexInterface::TrainContext::Cursor>
+VectorIndexInterface::SampleTrainContext::createCursor() {
+    return std::make_unique<SampleCursor>(_records, _opCtx);
+}
+
+std::unique_ptr<VectorIndexInterface::TrainContext::RandomCursor>
+VectorIndexInterface::SampleTrainContext::createRandomCursor(
+    size_t sampleSize
+) {
+    return std::make_unique<SampleRandomCursor>(_records, sampleSize, _opCtx);
+}
+
+bool VectorIndexInterface::SampleTrainContext::SampleCursor::moveNext() {
+    if (_current < (int32_t)_records.size() - 1) {
+        ++_current;
+        return true;
+    }
+    return false;
+}
+
+VectorIndexInterface::SampleTrainContext::SampleRandomCursor::SampleRandomCursor(
+    const std::vector<TrainRecord>& records,
+    size_t sampleSize,
+    OperationContext* opCtx
+) : RandomCursor(sampleSize, records.size()),
+    SampleCursorBase(records, opCtx, false) {
+    if (_fullSize <= _sampleSize) {
+        _current = -1;
+    } else {
+        PseudoRandom& prng = _opCtx->getClient()->getPrng();
+        for (size_t i = 0; i < _fullSize; ++i) {
+            double rand = prng.nextCanonicalDouble();
+            if (_samples.size() < _sampleSize) {
+                _samples.push({rand, i});
+            } else if (rand > std::get<0>(_samples.top())) {
+                _samples.pop();
+                _samples.push({rand, i});
+            }
+        }
+    }
+}
+
+bool VectorIndexInterface::SampleTrainContext::SampleRandomCursor::_moveNext() {
+    if (_fullSize < _sampleSize) {
+        if (_current < (int32_t)_records.size() - 1) {
+            ++_current;
+            return true;
+        }
+    } else {
+        if (!_samples.empty()) {
+            _current = _samples.top().second;
+            _samples.pop();
+            return true;
+        }
+    }
+    return false;
 }
 
 }  // namespace mongo

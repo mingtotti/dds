@@ -35,6 +35,7 @@ env.Library(
     target='vector_index',
     source=[
         'vector_index.idl',
+        'vector_index_ivf.cpp',
         'vector_index_hnsw.cpp',
         'vector_index_interface.cpp',
     ],

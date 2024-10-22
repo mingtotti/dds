@@ -136,6 +136,8 @@ struct SortOptions {
     // instead of copying.
     bool moveSortedDataIntoIterator;
 
+    bool hasExtraInfo;
+
     SortOptions()
         : limit(0),
           maxMemoryUsageBytes(64 * 1024 * 1024),
@@ -143,7 +145,8 @@ struct SortOptions {
           sorterFileStats(nullptr),
           sorterTracker(nullptr),
           useMemPool(false),
-          moveSortedDataIntoIterator(false) {}
+          moveSortedDataIntoIterator(false),
+          hasExtraInfo(false) {}
 
     // Fluent API to support expressions like SortOptions().Limit(1000).ExtSortAllowed(true)
 
@@ -189,6 +192,11 @@ struct SortOptions {
 
     SortOptions& UseMemoryPool(bool usePool) {
         useMemPool = usePool;
+        return *this;
+    }
+
+    SortOptions& HasExtraInfo(bool hasExtra) {
+        hasExtraInfo = hasExtra;
         return *this;
     }
 };

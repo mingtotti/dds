@@ -55,18 +55,20 @@ function listVectorIndexStats(coll, vectorIndexName) {
     ]).toArray();
 }
 
-function createVectorSearchIndex(db, coll, dimension, similarity) {
-    db.runCommand({
+function createVectorSearchIndex(db, coll, dimension, similarity, type = "HNSW") {
+    var res = db.runCommand({
         createIndexes:coll.getName(),
         indexes:[{
             key:{a:"vector"},
             name:"a",
             vectorSearchDefinition:{
                 numDimensions:dimension,
-                similarity:similarity
+                similarity:similarity,
+                type: type
             }
         }]
     })
+    assert(res.ok === 1, tojson(res));
 }
 
 function testSearchKnnBF(coll, vec, path, index, expected_data) {
@@ -162,13 +164,20 @@ function testSearchKnnFilter(
 
 function _test_curd(
     db,
+    type,
     normalize,
     quantize,
     dataset,
     dim,
     sim,
 ) {
-    var collname = "test_" + sim;
+    var collname = "test_" + sim + "_type";
+    if (normalize) {
+        collname += "_norm";
+    }
+    if (quantize != null) {
+        collname += "_" + quantize;
+    }
     var coll = assertDropAndRecreateCollection(db, collname);
     for (let insert of dataset.insert_before) {
         var data = {_id: insert._id, a: insert.a.slice(0, dim)};
@@ -186,9 +195,9 @@ function _test_curd(
         def.vectorSearchDefinition.normalize = normalize;
     }
     if (quantize != null) {
-        def.vectorSearchDefinition.type = "HNSW_" + quantize;
+        def.vectorSearchDefinition.type = type + "_" + quantize;
     } else {
-        def.vectorSearchDefinition.type = "HNSW";
+        def.vectorSearchDefinition.type = type;
     }
     var cmdRes = db.runCommand({
         createIndexes:collname,
@@ -237,15 +246,19 @@ function _normalize(vec, dim) {
 function test_curd(
     db,
     dataset,
+    type,
     dim,
     sim,
     mustNormalize,
+    quantizers,
 ) {
     if (!mustNormalize) {
-        _test_curd(db, false, null, dataset, dim, sim)
+        _test_curd(db, type, false, null, dataset, dim, sim)
     }
-    _test_curd(db, true, null, dataset, dim, sim)
-    _test_curd(db, true, "SQ8", dataset, dim, sim)
+    _test_curd(db, type, true, null, dataset, dim, sim)
+    for (let quantizer of quantizers) {
+        _test_curd(db, type, true, quantizer, dataset, dim, sim)
+    }
 
     var norm_dataset = {
         insert_before: [],
@@ -277,7 +290,67 @@ function test_curd(
     for (let query of dataset.query_after_update) {
         norm_dataset.query_after_update.push({_id:query._id, a:query.a});
     }
-    _test_curd(db, false, null, norm_dataset, dim, sim)
-    _test_curd(db, true, null, norm_dataset, dim, sim)
-    _test_curd(db, true, "SQ8", norm_dataset, dim, sim)
+    _test_curd(db, type, false, null, norm_dataset, dim, sim)
+    _test_curd(db, type, true, null, norm_dataset, dim, sim)
+    for (let quantizer of quantizers) {
+        _test_curd(db, type, true, quantizer, norm_dataset, dim, sim)
+    }
+}
+
+function waitBuildDone(coll, indexName, timeout) {
+    var waitTime = timeout;
+    while (waitTime > 0 || timeout < 0) {
+        var res = coll.aggregate([
+            {
+                $indexStats: {}
+            },
+            {
+                $match: {
+                    name: indexName
+                }
+            }
+        ]).toArray();
+        assert.eq(res.length, 1);
+        if (res[0].building) {
+            print(tojson(res));
+            print("Index building in progress, waiting for 1s");
+            sleep(1000);
+            if (timeout > 0) {
+                waitTime -= 1;
+                assert(waitTime > 0, "Index building timeout");
+            }
+            continue;
+        }
+        break;
+    }
+}
+
+function testIVFStats(coll, indexName, expectedRecords) {
+    var res = coll.aggregate([
+        {
+            $indexStats: {}
+        },
+        {
+            $match: {
+                name: indexName
+            }
+        }
+    ]).toArray();
+    assert.eq(res.length, 1);
+    assert.eq(res[0]["ivfStats"]["totalRecords"], expectedRecords);
+}
+
+function testHNSWStats(coll, indexName, expectedRecords) {
+    var res = coll.aggregate([
+        {
+            $indexStats: {}
+        },
+        {
+            $match: {
+                name: indexName
+            }
+        }
+    ]).toArray();
+    assert.eq(res.length, 1);
+    assert.eq(res[0]["hnswStats"]["totalRecords"], expectedRecords);
 }

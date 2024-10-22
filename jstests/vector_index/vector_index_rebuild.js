@@ -14,7 +14,7 @@ for(var k=0;k<5;k++) {
     }
     coll.insert(data);
 }
-db.runCommand({
+var cmdRes = db.runCommand({
     createIndexes:"test_rebuild",
     indexes:[{
         key:{a:"vector"},
@@ -25,4 +25,5 @@ db.runCommand({
         }
     }]
 });
+assert(cmdRes.ok === 1, tojson(cmdRes));
 }());

@@ -2718,7 +2718,12 @@ namespace {
                 buildExtraInfo(std::any_cast<std::map<std::string, std::any>>(value), ss);
                 ss << "),";
             } else {
-                MONGO_UNREACHABLE;
+                LOGV2_FATAL(
+                    7000066,
+                    "Invalid type for extra info value",
+                    "key"_attr = key,
+                    "type"_attr = value.type().name()
+                );
             }
         }
     }

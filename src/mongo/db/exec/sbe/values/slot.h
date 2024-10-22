@@ -474,6 +474,9 @@ public:
     static MaterializedRow deserializeForSorter(BufReader& buf,
                                                 const SorterDeserializeSettings& settings);
     void serializeForSorter(BufBuilder& buf) const;
+    void serializeForSorterWithExtraInfo(BufBuilder& buf) const {
+        return serializeForSorter(buf);
+    }
     int memUsageForSorter() const;
     auto getOwned() const {
         auto result = *this;

@@ -381,6 +381,9 @@ public:
     /// members for Sorter
     struct SorterDeserializeSettings {};  // unused
     void serializeForSorter(BufBuilder& buf) const;
+    void serializeForSorterWithExtraInfo(BufBuilder& buf) const {
+        serializeForSorter(buf);
+    }
     static Value deserializeForSorter(BufReader& buf, const SorterDeserializeSettings&);
     int memUsageForSorter() const {
         return getApproximateSize();

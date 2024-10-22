@@ -61,6 +61,10 @@ structs:
         description: Number of candidate documents mongot should consider.
         optional: true
         type: numeric
+      nprobe:
+        description: Number of probes to use in the IVF search.
+        optional: true
+        type: numeric
       filter:
         description: Pre-filter to apply before performing search.
         optional: true

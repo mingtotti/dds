@@ -175,7 +175,7 @@ bool isMultikeyFromPaths(const MultikeyPaths& multikeyPaths) {
                        [](const MultikeyComponents& components) { return !components.empty(); });
 }
 
-SortOptions makeSortOptions(size_t maxMemoryUsageBytes, StringData dbName) {
+SortOptions makeSortOptions(size_t maxMemoryUsageBytes, StringData dbName, bool hasExtraInfo) {
     return SortOptions()
         .TempDir(storageGlobalParams.dbpath + "/_tmp")
         .ExtSortAllowed()
@@ -183,7 +183,8 @@ SortOptions makeSortOptions(size_t maxMemoryUsageBytes, StringData dbName) {
         .UseMemoryPool(true)
         .FileStats(&indexBulkBuilderSSS.sorterFileStats)
         .Tracker(&indexBulkBuilderSSS.sorterTracker)
-        .DBName(dbName.toString());
+        .DBName(dbName.toString())
+        .HasExtraInfo(hasExtraInfo);
 }
 
 MultikeyPaths createMultikeyPaths(const std::vector<MultikeyPath>& multikeyPathsVec) {
@@ -462,7 +463,8 @@ Status SortedDataIndexAccessMethod::removeKeys(OperationContext* opCtx,
     return Status::OK();
 }
 
-Status SortedDataIndexAccessMethod::initializeAsEmpty(OperationContext* opCtx) {
+Status SortedDataIndexAccessMethod::initializeAsEmpty(OperationContext* opCtx,
+                                                      const CollectionPtr& collection) {
     return _newInterface->initAsEmpty(opCtx);
 }
 
@@ -901,7 +903,12 @@ SortedDataIndexAccessMethod::BulkBuilderImpl::Sorter::Settings
 SortedDataIndexAccessMethod::BulkBuilderImpl::_makeSorterSettings() const {
     return std::pair<KeyString::Value::SorterDeserializeSettings,
                      mongo::NullValue::SorterDeserializeSettings>(
-        {_iam->getSortedDataInterface()->getKeyStringVersion()}, {});
+        {
+            _iam->getSortedDataInterface()->getKeyStringVersion(),
+            _iam->keyHasExtraInfo()
+        },
+        {}
+    );
 }
 
 SortedDataIndexAccessMethod::BulkBuilderImpl::Sorter*
@@ -910,14 +917,27 @@ SortedDataIndexAccessMethod::BulkBuilderImpl::_makeSorter(
     StringData dbName,
     boost::optional<StringData> fileName,
     const boost::optional<std::vector<SorterRange>>& ranges) const {
-    return fileName ? Sorter::makeFromExistingRanges(fileName->toString(),
-                                                     *ranges,
-                                                     makeSortOptions(maxMemoryUsageBytes, dbName),
-                                                     BtreeExternalSortComparison(),
-                                                     _makeSorterSettings())
-                    : Sorter::make(makeSortOptions(maxMemoryUsageBytes, dbName),
-                                   BtreeExternalSortComparison(),
-                                   _makeSorterSettings());
+    return fileName ?
+            Sorter::makeFromExistingRanges(
+                    fileName->toString(),
+                    *ranges,
+                    makeSortOptions(
+                            maxMemoryUsageBytes,
+                            dbName,
+                            _iam->keyHasExtraInfo()
+                    ),
+                    BtreeExternalSortComparison(),
+                    _makeSorterSettings()
+            )
+            : Sorter::make(
+                    makeSortOptions(
+                        maxMemoryUsageBytes,
+                        dbName,
+                        _iam->keyHasExtraInfo()
+                    ),
+                    BtreeExternalSortComparison(),
+                    _makeSorterSettings()
+            );
 }
 
 void SortedDataIndexAccessMethod::BulkBuilderImpl::_yield(OperationContext* opCtx,
