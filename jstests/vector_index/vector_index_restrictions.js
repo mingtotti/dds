@@ -1,7 +1,7 @@
 (function() {
     "use strict";
     load('jstests/vector_index/libs/common.js');
-    
+
 function createVectorIndex(collName) {
     return db.runCommand({
                 createIndexes: collName,
@@ -150,6 +150,78 @@ res = db.runCommand({
     }]
 });
 assert.eq(res.code, ErrorCodes.CannotCreateIndex);
+
+// negative dimension
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(-1),
+            similarity: "cosine"
+        }
+    }]
+});
+assert.eq(res.code, 51024);
+
+// no dimension
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            similarity: "cosine"
+        }
+    }]
+});
+assert.eq(res.code, 40414);
+
+// invalid m
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine",
+            m: NumberInt(-10)
+        }
+    }]
+});
+assert.eq(res.code, 51024);
+
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine",
+            m: NumberInt(1024000)
+        }
+    }]
+});
+assert.eq(res.code, 51024);
+
+// invalid efConstruction
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine",
+            m: NumberInt(16),
+            efConstruction: NumberInt(0)
+        }
+    }]
+});
+assert.eq(res.code, 51024);
 
 coll.insertOne({_id: 100, embeddings: [0.06, 0.02, 0.03]});
 coll.insertOne({_id: 101, embeddings: [0.06, 0.02, 0.03, 0.07]});

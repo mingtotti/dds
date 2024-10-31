@@ -57,7 +57,8 @@ structs:
             numDimensions:
                 description: "The dimension of the search index"
                 type: int
-                default: 896
+                optional: false
+                validator: { gte: 1 }
             similarity:
                 description: "The similarity of vectorSearch."
                 type: VectorSimilarity
@@ -70,10 +71,12 @@ structs:
                 description: "Tightly connected with internal dimensionality of the data strongly affects the memory consumption."
                 type: int
                 default: 16
+                validator: { gte: 2, lte: 8192 }
             efConstruction:
                 description: "Controls index search speed/build speed tradeoff."
                 type: int
                 default: 200
+                validator: { gte: 2 }
             normalize:
                 description: "Whether to normalize the vectors before indexing"
                 type: bool
