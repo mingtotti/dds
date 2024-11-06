@@ -60,14 +60,12 @@ REGISTER_DOCUMENT_SOURCE(vectorSearch,
 
 DocumentSourceVectorSearch::DocumentSourceVectorSearch(
     VectorSearchSpec&& request,
-    const boost::intrusive_ptr<ExpressionContext>& expCtx,
-    std::shared_ptr<executor::TaskExecutor> taskExecutor)
+    const boost::intrusive_ptr<ExpressionContext>& expCtx)
     : DocumentSource(kStageName, expCtx),
       _request(std::move(request)),
       _filterExpr(_request.getFilter() ? uassertStatusOK(MatchExpressionParser::parse(
                                              *_request.getFilter(), pExpCtx))
                                        : nullptr),
-      _taskExecutor(taskExecutor),
       _limit(_request.getLimit().coerceToLong()) {
     if (_filterExpr) {
         validateVectorSearchFilter(_filterExpr.get());
@@ -202,6 +200,9 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
         // add stats
         _stats.planSummaryStats.indexesUsed.insert(desc->indexName());
         CollectionQueryInfo::get(coll.getCollection()).notifyOfQuery(pExpCtx->opCtx, coll.getCollection(), _stats.planSummaryStats);
+    } else if (!_collCursor) {
+        AutoGetCollectionForRead coll(pExpCtx->opCtx, pExpCtx->ns);
+        _collCursor = coll->getCursor(pExpCtx->opCtx);
     }
 
     return getNextAfterSetup();
@@ -221,7 +222,7 @@ std::list<intrusive_ptr<DocumentSource>> DocumentSourceVectorSearch::createFromB
 
     // auto serviceContext = expCtx->opCtx->getServiceContext();
     std::list<intrusive_ptr<DocumentSource>> desugaredPipeline = {
-        make_intrusive<DocumentSourceVectorSearch>(std::move(spec), expCtx, nullptr)};
+        make_intrusive<DocumentSourceVectorSearch>(std::move(spec), expCtx)};
 
     return desugaredPipeline;
 }
