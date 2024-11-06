@@ -48,8 +48,7 @@ public:
     static constexpr StringData kStageName = "$vectorSearch"_sd;
 
     DocumentSourceVectorSearch(VectorSearchSpec&& request,
-                               const boost::intrusive_ptr<ExpressionContext>& expCtx,
-                               std::shared_ptr<executor::TaskExecutor> taskExecutor);
+                               const boost::intrusive_ptr<ExpressionContext>& expCtx);
 
     const SpecificStats* getSpecificStats() const final {
         return &_stats;
@@ -70,11 +69,15 @@ public:
         return logic;
     }
 
+    void detachFromOperationContext() override {
+        _collCursor.reset();
+    }
+
     boost::intrusive_ptr<DocumentSource> clone(
         const boost::intrusive_ptr<ExpressionContext>& newExpCtx) const override {
         auto expCtx = newExpCtx ? newExpCtx : pExpCtx;
         return make_intrusive<DocumentSourceVectorSearch>(
-            VectorSearchSpec(_request), expCtx, _taskExecutor);
+            VectorSearchSpec(_request), expCtx);
     }
 
     StageConstraints constraints(Pipeline::SplitState pipeState) const final {
@@ -112,9 +115,6 @@ private:
 
     const std::unique_ptr<MatchExpression> _filterExpr;
 
-    std::shared_ptr<executor::TaskExecutor> _taskExecutor;
-
-    boost::optional<executor::TaskExecutorCursor> _cursor;
     boost::optional<VectorIndexInterface::SearchResult> _results;
     std::unique_ptr<SeekableRecordCursor> _collCursor;
 
