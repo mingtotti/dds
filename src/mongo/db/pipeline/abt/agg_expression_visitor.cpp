@@ -739,6 +739,10 @@ public:
         unsupportedExpression(expr->getOpName());
     }
 
+    void visit(const ExpressionCosineDistance* expr) override final {
+        pushSingleArgFunctionFromTop("cosineDistance");
+    }
+
 private:
     /**
      * Shared logic for $and, $or. Converts each child into an EExpression that evaluates to Boolean

@@ -178,6 +178,7 @@
     CONVERT
     COS
     COSH
+    COSINE_DISTANCE
     DATE_FROM_PARTS
     DATE_FROM_STRING
     DATE_TO_PARTS
@@ -368,7 +369,7 @@
 %nterm <CNode> isoDayOfWeek isoWeek isoWeekYear millisecond minute month second week year
 %nterm <CNode> typeExpression convert toBool toDate toDecimal toDouble toInt toLong
 %nterm <CNode> toObjectId toString type
-%nterm <CNode> abs ceil divide exponent floor ln log logten mod multiply pow round sqrt subtract trunc
+%nterm <CNode> abs ceil divide exponent floor ln log logten mod multiply pow round sqrt subtract trunc cosineDistance
 %nterm <CNode> arrayExps arrayElemAt arrayToObject concatArrays filter first in indexOfArray isArray
 %nterm <std::pair<CNode::Fieldname, CNode>> onErrorArg onNullArg
 %nterm <std::pair<CNode::Fieldname, CNode>> asArg
@@ -1387,6 +1388,9 @@ aggExprAsUserFieldname:
     | IS_ARRAY {
         $$ = UserFieldname{"$isArray"};
     }
+    | COSINE_DISTANCE {
+        $$ = UserFieldname{"$cosineDistance"};
+    }
 ;
 
 // Rules for literal non-terminals.
@@ -1751,7 +1755,7 @@ idAsProjectionPath:
 
 maths:
     add | abs | ceil | divide | exponent | floor | ln | log | logten | mod | multiply | pow | round
-    | sqrt | subtract | trunc
+    | sqrt | subtract | trunc | cosineDistance
 ;
 
 meta:
@@ -1856,6 +1860,12 @@ multiply:
         auto&& others = $expressions;
         auto&& array = $$.objectChildren()[0].second.arrayChildren();
         array.insert(array.end(), others.begin(), others.end());
+    }
+;
+cosineDistance:
+    START_OBJECT COSINE_DISTANCE START_ARRAY expression[expr1] expression[expr2] END_ARRAY END_OBJECT {
+        $$ = CNode{CNode::ObjectChildren{{KeyFieldname::cosineDistance,
+                                          CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
     }
 ;
 pow:

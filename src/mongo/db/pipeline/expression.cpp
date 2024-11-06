@@ -39,6 +39,7 @@
 #include <utility>
 #include <vector>
 
+#include "mongo/db/index/vector_index/space/space_cos.h"
 #include "mongo/bson/bsonmisc.h"
 #include "mongo/bson/bsontypes.h"
 #include "mongo/crypto/fle_crypto.h"
@@ -3450,6 +3451,56 @@ Value ExpressionMultiply::evaluate(const Document& root, Variables* variables) c
 REGISTER_STABLE_EXPRESSION(multiply, ExpressionMultiply::parse);
 const char* ExpressionMultiply::getOpName() const {
     return "$multiply";
+}
+
+/* ----------------------- ExpressionCosineDistance ---------------------------- */
+Value ExpressionCosineDistance::evaluate(const Document& root, Variables* variables) const {
+
+    //check parameter type and length
+    Value lhs = _children[0]->evaluate(root, variables);
+    Value rhs = _children[1]->evaluate(root, variables);
+    if(rhs.getType() != Array || lhs.getType() != Array ){
+        return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                      str::stream() << "$consineDistance only two arrays are supported."));
+    }
+
+    if(lhs.getArrayLength() != rhs.getArrayLength()){
+        return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                      str::stream() << "$consineDistance only arrays of the same length are supported"));
+    }
+
+    // cosineDistance 
+    const vector<Value>& l_array = lhs.getArray();
+    const vector<Value>& r_array = rhs.getArray();
+    
+    vector_index::CosineSpace space(l_array.size());
+    float l_float_arr[l_array.size()];
+    float r_float_arr[r_array.size()];
+
+    for(int i = 0; i < int(l_array.size()); i++){
+        if(StatusWith<Value> s = checkCosineDistanceNumeric(l_array[i],r_array[i]) ; !s.isOK()){
+            return uassertStatusOK(s);
+        } 
+        l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
+        r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+    }
+    float res_val  = space.calcDist(l_float_arr,r_float_arr);
+
+    return Value(static_cast<double>(res_val));
+}
+
+StatusWith<Value> ExpressionCosineDistance::checkCosineDistanceNumeric(Value l_val, Value r_val) const {
+    if (!l_val.numeric() || !r_val.numeric())
+      return Status(ErrorCodes::TypeMismatch,
+                    str::stream() << "$cosineDistance only supports numeric types, not "
+                                  << typeName(l_val.getType()) << typeName(r_val.getType()));
+    return Status::OK();
+}
+
+
+REGISTER_STABLE_EXPRESSION(cosineDistance, ExpressionCosineDistance::parse);
+const char* ExpressionCosineDistance::getOpName() const {
+    return "$cosineDistance";
 }
 
 /* ----------------------- ExpressionIfNull ---------------------------- */

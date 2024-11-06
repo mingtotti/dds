@@ -4512,4 +4512,28 @@ private:
     static constexpr size_t _kCollation = 1;
 };
 
+class ExpressionCosineDistance final : public ExpressionFixedArity<ExpressionCosineDistance, 2>{
+public:
+    explicit ExpressionCosineDistance(ExpressionContext* const expCtx)
+        : ExpressionFixedArity<ExpressionCosineDistance, 2>(expCtx) {}
+
+    ExpressionCosineDistance(ExpressionContext* const expCtx,
+                             ExpressionVector&& children)
+        : ExpressionFixedArity<ExpressionCosineDistance, 2>(
+            expCtx, std::move(children)) {}
+
+    Value evaluate(const Document& root, Variables* variables) const final;
+    const char* getOpName() const final;
+
+    void acceptVisitor(ExpressionMutableVisitor* visitor) final {
+        return visitor->visit(this);
+    }
+
+    void acceptVisitor(ExpressionConstVisitor* visitor) const final {
+        return visitor->visit(this);
+    }
+    StatusWith<Value> checkCosineDistanceNumeric(Value l_val, Value r_val) const;
+};
+
+
 }  // namespace mongo
