@@ -4,6 +4,7 @@ selector:
   roots:
   - jstests/vector_index/*.js
   exclude_files:
+  - jstests/vector_index/*_replicaset_*.js
   - jstests/vector_index/*_trans_*.js
 executor:
   archive:
