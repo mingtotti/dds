@@ -262,11 +262,16 @@ std::list<intrusive_ptr<DocumentSource>> DocumentSourceVectorSearch::createFromB
                                                     elem.embeddedObject());
 
     // check limit
-    uassert(7912700, "$vectorSearch limit must be positive", spec.getLimit().coerceToLong() > 0);
+    uassert(7912700, "$vectorSearch limit must be positive",
+            spec.getLimit().coerceToLong() > 0);
+    uassert(7912703, "$vectorSearch limit must be less than or equal to 1000000",
+            spec.getLimit().coerceToLong() <= 1000000);
     if (spec.getNumCandidates()) {
         uassert(7912701, "$vectorSearch numCandidates must be positive",
                 spec.getNumCandidates()->coerceToLong() > 0);
-        uassert(7912702, "$vectorSearch limit should be less or equal to numCandidates",
+        uassert(7912704, "$vectorSearch numCandidates must be less than or equal to 1000000",
+                spec.getNumCandidates()->coerceToLong() <= 1000000);
+        uassert(7912702, "$vectorSearch limit should be less than or equal to numCandidates",
                 spec.getNumCandidates()->coerceToLong() >= spec.getLimit().coerceToLong());
     }
 

@@ -106,6 +106,105 @@ assert.eq(res.ok, 1);
 expectedData = [{_id: 1}, {_id: 3}, {_id: 2}, {_id: 4}];
 testSearchKnnWithOutSortedID(coll, searchVec, "embeddings", "vector_index", expectedData);
 
+// check limit
+assert.commandFailedWithCode(
+coll.runCommand(
+    "aggregate",
+    {pipeline: [
+        {
+            $vectorSearch: {
+                queryVector: searchVec,
+                path: "embeddings",
+                index: "vector_index",
+                limit: 1000001
+        }
+        },
+        {
+             $project: {_id:1}
+        }
+    ],
+    cursor:{}}
+), 7912703);
+
+assert.commandFailedWithCode(
+coll.runCommand(
+    "aggregate",
+    {pipeline: [
+        {
+            $vectorSearch: {
+                queryVector: searchVec,
+                path: "embeddings",
+                index: "vector_index",
+                limit: 0
+            }
+        },
+        {
+            $project: {_id:1}
+        }
+    ],   
+    cursor:{}}
+), 7912700);
+
+assert.commandFailedWithCode(
+coll.runCommand(
+    "aggregate",
+    {pipeline: [
+        {
+            $vectorSearch: {
+                queryVector: searchVec,
+                path: "embeddings",
+                index: "vector_index",
+                limit: 100,
+                numCandidates: 0
+            }
+        },
+        {
+            $project: {_id:1}
+        }
+    ],
+    cursor:{}}
+), 7912701);
+
+assert.commandFailedWithCode(
+coll.runCommand(
+    "aggregate",
+    {pipeline: [
+        {
+            $vectorSearch: {
+                queryVector: searchVec,
+                path: "embeddings",
+                index: "vector_index",
+                limit: 100,
+                numCandidates: 1000001
+             }
+        },
+        {
+            $project: {_id:1}
+        }
+    ],
+    cursor:{}}
+), 7912704);
+
+assert.commandFailedWithCode(
+coll.runCommand(
+    "aggregate",
+    {pipeline:[
+        {
+            $vectorSearch: {
+                queryVector: searchVec,
+                path: "embeddings",
+                index: "vector_index",
+                limit: 100,
+                numCandidates: 10
+            }
+        },
+        {
+            $project: {_id:1}
+        }
+    ],
+    cursor:{}}
+), 7912702);
+
 // SDBDDS-221 $vectorSearch without numCandidates
 expectedData = [{_id: 1}, {_id: 3}, {_id: 2}, {_id: 4}];
 var res = coll.aggregate([
