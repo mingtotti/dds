@@ -1804,6 +1804,7 @@
                 <compareText text="${installer_command_line_arguments}" value="--userpasswd" logic="contains" />
             </ruleList>
         </setInstallerVariable>
+        <setInstallerVariable name="parameter(enable_rotatelog).ask" value="0" />
         <logMessage text="leave main preInstallationActionList" />
     </preInstallationActionList>
     <parameterList>
@@ -2045,6 +2046,15 @@
                 </throwError>
             </validationActionList>
         </stringParameter>
+        <booleanParameter name="enable_rotatelog">
+            <insertAfter>update_info</insertAfter>
+            <value />
+            <default>true</default>
+            <cliOptionName>enable-rotatelog</cliOptionName>
+            <cliOptionText>${msg(Installer.Parameter.enableRotateLog.description)}</cliOptionText>
+            <explanation>${msg(Installer.Parameter.enableRotateLog.explanation)}</explanation>
+            <description>${msg(Installer.Parameter.enableRotateLog.description)}</description>
+        </booleanParameter>
     </parameterList>
     <readyToInstallActionList>
         <logMessage text="enter main readyToInstallActionList" />
@@ -2362,6 +2372,11 @@
                 <deleteFile path="${limits_conf_file}">
                     <ruleList>
                         <isTrue value="${add_limits_conf_done}" />
+                    </ruleList>
+                </deleteFile>
+                <deleteFile path="${cron_conf_file}">
+                    <ruleList>
+                        <isTrue value="${add_cron_conf_done}" />
                     </ruleList>
                 </deleteFile>
                 <deleteFile path="${upgrade_copy_dir}">
