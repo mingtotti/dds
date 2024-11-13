@@ -478,6 +478,7 @@ public:
     void visit(const ExpressionTsSecond* expr) final {}
     void visit(const ExpressionTsIncrement* expr) final {}
     void visit(const ExpressionCosineDistance* expr) final {}
+    void visit(const ExpressionInnerProductDistance* expr) final {}
     void visit(const ExpressionInternalKeyStringValue* expr) final {}
 
 private:
@@ -713,6 +714,7 @@ public:
     void visit(const ExpressionTsSecond* expr) final {}
     void visit(const ExpressionTsIncrement* expr) final {}
     void visit(const ExpressionCosineDistance* expr) final {}
+    void visit(const ExpressionInnerProductDistance* expr) final {}
     void visit(const ExpressionInternalKeyStringValue* expr) final {}
 
 private:
@@ -3082,6 +3084,9 @@ public:
         unsupportedExpression(expr->getOpName());
     }
 
+    void visit(const ExpressionInnerProductDistance* expr) final {
+        unsupportedExpression(expr->getOpName());
+    }
 
 private:
     /**

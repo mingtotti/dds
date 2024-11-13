@@ -4535,5 +4535,28 @@ public:
     StatusWith<Value> checkCosineDistanceNumeric(Value l_val, Value r_val) const;
 };
 
+class ExpressionInnerProductDistance final : public ExpressionFixedArity<ExpressionInnerProductDistance, 2>{
+public:
+    explicit ExpressionInnerProductDistance(ExpressionContext* const expCtx)
+        : ExpressionFixedArity<ExpressionInnerProductDistance, 2>(expCtx) {}
+
+    ExpressionInnerProductDistance(ExpressionContext* const expCtx,
+                             ExpressionVector&& children)
+        : ExpressionFixedArity<ExpressionInnerProductDistance, 2>(
+            expCtx, std::move(children)) {}
+
+    Value evaluate(const Document& root, Variables* variables) const final;
+    const char* getOpName() const final;
+
+    void acceptVisitor(ExpressionMutableVisitor* visitor) final {
+        return visitor->visit(this);
+    }
+
+    void acceptVisitor(ExpressionConstVisitor* visitor) const final {
+        return visitor->visit(this);
+    }
+    StatusWith<Value> checkInnerProductDistanceNumeric(Value l_val, Value r_val) const;
+};
+
 
 }  // namespace mongo

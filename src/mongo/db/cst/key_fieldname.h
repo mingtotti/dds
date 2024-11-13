@@ -127,6 +127,7 @@ namespace mongo {
     ENUMIFY(monthArg)            \
     ENUMIFY(multiply)            \
     ENUMIFY(cosineDistance)      \
+    ENUMIFY(innerProductDistance)\
     ENUMIFY(ne)                  \
     ENUMIFY(norExpr)             \
     ENUMIFY(notExpr)             \

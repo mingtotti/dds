@@ -743,6 +743,9 @@ public:
         pushSingleArgFunctionFromTop("cosineDistance");
     }
 
+    void visit(const ExpressionInnerProductDistance* expr) override final {
+        pushSingleArgFunctionFromTop("innerProductDistance");
+    }
 private:
     /**
      * Shared logic for $and, $or. Converts each child into an EExpression that evaluates to Boolean

@@ -90,6 +90,7 @@ class ExpressionMod;
 class ExpressionMonth;
 class ExpressionMultiply;
 class ExpressionCosineDistance;
+class ExpressionInnerProductDistance;
 class ExpressionNot;
 class ExpressionObject;
 class ExpressionOr;
@@ -254,6 +255,7 @@ public:
     virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionMod>) = 0;
     virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionMultiply>) = 0;
     virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionCosineDistance>) = 0;
+    virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionInnerProductDistance>) = 0;
     virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionNot>) = 0;
     virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionObject>) = 0;
     virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionOr>) = 0;
@@ -437,6 +439,7 @@ struct SelectiveConstExpressionVisitorBase : public ExpressionConstVisitor {
     void visit(const ExpressionMod*) override {}
     void visit(const ExpressionMultiply*) override {}
     void visit(const ExpressionCosineDistance*) override {}
+    void visit(const ExpressionInnerProductDistance*) override {}
     void visit(const ExpressionNot*) override {}
     void visit(const ExpressionObject*) override {}
     void visit(const ExpressionOr*) override {}

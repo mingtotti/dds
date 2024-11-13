@@ -215,6 +215,7 @@
     INDEX_OF_ARRAY
     INDEX_OF_BYTES
     INDEX_OF_CP
+    INNERPRODUCT_DISTANCE
     INT_NEGATIVE_ONE "-1 (int)"
     INT_ONE "1 (int)"
     INT_ZERO "zero (int)"
@@ -369,7 +370,7 @@
 %nterm <CNode> isoDayOfWeek isoWeek isoWeekYear millisecond minute month second week year
 %nterm <CNode> typeExpression convert toBool toDate toDecimal toDouble toInt toLong
 %nterm <CNode> toObjectId toString type
-%nterm <CNode> abs ceil divide exponent floor ln log logten mod multiply pow round sqrt subtract trunc cosineDistance
+%nterm <CNode> abs ceil divide exponent floor ln log logten mod multiply pow round sqrt subtract trunc cosineDistance innerProductDistance
 %nterm <CNode> arrayExps arrayElemAt arrayToObject concatArrays filter first in indexOfArray isArray
 %nterm <std::pair<CNode::Fieldname, CNode>> onErrorArg onNullArg
 %nterm <std::pair<CNode::Fieldname, CNode>> asArg
@@ -1391,6 +1392,9 @@ aggExprAsUserFieldname:
     | COSINE_DISTANCE {
         $$ = UserFieldname{"$cosineDistance"};
     }
+    | INNERPRODUCT_DISTANCE {
+        $$ = UserFieldname{"$innerProductDistance"};
+    }
 ;
 
 // Rules for literal non-terminals.
@@ -1755,7 +1759,7 @@ idAsProjectionPath:
 
 maths:
     add | abs | ceil | divide | exponent | floor | ln | log | logten | mod | multiply | pow | round
-    | sqrt | subtract | trunc | cosineDistance
+    | sqrt | subtract | trunc | cosineDistance | innerProductDistance
 ;
 
 meta:
@@ -1865,6 +1869,12 @@ multiply:
 cosineDistance:
     START_OBJECT COSINE_DISTANCE START_ARRAY expression[expr1] expression[expr2] END_ARRAY END_OBJECT {
         $$ = CNode{CNode::ObjectChildren{{KeyFieldname::cosineDistance,
+                                          CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
+    }
+;
+innerProductDistance:
+    START_OBJECT INNERPRODUCT_DISTANCE START_ARRAY expression[expr1] expression[expr2] END_ARRAY END_OBJECT {
+        $$ = CNode{CNode::ObjectChildren{{KeyFieldname::innerProductDistance,
                                           CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
     }
 ;
