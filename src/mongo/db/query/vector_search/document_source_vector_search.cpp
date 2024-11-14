@@ -264,6 +264,10 @@ std::list<intrusive_ptr<DocumentSource>> DocumentSourceVectorSearch::createFromB
         uassert(7912702, "$vectorSearch limit should be less than or equal to numCandidates",
                 spec.getNumCandidates()->coerceToLong() >= spec.getLimit().coerceToLong());
     }
+    if (spec.getNprobe()) {
+        uassert(7912705, "$vectorSearch nprobe must be positive",
+                spec.getNprobe()->coerceToLong() > 0);
+    }
 
     // auto serviceContext = expCtx->opCtx->getServiceContext();
     std::list<intrusive_ptr<DocumentSource>> desugaredPipeline = {

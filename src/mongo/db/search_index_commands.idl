@@ -79,7 +79,7 @@ structs:
                 description: "The number of training vectors."
                 type: int
                 default: 0
-                validator: { gte: 0 }
+                validator: { gte: 0, lte: 1000000 }
 
     VectorSearchDefinition:
         description: "The complete definition of a vector index"

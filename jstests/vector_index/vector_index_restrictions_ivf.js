@@ -107,6 +107,27 @@ assert.eq(res.ok, 1);
 expectedData = [{_id: 1}, {_id: 3}, {_id: 2}, {_id: 4}];
 testSearchKnnWithOutSortedID(coll, searchVec, "embeddings", "vector_index", expectedData);
 
+// check nprobe
+assert.commandFailedWithCode(
+coll.runCommand(
+    "aggregate",
+    {pipeline: [
+        {
+            $vectorSearch: {
+                queryVector: searchVec,
+                path: "embeddings",
+                index: "vector_index",
+                limit: 100,
+                nprobe: NumberInt(-1)
+            }
+        },
+        {
+             $project: {_id:1}
+        }
+    ],
+    cursor:{}}
+), 7912705);
+
 // invalid nlist
 res = db.runCommand({
     createIndexes: collName,
@@ -152,6 +173,22 @@ res = db.runCommand({
             m: NumberInt(16),
             type: "IVF",
             ivfOptions: {trainSize: NumberInt(-1)}
+        }
+    }]
+});
+assert.eq(res.code, 51024);
+
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine",
+            m: NumberInt(16),
+            type: "IVF",
+            ivfOptions: {trainSize: NumberInt(1000001)}
         }
     }]
 });
