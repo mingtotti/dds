@@ -185,7 +185,7 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
                 auto definition = vectorAccessMethod->getDefinition();
                 // generate query vector
                 const std::vector<double>& origVec = _request.getQueryVector();
-                auto res = vectorAccessMethod->generateVector(origVec);
+                auto res = vectorAccessMethod->generateVector(origVec, true, false);
                 uassert(res.getStatus().code(),
                         str::stream() << "Failed to generate vector from BSON object: "
                                       << res.getStatus().reason(),

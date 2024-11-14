@@ -100,11 +100,11 @@ public:
         boost::optional<RecordId> id
     ) override {}
 
-    virtual void save(
+    virtual void flushCache(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
     ) override;
-    virtual void saveStats(
+    virtual void flushStats(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
     ) override {}
@@ -113,11 +113,6 @@ public:
         return true;
     }
     virtual Status loadCache(
-        OperationContext* opCtx,
-        const std::unique_ptr<SortedDataInterface> &interface
-    ) override;
-
-    virtual void truncate(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
     ) override;
@@ -131,12 +126,6 @@ public:
     }
 
     virtual bool isCacheEmpty() const override;
-    virtual void getStats(OperationContext* opCtx, MutableDocument& res) override;
-    virtual bool validateExtraKey(
-        const KeyString::Value& keyString,
-        IndexExtraValidateResult* result,
-        bool firstPass
-    ) const override;
 
     virtual bool keyHasExtraInfo() const override {
         return true;
@@ -149,9 +138,15 @@ public:
     void rollbackForUpdatedIDMap(const HNSWNodeIDMap& updatedIDMap);
 
 protected:
-    virtual Status _loadMetadataImpl(
+    virtual void _truncateImpl(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
+    ) override;
+
+    virtual Status _loadMetadataImpl(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface,
+        std::map<std::string, std::any>& quantizerInfo
     ) override;
 
     virtual Status _prepareAsEmptyImpl(
@@ -166,8 +161,26 @@ protected:
         const CollectionPtr& collection
     ) override;
 
+    virtual Status _saveMetadataImpl(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        const CollectionPtr& collection,
+        const std::map<std::string, std::any>& quantizerInfo
+    ) override;
+
+    virtual void _getStatsImpl(
+        OperationContext* opCtx,
+        MutableDocument& res
+    ) override;
+
+    virtual bool _validateExtraKeyImpl(
+        const KeyString::Value& keyString,
+        IndexExtraValidateResult* result,
+        bool firstPass
+    ) const override;
+
     std::unique_ptr<HNSWIndex> _createIndex(const VectorSearchDefinition& definition);
-    void _saveMetadata(OperationContext* opCtx);
+    void _saveIndexMetadata(OperationContext* opCtx);
     Status _loadMetadata(OperationContext* opCtx);
     Status _loadIndexMetadata(
         const std::map<std::string, std::any>& hnswExtraInfo,
@@ -200,6 +213,8 @@ protected:
 
     std::shared_mutex _writeLock;
     mutable std::shared_mutex _readLock;
+
+    std::map<std::string, std::any> _quantizerInfo;
 };
 
 }  // namespace mongo

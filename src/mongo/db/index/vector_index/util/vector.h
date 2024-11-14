@@ -30,6 +30,7 @@
 #pragma once
 
 #include "mongo/base/error_codes.h"
+#include "mongo/bson/util/builder.h"
 #include "mongo/util/assert_util.h"
 #include "mongo/db/index/vector_index/util/scalar.h"
 #include <memory>
@@ -113,6 +114,17 @@ public:
         dassert(index < _dim);
         ((T*)(_data))[index] = value;
     }
+
+    void setRawData(void* data) {
+        memcpy(_data, data, _dim * getScalarSize(_type));
+    }
+
+public:
+    struct SorterDeserializeSettings {};
+
+     void serializeForSorter(BufBuilder& buf) const {
+        buf.appendBuf(_data, _dim * getScalarSize(_type));
+     }
 
 protected:
     VectorView(ScalarType type, size_t dim)
@@ -245,6 +257,10 @@ public:
         _dim = dim;
         _dataSize = newDataSize;
         _data = _ownedData.get();
+    }
+
+    bool isValid() const {
+        return _data != nullptr;
     }
 
 protected:

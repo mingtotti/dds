@@ -29,9 +29,13 @@
 
 #pragma once
 
+#include "mongo/db/exec/document_value/document.h"
 #include "mongo/db/index/vector_index/util/hardware.h"
 #include "mongo/db/index/vector_index/util/vector.h"
 #include "mongo/db/index/vector_index/space/space.h"
+#include "mongo/db/index/vector_index/vector_index_trainer.h"
+#include "mongo/db/storage/sorted_data_interface.h"
+#include <any>
 
 namespace mongo {
 namespace vector_index {
@@ -53,31 +57,31 @@ public:
 
     virtual ~QuantizerInterface() = default;
 
-    virtual ScalarType getType() const {
+    ScalarType getType() const {
         return _type;
     }
 
-    virtual size_t getDim() const {
+    size_t getDim() const {
         return _dim;
     }
 
-    virtual size_t getSize() const {
+    size_t getSize() const {
         return _size;
     }
 
-    virtual ScalarType getQuantizedType() const {
+    ScalarType getQuantizedType() const {
         return _quantizedType;
     }
 
-    virtual size_t getQuantizedDim() const {
+    size_t getQuantizedDim() const {
         return _quantizedDim;
     }
 
-    virtual size_t getQuantizedSize() const {
+    size_t getQuantizedSize() const {
         return _quantizedSize;
     }
 
-    virtual void encode(Vector& vector) const {
+    void encode(Vector& vector) const {
         dassert(vector.getType() == _type);
         dassert(vector.getDim() == _dim);
         if (_canEncodeOnSelf()) {
@@ -90,8 +94,150 @@ public:
         }
     }
 
+    void encode(Vector& vector, Vector& quantized) const {
+        dassert(vector.getType() == _type);
+        dassert(vector.getDim() == _dim);
+        dassert(quantized.getType() == _quantizedType);
+        dassert(quantized.getDim() == _quantizedDim);
+        _encode(vector.getRawData(), quantized.getRawData());
+    }
+
     virtual float fixup(float dist) {
         return dist;
+    }
+
+    virtual Status train(
+        const VectorIndexInterface& interface,
+        const CollectionPtr& collection,
+        size_t trainSize,
+        OperationContext* opCtx
+    ) {
+        return Status::OK();
+    }
+
+    virtual Status initAsEmpty(
+        const VectorIndexInterface& interface,
+        const CollectionPtr& collection,
+        OperationContext* opCtx
+    ) {
+        return Status::OK();
+    }
+
+    virtual StatusWith<std::map<std::string, std::any>>
+    saveMetadata(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface
+    ) const {
+        static const std::map<std::string, std::any> empty;
+        return empty;
+    }
+
+    virtual Status loadMetadata(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface,
+        const std::map<std::string, std::any>& info
+    ) {
+        return Status::OK();
+    }
+
+    virtual void reset() {
+    }
+
+    virtual void getStats(
+        OperationContext* opCtx,
+        MutableDocument& res) {
+    }
+
+    virtual bool validateExtraKey(
+        const KeyString::Value& keyString,
+        bool firstPass,
+        bool& knownKey
+    ) const {
+        knownKey = false;
+        return false;
+    }
+
+    virtual bool isSymDistCalc() const {
+        return true;
+    }
+
+    typedef float (*FIXUP_FUNC)(
+        std::unique_ptr<SpaceInterface>&,
+        QuantizerInterface&,
+        float
+    );
+
+    static inline float fixupWithDequantize(
+        std::unique_ptr<SpaceInterface>& space,
+        QuantizerInterface& quantizer,
+        float dist
+    ) {
+        return space->fixup(quantizer.fixup(dist));
+    }
+
+    static inline float fixupWithoutDequantize(
+        std::unique_ptr<SpaceInterface>& space,
+        QuantizerInterface& quantizer,
+        float dist
+    ) {
+        return space->fixup(dist);
+    }
+
+    class SpaceQuantized : public SpaceInterface {
+    public:
+        SpaceQuantized(
+            QuantizerInterface& quantizer,
+            VectorSimilarityEnum similarity,
+            VectorHardwareSupport support
+        ) : SpaceInterface(quantizer.getQuantizedType(), quantizer.getQuantizedDim()),
+            _quantizer(quantizer),
+            _space(SpaceFactory::createSpace(
+                quantizer.getQuantizedType(),
+                similarity,
+                quantizer.getQuantizedDim(),
+                support
+            )) {
+            if (_space->needDequantize()) {
+                _fixupFunc = fixupWithDequantize;
+            } else {
+                _fixupFunc = fixupWithoutDequantize;
+            }
+        }
+
+        virtual ~SpaceQuantized() = default;
+
+        virtual VectorSimilarityEnum getSimilarity() const override {
+            return _space->getSimilarity();
+        }
+
+        virtual inline float toScore(float dist) override {
+            return _space->toScore(dist);
+        }
+
+        virtual inline float fixup(float dist) override {
+            return _fixupFunc(_space, _quantizer, dist);
+        }
+
+        virtual inline bool needDequantize() const override {
+            return false;
+        }
+
+    protected:
+        virtual inline float _calcDist(const void* pVect1, const void* pVect2) override {
+            return _space->calcDistWithoutFixup(pVect1, pVect2);
+        }
+
+    protected:
+        QuantizerInterface& _quantizer;
+        std::unique_ptr<SpaceInterface> _space;
+        FIXUP_FUNC _fixupFunc;
+    };
+
+    virtual std::unique_ptr<SpaceInterface> createSpace(
+        VectorSimilarityEnum similarity,
+        VectorHardwareSupport support
+    ) {
+        return std::make_unique<SpaceQuantized>(*this, similarity, support);
     }
 
 protected:
@@ -105,74 +251,6 @@ protected:
     size_t _size;
     size_t _quantizedDim;
     size_t _quantizedSize;
-};
-
-typedef float (*FIXUP_FUNC)(
-    std::unique_ptr<SpaceInterface>&,
-    QuantizerInterface&,
-    float
-);
-
-inline float fixupWithDequantize(
-    std::unique_ptr<SpaceInterface>& space,
-    QuantizerInterface& quantizer,
-    float dist
-) {
-    return space->fixup(quantizer.fixup(dist));
-}
-
-inline float fixupWithoutDequantize(
-    std::unique_ptr<SpaceInterface>& space,
-    QuantizerInterface& quantizer,
-    float dist
-) {
-    return space->fixup(dist);
-}
-
-class SpaceQuantized : public SpaceInterface {
-public:
-    SpaceQuantized(
-        QuantizerInterface& quantizer,
-        VectorSimilarityEnum similarity,
-        VectorHardwareSupport support
-    ) : SpaceInterface(quantizer.getQuantizedType(), quantizer.getQuantizedDim()),
-        _quantizer(quantizer),
-        _space(SpaceFactory::createSpace(
-            quantizer.getQuantizedType(),
-            similarity,
-            quantizer.getQuantizedDim(),
-            support
-        )) {
-        if (_space->needDequantize()) {
-            _fixupFunc = fixupWithDequantize;
-        } else {
-            _fixupFunc = fixupWithoutDequantize;
-        }
-    }
-
-    virtual ~SpaceQuantized() = default;
-
-    virtual inline float toScore(float dist) override {
-        return _space->toScore(dist);
-    }
-
-    virtual inline float fixup(float dist) override {
-        return _fixupFunc(_space, _quantizer, dist);
-    }
-
-    virtual inline bool needDequantize() const override {
-        return false;
-    }
-
-protected:
-    virtual inline float _calcDist(const void* pVect1, const void* pVect2) override {
-        return _space->calcDistWithoutFixup(pVect1, pVect2);
-    }
-
-protected:
-    QuantizerInterface& _quantizer;
-    std::unique_ptr<SpaceInterface> _space;
-    FIXUP_FUNC _fixupFunc;
 };
 
 } // namespace vector_index

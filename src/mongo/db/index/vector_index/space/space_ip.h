@@ -42,6 +42,10 @@ public:
 
     virtual ~InnerProductSpaceInterface() = default;
 
+    virtual VectorSimilarityEnum getSimilarity() const override {
+        return VectorSimilarityEnum::DOT_PRODUCT;
+    }
+
     virtual inline float toScore(float dist) override {
         return (2.0 - dist) / 2.0;
     }

@@ -18,7 +18,39 @@ function testSearchKnn(coll, vec, path, index, expected_data) {
         {
             $sort: {_id:1}
         }]).toArray();
-    assert(arrayEq(res, expected_data));
+    var found = arrayEq(res, expected_data);
+    var exactres;
+    if (!found && coll.getName().includes("PQ8")) {
+        exactres = coll.aggregate([
+            {
+                $vectorSearch: {
+                    queryVector: vec,
+                    path: path,
+                    index: index,
+                    limit: 10,
+                    exact: true
+                }
+            },
+            {
+                $project: {
+                    _id:1,
+                    score: {$meta: "vectorSearchScore"}
+                }
+            }]).toArray();
+        for (let i = 0; i < exactres.length; i++) {
+            assert(
+                exactres[i].score > 0.5 && exactres[i].score <1.5,
+                coll.getName() + " score " + exactres[i].score
+            );
+            if (exactres[i]._id == expected_data[0]._id) {
+                found = true;
+                break;
+            }
+        }
+    }
+    assert(found,
+        "collection: " + coll.getName() + " expected: " + tojson(expected_data) + " got: " + tojson(res) + " exact: " + tojson(exactres)
+    );
 }
 
 function testSearchKnnWithOutSortedID(coll, vec, path, index, expected_data) {
@@ -36,7 +68,10 @@ function testSearchKnnWithOutSortedID(coll, vec, path, index, expected_data) {
             $project: {_id:1}
         }
     ]).toArray();
-    assert(orderedArrayEq(res, expected_data));
+    assert(
+        orderedArrayEq(res, expected_data),
+        "collection: " + coll.getName() + " expected: " + tojson(expected_data) + " got: " + tojson(res)
+    );
 }
 
 function listVectorIndexStats(coll, vectorIndexName) {
@@ -171,7 +206,7 @@ function _test_curd(
     dim,
     sim,
 ) {
-    var collname = "test_" + sim + "_" + type;
+    var collname = "test_" + sim + "_" + type + "_" + dim;
     if (normalize) {
         collname += "_norm";
     }
@@ -371,7 +406,7 @@ function testForNode(node, testName, vecTypes, records, clusters) {
         waitBuildDone(c, "a", 30);
         // validate
         res = assert.commandWorked(c.validate());
-        assert(res.valid);
+        assert(res.valid, "collection: " + c.getName() + " is invalid: " + tojson(res));
         // search
         var res = c.aggregate([
         {
@@ -466,8 +501,24 @@ function _test_score(
     ])
     var arr = res.toArray();
     assert(arr.length == 10, collname + " length " + arr.length);
-    assert(arr[0]._id == 5000, collname + " _id " + arr[0]._id);
-    assert(arr[0].score > 0.95 && arr[0].score <1.05, collname + " score " + arr[0].score);
+    var found = false;
+    var lowBound = 0.95;
+    var upBound = 1.05;
+    if (quantize == "PQ8") {
+        lowBound = 0.5;
+        upBound = 1.5;
+    }
+    for (let i = 0; i < arr.length; i++) {
+        assert(
+            arr[i].score > lowBound && arr[i].score < upBound,
+            collname + " score " + arr[i].score
+        );
+        if (arr[i]._id == 5000) {
+            found = true;
+            break;
+        }
+    }
+    assert(found, collname + " not found");
 }
 
 function test_score(

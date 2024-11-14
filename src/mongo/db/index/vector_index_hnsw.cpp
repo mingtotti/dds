@@ -58,7 +58,6 @@ struct ChangeForOneIndex {
     VectorIndexHNSW::HNSWNodeIDMap _updatedNodeIDMap;
 };
 
-static const std::string kVectorIndex = "vector_index";
 static const std::string kOplogTimestamp = "oplog_timestamp";
 static const std::string kInnerVersion = "inner_version";
 static const std::string kHNSWExtraInfoField = "hnsw";
@@ -412,6 +411,9 @@ VectorIndexHNSW::createSearchContext(
     const VectorSearchSpec& request,
     long long limit
 ) {
+    if (_quantizer) {
+        _quantizer->encode(query);
+    }
     std::unique_ptr<VectorSearchContext> res(
         new VectorSearchContextHNSW(std::move(query), request, limit)
     );
@@ -477,7 +479,7 @@ VectorIndexHNSW::search(
     return result;
 }
 
-void VectorIndexHNSW::save(
+void VectorIndexHNSW::flushCache(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface
 ) {
@@ -486,7 +488,7 @@ void VectorIndexHNSW::save(
     std::shared_lock<std::shared_mutex> lockRead(_readLock);
     if (_savedVersion == _innerVersion.load()) {
         // save metadata for oplog timestamp
-        _saveMetadata(opCtx);
+        _saveIndexMetadata(opCtx);
         LOGV2_INFO(7000047,
                    "Skip save unchanged HNSW index",
                    "index"_attr = _entry->descriptor()->indexName(),
@@ -504,7 +506,7 @@ void VectorIndexHNSW::save(
     saveIndexData(_index, bulkBuilder, pooledBuilder);
     count = _index->getCurrentElementCount();
 
-    _saveMetadata(opCtx);
+    _saveIndexMetadata(opCtx);
 
     _savedVersion = _innerVersion.load();
     LOGV2_INFO(7000049,
@@ -516,7 +518,8 @@ void VectorIndexHNSW::save(
 
 Status VectorIndexHNSW::_loadMetadataImpl(
     OperationContext* opCtx,
-    const std::unique_ptr<SortedDataInterface> &interface
+    const std::unique_ptr<SortedDataInterface> &interface,
+    std::map<std::string, std::any>& quantizerInfo
 ) {
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
@@ -526,6 +529,7 @@ Status VectorIndexHNSW::_loadMetadataImpl(
     if (!status.isOK()) {
         return status;
     }
+    quantizerInfo = _quantizerInfo;
     return Status::OK();
 }
 
@@ -540,7 +544,7 @@ Status VectorIndexHNSW::loadCache(
     // move to first
     auto keyStringVersion = interface->getKeyStringVersion();
     KeyString::Builder firstKeyStringBuilder(keyStringVersion,
-                                             BSONObj(),
+                                             BSON("" << 0),
                                              Ordering::allAscending(),
                                              KeyString::Discriminator::kExclusiveBefore);
     auto firstKeyString = firstKeyStringBuilder.getValueCopy();
@@ -574,13 +578,12 @@ Status VectorIndexHNSW::loadCache(
     return Status::OK();
 }
 
-void VectorIndexHNSW::truncate(
+void VectorIndexHNSW::_truncateImpl(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface
 ) {
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
-    interface->truncateAll(opCtx).ignore();
     auto index = _createIndex(_definition);
     uassert(ErrorCodes::InternalError, "Out of memory while building hnsw index", index);
     _index.swap(index);
@@ -604,11 +607,24 @@ Status VectorIndexHNSW::_prepareRebuildImpl(
     return Status::OK();
 }
 
+Status VectorIndexHNSW::_saveMetadataImpl(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    const CollectionPtr& collection,
+    const std::map<std::string, std::any>& quantizerInfo
+) {
+    _quantizerInfo = quantizerInfo;
+    return Status::OK();
+}
+
 bool VectorIndexHNSW::isCacheEmpty() const {
     return _index->getCurrentElementCount() == 0;
 }
 
-void VectorIndexHNSW::getStats(OperationContext* opCtx, MutableDocument& res) {
+void VectorIndexHNSW::_getStatsImpl(
+    OperationContext* opCtx,
+    MutableDocument& res
+) {
     std::shared_lock<std::shared_mutex> lockRead(_readLock);
     try {
         BSONObjBuilder builder;
@@ -621,7 +637,7 @@ void VectorIndexHNSW::getStats(OperationContext* opCtx, MutableDocument& res) {
     }
 }
 
-bool VectorIndexHNSW::validateExtraKey(
+bool VectorIndexHNSW::_validateExtraKeyImpl(
     const KeyString::Value& keyString,
     IndexExtraValidateResult* result,
     bool firstPass
@@ -740,13 +756,16 @@ VectorIndexHNSW::_createIndex(const VectorSearchDefinition& definition) {
     );
 }
 
-void VectorIndexHNSW::_saveMetadata(OperationContext* opCtx) {
+void VectorIndexHNSW::_saveIndexMetadata(OperationContext* opCtx) {
     auto engine = opCtx->getServiceContext()->getStorageEngine();
     auto ident = _entry->getIdent();
 
     std::map<std::string, std::any> extraInfoMap;
     extraInfoMap[kHNSWExtraInfoField] = buildIndexMetadata(_index);
     extraInfoMap[kInnerVersion] = std::to_string(_innerVersion.load());
+    if (!_quantizerInfo.empty()) {
+        extraInfoMap[kQuantizerField] = _quantizerInfo;
+    }
 
     auto replCoord = repl::ReplicationCoordinator::get(opCtx);
     auto myLastCommittedOpTime = replCoord->getLastCommittedOpTime();
@@ -757,13 +776,20 @@ void VectorIndexHNSW::_saveMetadata(OperationContext* opCtx) {
         extraInfoMap[kOplogTimestamp] = std::to_string(_oplogTimestamp.asULL());
     }
 
-    engine->getEngine()->alterIdentMetadata(opCtx, ident, _descriptor, kVectorIndex, extraInfoMap, false);
+    engine->getEngine()->alterIdentMetadata(
+        opCtx,
+        ident,
+        _descriptor,
+        kVectorIndexField,
+        extraInfoMap,
+        false
+    );
 }
 
 Status VectorIndexHNSW::_loadMetadata(OperationContext* opCtx) {
     auto engine = opCtx->getServiceContext()->getStorageEngine();
     auto ident = _entry->getIdent();
-    auto res = engine->getEngine()->getExtraInfoFromIdentMetadata(opCtx, ident, kVectorIndex);
+    auto res = engine->getEngine()->getExtraInfoFromIdentMetadata(opCtx, ident, kVectorIndexField);
     if (!res.isOK()) {
         return res.getStatus();
     }
@@ -779,21 +805,29 @@ Status VectorIndexHNSW::_loadMetadata(OperationContext* opCtx) {
         return status;
     }
 
-    auto& savedInnerVersionAny = res.getValue()[kInnerVersion];
-    if (savedInnerVersionAny.type() != typeid(std::string)){
-        return Status(ErrorCodes::InternalError,
-                      str::stream() << "Invalid type of " << kInnerVersion);
+    auto valueRes = getStringFromAnyMap(res.getValue(), kInnerVersion);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
     }
-    auto savedInnerVersion = std::any_cast<std::string>(savedInnerVersionAny);
-    _innerVersion.store(std::stoul(savedInnerVersion));
+    _innerVersion.store(std::stoul(valueRes.getValue()));
 
-    auto& oplogTimestampAny = res.getValue()[kOplogTimestamp];
-    if (oplogTimestampAny.type() != typeid(std::string)){
-        return Status(ErrorCodes::InternalError,
-                      str::stream() << "Invalid type of " << kOplogTimestamp);
+    valueRes = getStringFromAnyMap(res.getValue(), kOplogTimestamp);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
     }
-    auto oplogTimestamp = std::any_cast<std::string>(oplogTimestampAny);
-    _oplogTimestamp = Timestamp(std::stoull(oplogTimestamp));
+    _oplogTimestamp = Timestamp(std::stoull(valueRes.getValue()));
+
+    // quantizer info
+    if (res.getValue().count(kQuantizerField) > 0) {
+        auto& quantizerAny = res.getValue()[kQuantizerField];
+        if (quantizerAny.type() != typeid(std::map<std::string, std::any>)){
+            return Status(
+                ErrorCodes::InternalError,
+                str::stream() << "Invalid type of " << kQuantizerField
+            );
+        }
+        _quantizerInfo = std::any_cast<std::map<std::string, std::any>>(quantizerAny);
+    }
 
     return Status::OK();
 }
@@ -802,79 +836,79 @@ Status VectorIndexHNSW::_loadIndexMetadata(
     const std::map<std::string, std::any>& hnswExtraInfo,
     std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index
 ) {
-    auto valueRes = _getStringFromAnyMap(hnswExtraInfo, kOffsetLevel0);
+    auto valueRes = getStringFromAnyMap(hnswExtraInfo, kOffsetLevel0);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
     index->offsetLevel0_ = std::stoul(valueRes.getValue());
 
-    valueRes = _getStringFromAnyMap(hnswExtraInfo, kMaxElements);
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxElements);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
     index->max_elements_ = std::stoul(valueRes.getValue());
 
-    valueRes = _getStringFromAnyMap(hnswExtraInfo, kCurElementCount);
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kCurElementCount);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
     index->cur_element_count_ = std::stoul(valueRes.getValue());
 
-    valueRes = _getStringFromAnyMap(hnswExtraInfo, kSizeDataPerElement);
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kSizeDataPerElement);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
     index->size_data_per_element_ = std::stoul(valueRes.getValue());
 
-    valueRes = _getStringFromAnyMap(hnswExtraInfo, kLabelOffset);
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kLabelOffset);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
     index->label_offset_ = std::stoul(valueRes.getValue());
 
-    valueRes = _getStringFromAnyMap(hnswExtraInfo, kOffsetData);
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kOffsetData);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
     index->offsetData_ = std::stoul(valueRes.getValue());
 
-    valueRes = _getStringFromAnyMap(hnswExtraInfo, kMaxLevel);
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxLevel);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
     index->maxlevel_ = std::stoul(valueRes.getValue());
 
-    valueRes = _getStringFromAnyMap(hnswExtraInfo, kEnterpointNode);
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kEnterpointNode);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
     index->enterpoint_node_ = std::stoul(valueRes.getValue());
 
-    valueRes = _getStringFromAnyMap(hnswExtraInfo, kMaxM);
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxM);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
     index->maxM_ = std::stoul(valueRes.getValue());
 
-    valueRes = _getStringFromAnyMap(hnswExtraInfo, kMaxM0);
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxM0);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
     index->maxM0_ = std::stoul(valueRes.getValue());
 
-    valueRes = _getStringFromAnyMap(hnswExtraInfo, kM);
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kM);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
     index->M_ = std::stoul(valueRes.getValue());
 
-    valueRes = _getStringFromAnyMap(hnswExtraInfo, kMult);
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kMult);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
     index->mult_ = std::stof(valueRes.getValue());
 
-    valueRes = _getStringFromAnyMap(hnswExtraInfo, kEfConstruction);
+    valueRes = getStringFromAnyMap(hnswExtraInfo, kEfConstruction);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }

@@ -30,7 +30,7 @@
 #pragma once
 
 #include "mongo/base/error_codes.h"
-#include "mongo/db/index/vector_index/space/space_interface.h"
+#include "mongo/db/index/vector_index/space/space.h"
 #include "mongo/db/index/vector_index/util/vector.h"
 #include "mongo/db/index/vector_index/util/matrix.h"
 #include "mongo/util/assert_util.h"
@@ -64,8 +64,33 @@ public:
         bool needStats
     ) : _space(space),
         _numClusters(numClusters),
+        _quantized(true),
         _centroids(space->getType(), numClusters, space->getDim()),
         _isReady(false) {
+        if (needStats) {
+            _stats = std::make_unique<ClusterVersionedStats[]>(_numClusters);
+            uassert(ErrorCodes::InternalError, "Failed to allocate cluster stats", _stats);
+        }
+    }
+
+    Cluster(
+        VectorSimilarityEnum similarity,
+        size_t dimemsion,
+        size_t numClusters,
+        VectorHardwareSupport support,
+        bool needStats
+    ) : _space(nullptr),
+        _numClusters(numClusters),
+        _quantized(false),
+        _centroids(ScalarType::kFloat, numClusters, dimemsion),
+        _isReady(false) {
+        _onwedSpace = SpaceFactory::createSpaceF32(
+            similarity,
+            dimemsion,
+            support
+        );
+        uassert(ErrorCodes::InternalError, "Failed to create similarity space", _onwedSpace);
+        _space = _onwedSpace.get();
         if (needStats) {
             _stats = std::make_unique<ClusterVersionedStats[]>(_numClusters);
             uassert(ErrorCodes::InternalError, "Failed to allocate cluster stats", _stats);
@@ -80,6 +105,10 @@ public:
 
     size_t getNumClusters() const {
         return _numClusters;
+    }
+
+    bool isQuantized() const {
+        return _quantized;
     }
 
     size_t getDim() const {
@@ -116,11 +145,6 @@ public:
 
     void setCentroid(size_t index, const VectorView& vector) {
         _centroids.setRowAsVector(index, vector);
-    }
-
-    void reset() {
-        _centroids.resetZero();
-        _isReady = false;
     }
 
     void reset(size_t numClusters) {
@@ -279,7 +303,9 @@ public:
 
 protected:
     SpaceInterface* _space;
+    std::unique_ptr<SpaceInterface> _onwedSpace;
     size_t _numClusters;
+    bool _quantized;
     Matrix _centroids;
     bool _isReady = false;
     std::unique_ptr<ClusterVersionedStats[]> _stats;

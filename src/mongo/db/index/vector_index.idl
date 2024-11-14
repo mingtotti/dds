@@ -45,3 +45,12 @@ server_parameters:
     set_at: startup
     cpp_class:
       name: InternalVectorHaredwareSupportServerParameter
+
+  internalVectorTrainMaxLoop:
+    cpp_varname: gInternalVectorTrainMaxLoop
+    cpp_vartype: AtomicWord<int32_t>
+    default: 25
+    validator:
+      gte: 0
+    description: 'The max loops for vector index training'
+    set_at: [ startup, runtime ]

@@ -32,6 +32,7 @@
 #include "mongo/db/index/vector_index/util/hardware.h"
 #include "mongo/db/index/vector_index/util/vector.h"
 #include "mongo/db/index/vector_index/distance/distance.h"
+#include "mongo/db/search_index_commands_gen.h"
 
 namespace mongo {
 namespace vector_index {
@@ -45,6 +46,8 @@ public:
     }
 
     virtual ~SpaceInterface() = default;
+
+    virtual VectorSimilarityEnum getSimilarity() const = 0;
 
     ScalarType getType() const {
         return _type;

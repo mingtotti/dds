@@ -41,8 +41,10 @@ enums:
         values:
             HNSW: "HNSW"
             HNSW_SQ8: "HNSW_SQ8"
+            HNSW_PQ8: "HNSW_PQ8"
             IVF: "IVF"
             IVF_SQ8: "IVF_SQ8"
+            IVF_PQ8: "IVF_PQ8"
 
     VectorSimilarity:
         description: "The similarity for vector index"
@@ -80,6 +82,24 @@ structs:
                 type: int
                 default: 0
                 validator: { gte: 0, lte: 1000000 }
+            quantizeCentroids:
+                description: "Whether to quantize the centroids."
+                type: bool
+                optional: true
+
+    PQOptions:
+        description: "The definition of product quantization"
+        fields:
+            m:
+                description: "The number of sub-vectors."
+                type: int
+                default: 8
+                validator: { gte: 1 }
+            trainSize:
+                description: "The number of training vectors."
+                type: int
+                default: 0
+                validator: { gte: 0, lte: 1000000 }
 
     VectorSearchDefinition:
         description: "The complete definition of a vector index"
@@ -104,6 +124,10 @@ structs:
             ivfOptions:
                 description: "The options for IVF index"
                 type: IVFOptions
+                optional: true
+            pqOptions:
+                description: "The options for product quantization"
+                type: PQOptions
                 optional: true
             m:
                 description: "deprecated, see HNSWOptions.m"

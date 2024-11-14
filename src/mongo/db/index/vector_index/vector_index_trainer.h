@@ -34,6 +34,7 @@
 #include "mongo/db/catalog/index_catalog_entry.h"
 #include "mongo/db/index/vector_index/cluster/cluster.h"
 #include "mongo/db/index/vector_index/util/vector.h"
+#include "mongo/db/index/vector_index/util/vector_slicer.h"
 #include "mongo/db/operation_context.h"
 #include "mongo/db/record_id.h"
 
@@ -125,9 +126,11 @@ public:
     TrainContext(
         const VectorIndexInterface& interface,
         const CollectionPtr& collection,
+        bool quantizeRecord,
         OperationContext* opCtx
     ) : _interface(interface),
         _collection(collection),
+        _quantizeRecord(quantizeRecord),
         _opCtx(opCtx) {
     }
 
@@ -207,6 +210,7 @@ public:
 protected:
     const VectorIndexInterface& _interface;
     const CollectionPtr& _collection;
+    bool _quantizeRecord;
     OperationContext* _opCtx;
 };
 
@@ -215,8 +219,9 @@ public:
     FullTrainContext(
         const VectorIndexInterface& interface,
         const CollectionPtr& collection,
+        bool quantizeRecord,
         OperationContext* opCtx
-    ) : TrainContext(interface, collection, opCtx) {
+    ) : TrainContext(interface, collection, quantizeRecord, opCtx) {
     }
 
     virtual ~FullTrainContext() = default;
@@ -230,6 +235,7 @@ protected:
         FullCursorBase(
             const VectorIndexInterface& interface,
             const CollectionPtr& collection,
+            bool quantizeRecord,
             OperationContext* opCtx,
             bool openCursor
         );
@@ -239,6 +245,7 @@ protected:
     protected:
         const VectorIndexInterface& _interface;
         const CollectionPtr& _collection;
+        bool _quantizeRecord;
         OperationContext* _opCtx;
         std::unique_ptr<RecordCursor> _cursor;
         TrainRecord _record;
@@ -249,8 +256,9 @@ protected:
         FullCursor(
             const VectorIndexInterface& interface,
             const CollectionPtr& collection,
+            bool quantizeRecord,
             OperationContext* opCtx
-        ) : FullCursorBase(interface, collection, opCtx, true) {
+        ) : FullCursorBase(interface, collection, quantizeRecord, opCtx, true) {
         }
 
         virtual ~FullCursor() = default;
@@ -271,6 +279,7 @@ protected:
         FullRandomCursor(
             const VectorIndexInterface& interface,
             const CollectionPtr& collection,
+            bool quantizeRecord,
             size_t sampleSize,
             OperationContext* opCtx
         );
@@ -313,6 +322,7 @@ public:
     SampleTrainContext(
         const VectorIndexInterface& interface,
         const CollectionPtr& collection,
+        bool quantizeRecord,
         size_t sampleSize,
         OperationContext* opCtx
     );
@@ -398,7 +408,7 @@ protected:
 
 class VectorIndexTrainer {
 public:
-    static Status trainCluster(
+    static StatusWith<size_t> trainCluster(
         const VectorIndexInterface& interface,
         const CollectionPtr& collection,
         Cluster& cluster,
@@ -406,9 +416,20 @@ public:
         OperationContext* opCtx
     );
 
+    static StatusWith<size_t> trainClusters(
+        const VectorIndexInterface& interface,
+        const CollectionPtr& collection,
+        size_t nList,
+        std::vector<std::unique_ptr<Cluster>>& clusters,
+        VectorSlicer& slicer,
+        size_t trainSize,
+        OperationContext* opCtx
+    );
+
     static std::unique_ptr<TrainContext> createTrainContext(
         const VectorIndexInterface& interface,
         const CollectionPtr& collection,
+        bool quantizeRecord,
         size_t trainSize,
         OperationContext* opCtx
     );

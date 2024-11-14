@@ -709,7 +709,8 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
         }
         if (vsd.getHnswOptions()) {
             if (vsd.getType() != VectorIndexTypeEnum::HNSW &&
-                vsd.getType() != VectorIndexTypeEnum::HNSW_SQ8) {
+                vsd.getType() != VectorIndexTypeEnum::HNSW_SQ8 &&
+                vsd.getType() != VectorIndexTypeEnum::HNSW_PQ8) {
                 return {ErrorCodes::CannotCreateIndex,
                         str::stream() << "Invalid index specification "
                                       << indexSpec << "; '"
@@ -726,7 +727,8 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
             }
         } else if (vsd.getIvfOptions()) {
             if (vsd.getType() != VectorIndexTypeEnum::IVF &&
-                vsd.getType() != VectorIndexTypeEnum::IVF_SQ8) {
+                vsd.getType() != VectorIndexTypeEnum::IVF_SQ8 &&
+                vsd.getType() != VectorIndexTypeEnum::IVF_PQ8) {
                 return {ErrorCodes::CannotCreateIndex,
                         str::stream() << "Invalid index specification "
                                       << indexSpec << "; '"
@@ -742,9 +744,42 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                                       << "' should not have M or efConstruction for IVF index"};
             }
         }
+        if (vsd.getPqOptions()) {
+            if (vsd.getType() != VectorIndexTypeEnum::HNSW_PQ8 &&
+                vsd.getType() != VectorIndexTypeEnum::IVF_PQ8) {
+                return {ErrorCodes::CannotCreateIndex,
+                        str::stream() << "Invalid index specification "
+                                      << indexSpec << "; '"
+                                      << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                      << "' should not have product quantization options for "
+                                      << VectorIndexType_serializer(vsd.getType())
+                                      << " index"};
+            }
+            const auto& options = vsd.getPqOptions().value();
+            int32_t m = options.getM();
+            int32_t dim = vsd.getNumDimensions();
+            if (m < 0) {
+                return {
+                    ErrorCodes::CannotCreateIndex,
+                    str::stream() << "Invalid index specification "
+                                  << indexSpec << "; '"
+                                  << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                  << "' should have non-negative M for product quantization"
+                };
+            } else if (m > dim) {
+                return {
+                    ErrorCodes::CannotCreateIndex,
+                    str::stream() << "Invalid index specification "
+                                  << indexSpec << "; '"
+                                  << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                  << "' should have M less than or equal to the number of dimensions"
+                };
+            }
+        }
         // rewrite HNSW options
         if (vsd.getType() == VectorIndexTypeEnum::HNSW ||
-            vsd.getType() == VectorIndexTypeEnum::HNSW_SQ8) {
+            vsd.getType() == VectorIndexTypeEnum::HNSW_SQ8 ||
+            vsd.getType() == VectorIndexTypeEnum::HNSW_PQ8) {
             HNSWOptions options;
             if (vsd.getHnswOptions()) {
                 options = vsd.getHnswOptions().value();

@@ -53,6 +53,15 @@ public:
     typedef std::priority_queue<std::pair<double, RecordId>> SearchResult;
     typedef stdx::unordered_set<RecordId, RecordId::Hasher> RecordIdSet;
 
+    static const int32_t kMetadataSize = 64 * 1024 * 1024;
+    static const int32_t kIndexMetadataBegin = std::numeric_limits<int32_t>::min();
+    static const int32_t kIndexMetadataEnd = kIndexMetadataBegin + kMetadataSize;
+    static const int32_t kQuantizerMetadataBegin = kIndexMetadataEnd;
+    static const int32_t kQuantizerMetadataEnd = kQuantizerMetadataBegin + kMetadataSize;
+
+    static const std::string kVectorIndexField;
+    static const std::string kQuantizerField;
+
     class VectorSearchContextBase {
     public:
         VectorSearchContextBase(
@@ -164,11 +173,11 @@ public:
         boost::optional<RecordId> id
     ) = 0;
 
-    virtual void save(
+    virtual void flushCache(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
     ) = 0;
-    virtual void saveStats(
+    virtual void flushStats(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
     ) = 0;
@@ -177,64 +186,43 @@ public:
     Status loadMetadata(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
-    ) {
-        _metadataReady = false;
-        auto res = _loadMetadataImpl(opCtx, interface);
-        if (!res.isOK()) {
-            return res;
-        }
-        _metadataReady = true;
-        return Status::OK();
-    }
+    );
 
     virtual Status loadCache(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
     ) = 0;
 
-    virtual void truncate(
+    void truncate(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
-    ) = 0;
+    );
 
     Status prepareAsEmpty(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface>& interface,
         const CollectionPtr& collection
-    ) {
-        _metadataReady = false;
-        auto res = _prepareAsEmptyImpl(opCtx, interface, collection);
-        if (!res.isOK()) {
-            return res;
-        }
-        _metadataReady = true;
-        return Status::OK();
-    }
+    );
 
     Status prepareRebuild(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface>& interface,
         const CollectionPtr& collection
-    ) {
-        _metadataReady = false;
-        auto res = _prepareRebuildImpl(opCtx, interface, collection);
-        if (!res.isOK()) {
-            return res;
-        }
-        _metadataReady = true;
-        return Status::OK();
-    }
+    );
 
     virtual Timestamp getLoadedTimestamp() = 0;
 
     virtual bool needCacheConsist() const = 0;
     virtual bool isCacheEmpty() const = 0;
-    virtual void getStats(OperationContext* opCtx, MutableDocument& res) = 0;
-    virtual bool validateExtraKey(
+    void getStats(
+        OperationContext* opCtx,
+        MutableDocument& res
+    );
+    bool validateExtraKey(
         const KeyString::Value& keyString,
         IndexExtraValidateResult* result,
         bool firstPass
-    ) const = 0;
+    );
     virtual void repairExtraKey(
         OperationContext* opCtx,
         IndexExtraValidateResult* result
@@ -280,10 +268,22 @@ public:
         return _metadataReady;
     }
 
+    static StatusWith<std::string>
+    getStringFromAnyMap(
+        const std::map<std::string, std::any>& map,
+        const std::string& key
+    );
+
 protected:
-    virtual Status _loadMetadataImpl(
+    virtual void _truncateImpl(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
+    ) = 0;
+
+    virtual Status _loadMetadataImpl(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface,
+        std::map<std::string, std::any>& quantizerInfo
     ) = 0;
 
     virtual Status _prepareAsEmptyImpl(
@@ -298,22 +298,29 @@ protected:
         const CollectionPtr& collection
     ) = 0;
 
-    static StatusWith<std::string>
-    _getStringFromAnyMap(
-        const std::map<std::string, std::any>& map,
-        const std::string& key
+    Status _saveMetadata(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        const CollectionPtr& collection
     );
 
-    std::unique_ptr<vector_index::FullTrainContext> _createFullTrainContext(
+    virtual Status _saveMetadataImpl(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
         const CollectionPtr& collection,
-        OperationContext* opCtx
-    );
+        const std::map<std::string, std::any>& quantizerInfo
+    ) = 0;
 
-    std::unique_ptr<vector_index::SampleTrainContext> _createSampleTrainContext(
-        const CollectionPtr& collection,
-        size_t sampleSize,
-        OperationContext* opCtx
-    );
+    virtual void _getStatsImpl(
+        OperationContext* opCtx,
+        MutableDocument& res
+    ) = 0;
+
+    virtual bool _validateExtraKeyImpl(
+        const KeyString::Value& keyString,
+        IndexExtraValidateResult* result,
+        bool firstPass
+    ) const = 0;
 
 protected:
     const IndexCatalogEntry* const _entry;

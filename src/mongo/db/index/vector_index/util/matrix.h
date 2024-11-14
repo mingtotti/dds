@@ -60,6 +60,14 @@ public:
         other._dataSize = 0;
     }
 
+    Matrix(ScalarType type)
+    : _type(type),
+      _rows(0),
+      _cols(0),
+      _rowSize(0),
+      _dataSize(0) {
+    }
+
     ~Matrix() = default;
 
     ScalarType getType() const {
@@ -119,6 +127,18 @@ public:
         setRawRow(index, vector.getRawData());
     }
 
+    template<typename T>
+    T getScalarAs(size_t row, size_t col) const {
+        dassert(row < _rows && col < _cols);
+        return getRowAs<T>(row)[col];
+    }
+
+    template<typename T>
+    void setScalarAs(size_t row, size_t col, T value) {
+        dassert(row < _rows && col < _cols);
+        getRowAs<T>(row)[col] = value;
+    }
+
     void resetZero() {
         memset(_ownedData.get(), 0, _dataSize);
     }
@@ -141,6 +161,14 @@ public:
         _ownedData = std::make_unique<char[]>(_dataSize);
         uassert(ErrorCodes::InternalError, "Failed to allocate matrix", _ownedData);
         resetZero();
+    }
+
+    void release() {
+        _ownedData.reset();
+        _rows = 0;
+        _cols = 0;
+        _rowSize = 0;
+        _dataSize = 0;
     }
 
     void copy(const Matrix& other) {
@@ -176,6 +204,10 @@ public:
             _rowSize = newRowSize;
             _dataSize = rows * newRowSize;
         }
+    }
+
+    bool isValid() const {
+        return _ownedData.get() != nullptr;
     }
 
 protected:

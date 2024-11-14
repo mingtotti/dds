@@ -30,6 +30,7 @@
 #pragma once
 
 #include "mongo/db/index/vector_index/cluster/cluster.h"
+#include "mongo/db/index/vector_index/vector_index_trainer.h"
 
 #include "mongo/db/client.h"
 #include "mongo/util/concurrency/thread_pool.h"
@@ -43,6 +44,7 @@ public:
 
     int _maxThreads = 1;
     int _maxBatchSize = 1000;
+    std::string _name;
 };
 
 class ClusterTrainTaskResult {
@@ -109,17 +111,15 @@ template<typename TASK>
 class ClusterTrainerInterface {
 public:
     ClusterTrainerInterface(
-        Cluster& cluster,
         ClusterTrainTaskResult& result,
         const ClusterTrainerOptions& options
-    ) : _cluster(cluster),
-        _space(*cluster.getSpace()),
-        _result(result),
+    ) : _result(result),
         _onGoingTasks(0),
         _threadPool(_getThreadPoolOptions(options._maxThreads)) {
     }
 
     virtual ~ClusterTrainerInterface() {
+        dassert(!_threadPoolStarted);
         _stopPool();
     }
 
@@ -163,6 +163,35 @@ public:
         _task->addData(vec);
         if (_task->isReady()) {
             _trainTaskParallel(_task);
+        }
+    }
+
+    void trainLoop(
+        std::unique_ptr<TrainContext>& trainContext,
+        const ClusterTrainerOptions& options
+    ) {
+        while (true) {
+            trainContext->getOpCtx()->checkForInterrupt();
+            startTrain();
+            {
+                int count = 0;
+                auto cursor = trainContext->createCursor();
+                while (auto record = cursor->getNext()) {
+                    // check interrupt
+                    ++count;
+                    if (count % options._maxBatchSize == 0) {
+                        trainContext->getOpCtx()->checkForInterrupt();
+                        count = 0;
+                    }
+                    trainParallel(record->getData());
+                }
+            }
+            endTrain();
+            if (canEndLoop()) {
+                endLoop();
+                break;
+            }
+            continueLoop();
         }
     }
 
@@ -240,8 +269,6 @@ protected:
     }
 
 protected:
-    Cluster& _cluster;
-    SpaceInterface& _space;
     std::mutex _mutex;
     std::unique_ptr<TASK> _task;
     ClusterTrainTaskResult& _result;

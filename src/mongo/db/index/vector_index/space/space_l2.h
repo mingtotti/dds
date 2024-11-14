@@ -42,6 +42,10 @@ public:
 
     virtual ~L2SquareSpaceInterface() = default;
 
+    virtual VectorSimilarityEnum getSimilarity() const override {
+        return VectorSimilarityEnum::EUCLIDEAN;
+    }
+
     virtual inline float toScore(float dist) override {
         return 1.0 / (1.0 + dist);
     }

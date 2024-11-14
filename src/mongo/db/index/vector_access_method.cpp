@@ -124,11 +124,13 @@ VectorAccessMethod::VectorAccessMethod(IndexCatalogEntry* btreeState,
     switch(_definition.getType()) {
         case VectorIndexTypeEnum::HNSW:
         case VectorIndexTypeEnum::HNSW_SQ8:
+        case VectorIndexTypeEnum::HNSW_PQ8:
             _index = std::make_shared<VectorIndexHNSW>(_indexCatalogEntry,  _definition);
             uassert(ErrorCodes::InternalError, "Out of memory while building hnsw index", _index);
             break;
         case VectorIndexTypeEnum::IVF:
         case VectorIndexTypeEnum::IVF_SQ8:
+        case VectorIndexTypeEnum::IVF_PQ8:
             _index = std::make_shared<VectorIndexIVF>(_indexCatalogEntry, _definition);
             uassert(ErrorCodes::InternalError, "Out of memory while building ivf index", _index);
             break;
@@ -136,10 +138,11 @@ VectorAccessMethod::VectorAccessMethod(IndexCatalogEntry* btreeState,
             fassert(ErrorCodes::InternalError, "unknown index type");
             break;
     }
+    invariant(_index);
 }
 
 void VectorAccessMethod::onClose(OperationContext* opCtx) {
-    _index->save(opCtx, _newInterface);
+    _index->flushCache(opCtx, _newInterface);
     SortedDataIndexAccessMethod::onClose(opCtx);
 }
 
@@ -249,21 +252,21 @@ Status VectorAccessMethod::onRecovery(OperationContext* opCtx,
 
 void VectorAccessMethod::onFlush(OperationContext* opCtx) {
     if (_index->isMetadataReady()) {
-        _index->save(opCtx, _newInterface);
+        _index->flushCache(opCtx, _newInterface);
     }
     SortedDataIndexAccessMethod::onFlush(opCtx);
 }
 
 void VectorAccessMethod::onBackup(OperationContext* opCtx) {
     if (_index->isMetadataReady()) {
-        _index->save(opCtx, _newInterface);
+        _index->flushCache(opCtx, _newInterface);
     }
     SortedDataIndexAccessMethod::onBackup(opCtx);
 }
 
 void VectorAccessMethod::onCheckpoint(OperationContext* opCtx) {
     if (_index->isMetadataReady()) {
-        _index->saveStats(opCtx, _newInterface);
+        _index->flushStats(opCtx, _newInterface);
     }
     SortedDataIndexAccessMethod::onCheckpoint(opCtx);
 }
@@ -406,6 +409,13 @@ Status VectorAccessMethod::_rebuild(OperationContext* opCtx,
     if (!res.isOK()) {
         return res;
     }
+    static const char* curopMessage = "Index Reuild: scan collection";
+    ProgressMeterHolder progress;
+    {
+        stdx::unique_lock<Client> lk(*opCtx->getClient());
+        progress.set(CurOp::get(opCtx)->setProgress_inlock(curopMessage));
+    }
+    progress->reset(collection->numRecords(opCtx), 3, 1);
     BulkBuilderImpl builder(this, 0, collection->ns().toString());
     auto cursor = collection->getCursor(opCtx);
     int32_t count = 0;
@@ -423,7 +433,9 @@ Status VectorAccessMethod::_rebuild(OperationContext* opCtx,
         if (!res.isOK()) {
             return res;
         }
+        progress->hit(1);
     }
+    progress->finished();
     return builder.commit(opCtx);
 }
 

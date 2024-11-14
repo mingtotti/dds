@@ -34,12 +34,17 @@
 #include "mongo/db/catalog/collection.h"
 #include "mongo/db/index/vector_index_gen.h"
 #include "mongo/db/index/vector_index/cluster/cluster_kmeans_trainer.h"
+#include "mongo/db/index/vector_index/cluster/sliced_cluster_kmeans_trainer.h"
 #include "mongo/db/index/vector_index/space/space.h"
 #include "mongo/db/index/vector_index_interface.h"
 #include "mongo/logv2/log.h"
 
 namespace mongo {
 namespace vector_index {
+
+namespace {
+    static const int kMaxBatchSize = 1000;
+}
 
 bool TrainContext::sampleRecords(
     size_t expectedSampleSize,
@@ -71,7 +76,8 @@ bool TrainContext::sampleRecords(
 
 std::unique_ptr<TrainContext::Cursor>
 FullTrainContext::createCursor() {
-    auto res = std::make_unique<FullCursor>(_interface, _collection, _opCtx);
+    auto res = std::make_unique<FullCursor>(
+        _interface, _collection, _quantizeRecord, _opCtx);
     uassert(ErrorCodes::InternalError, "Failed to create cursor", res);
     return res;
 }
@@ -80,7 +86,8 @@ std::unique_ptr<TrainContext::RandomCursor>
 FullTrainContext::createRandomCursor(
     size_t sampleSize
 ) {
-    auto res = std::make_unique<FullRandomCursor>(_interface, _collection, sampleSize, _opCtx);
+    auto res = std::make_unique<FullRandomCursor>(
+        _interface, _collection, _quantizeRecord, sampleSize, _opCtx);
     uassert(ErrorCodes::InternalError, "Failed to create random cursor", res);
     return res;
 }
@@ -88,10 +95,12 @@ FullTrainContext::createRandomCursor(
 FullTrainContext::FullCursorBase::FullCursorBase(
     const VectorIndexInterface& interface,
     const CollectionPtr& collection,
+    bool quantizeRecord,
     OperationContext* opCtx,
     bool openCursor
 ) : _interface(interface),
     _collection(collection),
+    _quantizeRecord(quantizeRecord),
     _opCtx(opCtx) {
     if (openCursor) {
         _cursor = collection->getCursor(opCtx);
@@ -101,7 +110,8 @@ FullTrainContext::FullCursorBase::FullCursorBase(
 
 bool FullTrainContext::FullCursor::moveNext() {
     while (auto record = _cursor->next()) {
-        auto vec = _interface.generateVector(record->data.toBson());
+        auto vec = _interface.generateVector(
+            record->data.toBson(), true, _quantizeRecord);
         if (!vec.isOK()) {
             if (vec.getStatus().code() != ErrorCodes::TypeMismatch) {
                 uassert(vec.getStatus().code(), vec.getStatus().reason(), false);
@@ -118,10 +128,11 @@ bool FullTrainContext::FullCursor::moveNext() {
 FullTrainContext::FullRandomCursor::FullRandomCursor(
     const VectorIndexInterface& interface,
     const CollectionPtr& collection,
+    bool quantizeRecord,
     size_t sampleSize,
     OperationContext* opCtx
 ) : RandomCursor(sampleSize, (size_t)(collection->getRecordStore()->numRecords(opCtx))),
-    FullCursorBase(interface, collection, opCtx, false) {
+    FullCursorBase(interface, collection, quantizeRecord, opCtx, false) {
     static const double kMaxSampleRatioForRandCursor = 0.05;
     static const long long kMinSampleRecords = 100;
     if (_sampleSize <= _fullSize * kMaxSampleRatioForRandCursor &&
@@ -149,7 +160,8 @@ bool FullTrainContext::FullRandomCursor::_moveNext() {
                 continue;
             }
             tryCount = 0;
-            auto vec = _interface.generateVector(record->data.toBson());
+            auto vec = _interface.generateVector(
+                record->data.toBson(), true, _quantizeRecord);
             if (!vec.isOK()) {
                 if (vec.getStatus().code() != ErrorCodes::TypeMismatch) {
                     uassert(vec.getStatus().code(), vec.getStatus().reason(), false);
@@ -164,7 +176,8 @@ bool FullTrainContext::FullRandomCursor::_moveNext() {
     // try get from samples
     if (!_samples.empty()) {
         const auto& sample = _samples.top();
-        auto vec = _interface.generateVector(std::get<2>(sample));
+        auto vec = _interface.generateVector(
+            std::get<2>(sample), true, _quantizeRecord);
         if (!vec.isOK()) {
             dassert(vec.getStatus().code() != ErrorCodes::TypeMismatch);
             uassert(vec.getStatus().code(), vec.getStatus().reason(), false);
@@ -206,10 +219,11 @@ void FullTrainContext::FullRandomCursor::_fillSamples() {
 SampleTrainContext::SampleTrainContext(
     const VectorIndexInterface& interface,
     const CollectionPtr& collection,
+    bool quantizeRecord,
     size_t sampleSize,
     OperationContext* opCtx
-) : TrainContext(interface, collection, opCtx) {
-    FullTrainContext tx(_interface, _collection, _opCtx);
+) : TrainContext(interface, collection, quantizeRecord, opCtx) {
+    FullTrainContext tx(_interface, _collection, quantizeRecord, _opCtx);
     tx.sampleRecords(
         sampleSize,
         [&](TrainRecord&& record) {
@@ -288,7 +302,7 @@ bool SampleTrainContext::SampleRandomCursor::_moveNext() {
     return false;
 }
 
-Status VectorIndexTrainer::trainCluster(
+StatusWith<size_t> VectorIndexTrainer::trainCluster(
     const VectorIndexInterface& interface,
     const CollectionPtr& collection,
     Cluster& cluster,
@@ -300,7 +314,8 @@ Status VectorIndexTrainer::trainCluster(
     if (trainSize > 0 && trainSize < nList) {
         trainSize = nList;
     }
-    std::unique_ptr<TrainContext> tx = createTrainContext(interface, collection, trainSize, opCtx);
+    std::unique_ptr<TrainContext> tx = createTrainContext(
+        interface, collection, cluster.isQuantized(), trainSize, opCtx);
     dassert(tx);
     LOGV2_INFO(7000077,
                "Start train cluster",
@@ -323,6 +338,7 @@ Status VectorIndexTrainer::trainCluster(
     bool noNeedTrain = false;
     if (choosed == 0) {
         cluster.shrinkNumClusters(1);
+        choosed = 1;
         noNeedTrain = true;
     } else if (choosed < nList) {
         cluster.shrinkNumClusters(choosed);
@@ -338,7 +354,7 @@ Status VectorIndexTrainer::trainCluster(
                    "index"_attr = interface.getDescriptor()->indexName(),
                    "nList"_attr = nList,
                    "choosed"_attr = choosed);
-        return Status::OK();
+        return {choosed};
     }
     LOGV2_INFO(7000080,
                "End choose cluster centroids",
@@ -349,59 +365,137 @@ Status VectorIndexTrainer::trainCluster(
     LOGV2_INFO(7000072,
                "Start training cluster centroids",
                "index"_attr = interface.getDescriptor()->indexName());
-    static const int kMaxBatchSize = 1000;
     ClusterKMeansTrainerOptions options;
     options._maxBatchSize = kMaxBatchSize;
     options._maxThreads = gVectorIndexBuildThreadCount.load();
+    options._maxLoop = gInternalVectorTrainMaxLoop.load();
+    options._name = "TrainCluster-" + interface.getDescriptor()->indexName();
     ClusterKMeansTrainer trainer(cluster, options);
-    while (true) {
-        opCtx->checkForInterrupt();
-        trainer.startTrain();
-        {
-            int count = 0;
-            auto cursor = tx->createCursor();
-            while (auto record = cursor->getNext()) {
-                // check interrupt
-                ++count;
-                if (count % kMaxBatchSize == 0) {
-                    opCtx->checkForInterrupt();
-                    count = 0;
-                }
-                trainer.trainParallel(record->getData());
-            }
-        }
-        trainer.endTrain();
-        if (trainer.canEndLoop()) {
-            trainer.endLoop();
-            break;
-        }
-        auto status = trainer.getCurrentStatus();
-        LOGV2_INFO(7000073,
-                   "End loop training cluster centroids",
-                   "index"_attr = interface.getDescriptor()->indexName(),
-                   "loop"_attr = status._loop,
-                   "maxDist"_attr = status._maxDist,
-                   "totalDist"_attr = status._totalDist);
-        trainer.continueLoop();
-    }
+    trainer.trainLoop(tx, options);
     cluster.setReady(true);
     LOGV2_INFO(7000074,
                "End training cluster",
                "index"_attr = interface.getDescriptor()->indexName());
-    return Status::OK();
+    return {choosed};
+}
+
+StatusWith<size_t> VectorIndexTrainer::trainClusters(
+    const VectorIndexInterface& interface,
+    const CollectionPtr& collection,
+    size_t nList,
+    std::vector<std::unique_ptr<Cluster>>& clusters,
+    VectorSlicer& slicer,
+    size_t trainSize,
+    OperationContext* opCtx
+) {
+    if (MONGO_unlikely(kDebugBuild)) {
+        for (const auto& cluster : clusters) {
+            dassert(!cluster->isReady());
+            dassert(cluster->getNumClusters() == nList);
+        }
+    }
+    if (trainSize > 0 && trainSize < nList) {
+        trainSize = nList;
+    }
+    std::unique_ptr<TrainContext> tx = createTrainContext(
+        interface, collection, false, trainSize, opCtx);
+    dassert(tx);
+    LOGV2_INFO(7000094,
+               "Start train sliced clusters",
+               "index"_attr = interface.getDescriptor()->indexName(),
+               "nList"_attr = nList,
+               "clusters"_attr = clusters.size(),
+               "trainSize"_attr = trainSize);
+
+    // choose centroids
+    size_t choosed = 0;
+    bool isAllSampled = tx->sampleRecords(
+        nList,
+        [&](const vector_index::TrainRecordView& record) {
+            if (choosed < nList) {
+                for (size_t i = 0; i < clusters.size(); ++i) {
+                    auto subVec = slicer.getSlice(i, record.getData());
+                    clusters[i]->setCentroid(choosed, subVec);
+                }
+                ++choosed;
+                return true;
+            }
+            return false;
+        }
+    );
+    bool noNeedTrain = false;
+    if (choosed == 0) {
+        for (auto& clusterPtr : clusters) {
+            clusterPtr->shrinkNumClusters(1);
+        }
+        choosed = 1;
+        noNeedTrain = true;
+    } else if (choosed < nList) {
+        for (auto& clusterPtr : clusters) {
+            clusterPtr->shrinkNumClusters(choosed);
+        }
+        noNeedTrain = true;
+    } else if (isAllSampled) {
+        noNeedTrain = true;
+    }
+
+    if (noNeedTrain) {
+        for (auto& clusterPtr : clusters) {
+            clusterPtr->setReady(true);
+        }
+        LOGV2_INFO(7000095,
+                   "End choose sliced cluster centroids, no enough data to train centroids",
+                   "index"_attr = interface.getDescriptor()->indexName(),
+                   "nList"_attr = nList,
+                   "clusters"_attr = clusters.size(),
+                   "choosed"_attr = choosed);
+        return {choosed};
+    }
+    LOGV2_INFO(7000096,
+               "End choose sliced cluster centroids",
+               "index"_attr = interface.getDescriptor()->indexName(),
+               "nList"_attr = nList,
+               "clusters"_attr = clusters.size());
+
+    // train centroids
+    LOGV2_INFO(7000097,
+               "Start training sliced clusters centroids",
+               "index"_attr = interface.getDescriptor()->indexName(),
+               "clusters"_attr = clusters.size());
+    ClusterKMeansTrainerOptions options;
+    options._maxBatchSize = kMaxBatchSize;
+    options._maxThreads = gVectorIndexBuildThreadCount.load();
+    options._maxLoop = gInternalVectorTrainMaxLoop.load();
+    options._name = "TrainSlicedClusters-" + interface.getDescriptor()->indexName();
+    SlicedClusterKMeansTrainer trainer(
+        clusters,
+        slicer,
+        choosed,
+        slicer.getDim(),
+        options
+    );
+    trainer.trainLoop(tx, options);
+    LOGV2_INFO(7000099,
+               "End training sliced clusters",
+               "index"_attr = interface.getDescriptor()->indexName(),
+               "clusters"_attr = clusters.size());
+    return {choosed};
 }
 
 std::unique_ptr<TrainContext> VectorIndexTrainer::createTrainContext(
     const VectorIndexInterface& interface,
     const CollectionPtr& collection,
+    bool quantizeRecord,
     size_t trainSize,
     OperationContext* opCtx
 ) {
     std::unique_ptr<TrainContext> res;
     if (trainSize == 0) {
-        res = std::make_unique<FullTrainContext>(interface, collection, opCtx);
+        res = std::make_unique<FullTrainContext>(
+            interface, collection, quantizeRecord, opCtx);
     } else {
-        res = std::make_unique<SampleTrainContext>(interface, collection, trainSize, opCtx);
+        res = std::make_unique<SampleTrainContext>(
+            interface, collection, quantizeRecord, trainSize, opCtx);
     }
     uassert(ErrorCodes::InternalError, "Failed to create train context", res);
     return res;

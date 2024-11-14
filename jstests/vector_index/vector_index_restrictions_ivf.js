@@ -194,4 +194,54 @@ res = db.runCommand({
 });
 assert.eq(res.code, 51024);
 
+// invalid pqOptions
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine",
+            m: NumberInt(16),
+            type: "IVF_SQ8",
+            pqOptions: {m: NumberInt(4)}
+        }
+    }]
+});
+assert.eq(res.code, 67);
+
+// pq invalid m
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine",
+            m: NumberInt(16),
+            type: "IVF_PQ8",
+            pqOptions: {m: NumberInt(0)}
+        }
+    }]
+});
+assert.eq(res.code, 51024);
+
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine",
+            m: NumberInt(16),
+            type: "IVF_PQ8",
+            pqOptions: {m: NumberInt(4)}
+        }
+    }]
+});
+assert.eq(res.code, 67);
+
 }());

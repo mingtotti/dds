@@ -365,6 +365,56 @@ res = db.runCommand({
 });
 assert.eq(res.code, 51024);
 
+// invalid pqOptions
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine",
+            m: NumberInt(16),
+            type: "HNSW_SQ8",
+            pqOptions: {m: NumberInt(4)}
+        }
+    }]
+});
+assert.eq(res.code, 67);
+
+// pq invalid m
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine",
+            m: NumberInt(16),
+            type: "HNSW_PQ8",
+            pqOptions: {m: NumberInt(0)}
+        }
+    }]
+});
+assert.eq(res.code, 51024);
+
+res = db.runCommand({
+    createIndexes: collName,
+    indexes:[{
+        key: { embeddings: "vector"},
+        name: "vector_index",
+        vectorSearchDefinition: {
+            numDimensions: NumberInt(3),
+            similarity: "cosine",
+            m: NumberInt(16),
+            type: "HNSW_PQ8",
+            pqOptions: {m: NumberInt(4)}
+        }
+    }]
+});
+assert.eq(res.code, 67);
+
 coll.insertOne({_id: 100, embeddings: [0.06, 0.02, 0.03]});
 coll.insertOne({_id: 101, embeddings: [0.06, 0.02, 0.03, 0.07]});
 

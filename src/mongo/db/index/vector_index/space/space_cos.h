@@ -45,6 +45,10 @@ public:
 
     virtual ~CosineSpaceInterface() = default;
 
+    virtual VectorSimilarityEnum getSimilarity() const override {
+        return VectorSimilarityEnum::COSINE;
+    }
+
     virtual inline float toScore(float dist) override {
         return (2.0 - dist) / 2.0;
     }

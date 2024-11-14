@@ -3,7 +3,7 @@
 load('jstests/vector_index/libs/common.js');
 
 const testName = "vector_index_fcbis";
-const vecTypes = ["HNSW", "HNSW_SQ8", "IVF", "IVF_SQ8"];
+const vecTypes = ["HNSW", "HNSW_SQ8", "HNSW_PQ8", "IVF", "IVF_SQ8", "IVF_PQ8"];
 
 const rst = new ReplSetTest({
     name: testName,

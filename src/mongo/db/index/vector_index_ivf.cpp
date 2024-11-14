@@ -51,9 +51,7 @@ namespace mongo {
 namespace {
 
 static const long long kDefaultNProbe = 8;
-static const int32_t kCentroidBegin = std::numeric_limits<int32_t>::min();
-static const int32_t kCentroidEnd = kCentroidBegin + (64 * 1024 * 1024);
-static const std::string kVectorIndex = "vector_index";
+
 static const std::string kIVFExtraInfoField = "ivf";
 static const std::string kNList = "nlist";
 
@@ -67,6 +65,7 @@ class VectorIndexIVF::VectorSearchContextIVF : public VectorIndexInterface::Vect
 public:
     VectorSearchContextIVF(
         vector_index::Vector &&query,
+        const std::vector<std::pair<int32_t, float>>&& centroids,
         const VectorSearchSpec& request,
         long long limit
     )
@@ -74,7 +73,8 @@ public:
         std::move(query),
         request,
         limit
-    ) {
+    ),
+    _candidateClusters(std::move(centroids)) {
         if (request.getNprobe()) {
             _nProbe = request.getNprobe()->coerceToInt();
         }
@@ -97,18 +97,6 @@ public:
             return _filterSet.count(loc) > 0;
         }
         return false;
-    }
-
-    bool hasCandidateCentroids() const {
-        return !_candidateClusters.empty();
-    }
-
-    void setCandidateCentroids(const std::vector<std::pair<int32_t, float>>&& centroids) {
-        _candidateClusters = std::move(centroids);
-    }
-
-    size_t getNumCandidateCentroids() const {
-        return _candidateClusters.size();
     }
 
     std::vector<int32_t> getFirstSearchBatch(int32_t nprobe) {
@@ -174,13 +162,33 @@ public:
 
 VectorIndexIVF::VectorIndexIVF(const IndexCatalogEntry* entry,
                                const VectorSearchDefinition& definition)
-    : VectorIndexInterface(entry, definition) {
+    : VectorIndexInterface(entry, definition),
+      _quantizeCentroids(true) {
     IVFOptions options;
     if (definition.getIvfOptions()) {
         options = definition.getIvfOptions().get();
     }
     _nList = options.getNlist();
-    _cluster = std::make_unique<vector_index::Cluster>(_space.get(), _nList, true);
+    if (_definition.getType() == VectorIndexTypeEnum::IVF_PQ8) {
+        _quantizeCentroids = false;
+    } else if (options.getQuantizeCentroids()) {
+        _quantizeCentroids = options.getQuantizeCentroids().get();
+    }
+    if (_quantizeCentroids) {
+        _cluster = std::make_unique<vector_index::Cluster>(
+            _space.get(),
+            _nList,
+            true
+        );
+    } else {
+        _cluster = std::make_unique<vector_index::Cluster>(
+            _definition.getSimilarity(),
+            _definition.getNumDimensions(),
+            _nList,
+            gExpectedVectorHardwareSupport,
+            true
+        );
+    }
     uassert(ErrorCodes::InternalError, "failed to create cluster", _cluster);
 }
 
@@ -235,9 +243,23 @@ VectorIndexIVF::createSearchContext(
     const VectorSearchSpec& request,
     long long limit
 ) {
-    std::unique_ptr<VectorSearchContext> res(
-        new VectorSearchContextIVF(std::move(query), request, limit)
-    );
+    std::unique_ptr<VectorSearchContext> res;
+    std::vector<std::pair<int32_t, float>> centroids;
+    if (_quantizer) {
+        if (_quantizeCentroids) {
+            _quantizer->encode(query);
+            centroids = _cluster->getClustersByDist(query);
+        } else {
+            centroids = _cluster->getClustersByDist(query);
+            if (_quantizer->isSymDistCalc()) {
+                _quantizer->encode(query);
+            }
+        }
+    } else {
+        centroids = _cluster->getClustersByDist(query);
+    }
+    res = std::make_unique<VectorSearchContextIVF>(
+        std::move(query), std::move(centroids), request, limit);
     uassert(ErrorCodes::InternalError,
             str::stream() << "Out of memory while creating IVF search context",
             res);
@@ -256,11 +278,6 @@ VectorIndexIVF::search(
     // extract mode
     if (context.isExtract()) {
         nprobe = _nList;
-    }
-    if (!ivfContext.hasCandidateCentroids()) {
-        ivfContext.setCandidateCentroids(std::move(
-            _cluster->getClustersByDist(context.getQueryVector())
-        ));
     }
     auto firstBatch = ivfContext.getFirstSearchBatch(nprobe);
     std::priority_queue<std::pair<float, RecordId>> res;
@@ -286,12 +303,12 @@ VectorIndexIVF::search(
         }
         auto centroid = *next;
         size_t searched = _searchCluster(
-                opCtx,
-                ivfContext,
-                centroid,
-                limit,
-                res,
-                interface
+            opCtx,
+            ivfContext,
+            centroid,
+            limit,
+            res,
+            interface
         );
         if (searched == 0) {
             ivfContext.setClusterDone(centroid);
@@ -322,7 +339,7 @@ void VectorIndexIVF::doGetKeys(
     MultikeyPaths* multikeyPaths,
     boost::optional<RecordId> id
 ) {
-    auto vec = generateVector(obj);
+    auto vec = generateVector(obj, true, _cluster->isQuantized());
     if (!vec.isOK()) {
         if (vec.getStatus().code() == ErrorCodes::TypeMismatch) {
             return;
@@ -337,6 +354,9 @@ void VectorIndexIVF::doGetKeys(
     auto res = _cluster->getNearest(data);
     size_t idx = res.first;
     float dist = res.second;
+    if (!_cluster->isQuantized() && _quantizer) {
+        _quantizer->encode(data);
+    }
     KeyString::PooledBuilder keyString(
         pooledBufferBuilder,
         KeyString::Version::kLatestVersion,
@@ -381,14 +401,14 @@ void VectorIndexIVF::doGetKeys(
     }
 }
 
-void VectorIndexIVF::save(
+void VectorIndexIVF::flushCache(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface
 ) {
     (void)_updateCentroids(opCtx, interface);
 }
 
-void VectorIndexIVF::saveStats(
+void VectorIndexIVF::flushStats(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface
 ) {
@@ -397,11 +417,12 @@ void VectorIndexIVF::saveStats(
 
 Status VectorIndexIVF::_loadMetadataImpl(
     OperationContext* opCtx,
-    const std::unique_ptr<SortedDataInterface> &interface
+    const std::unique_ptr<SortedDataInterface> &interface,
+    std::map<std::string, std::any>& quantizerInfo
 ) {
     auto engine = opCtx->getServiceContext()->getStorageEngine();
     auto ident = _entry->getIdent();
-    auto res = engine->getEngine()->getExtraInfoFromIdentMetadata(opCtx, ident, kVectorIndex);
+    auto res = engine->getEngine()->getExtraInfoFromIdentMetadata(opCtx, ident, kVectorIndexField);
     if (!res.isOK()) {
         return res.getStatus();
     }
@@ -411,11 +432,24 @@ Status VectorIndexIVF::_loadMetadataImpl(
                       str::stream() << "Invalid type of " << kIVFExtraInfoField);
     }
     auto ivfExtraInfo = std::any_cast<std::map<std::string, std::any>>(ivfAny);
-    auto valueRes = _getStringFromAnyMap(ivfExtraInfo, kNList);
+    auto valueRes = getStringFromAnyMap(ivfExtraInfo, kNList);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
     size_t nlist = std::stoul(valueRes.getValue());
+
+    // quantizer info
+    if (res.getValue().count(kQuantizerField) > 0) {
+        auto& quantizerAny = res.getValue()[kQuantizerField];
+        if (quantizerAny.type() != typeid(std::map<std::string, std::any>)){
+            return Status(
+                ErrorCodes::InternalError,
+                str::stream() << "Invalid type of " << kQuantizerField
+            );
+        }
+        quantizerInfo = std::any_cast<std::map<std::string, std::any>>(quantizerAny);
+    }
+
     _cluster->reset(nlist);
     Status status = _loadCentroids(opCtx, interface);
     if (!status.isOK()) {
@@ -435,11 +469,10 @@ Status VectorIndexIVF::loadCache(
     return Status::OK();
 }
 
-void VectorIndexIVF::truncate(
+void VectorIndexIVF::_truncateImpl(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface
 ) {
-    interface->truncateAll(opCtx).ignore();
     _cluster->reset(_nList);
 }
 
@@ -450,11 +483,6 @@ Status VectorIndexIVF::_prepareAsEmptyImpl(
 ) {
     _cluster->shrinkNumClusters(1);
     _cluster->setReady(true);
-    _saveMetadata(opCtx);
-    auto res = _saveCentroids(opCtx, interface);
-    if (!res.isOK()) {
-        return res;
-    }
     LOGV2_INFO(7000093,
                "Prepare IVF index as empty",
                "index"_attr = _entry->descriptor()->indexName());
@@ -480,12 +508,7 @@ Status VectorIndexIVF::_prepareRebuildImpl(
     auto res = vector_index::VectorIndexTrainer::trainCluster(
         *this, collection, *_cluster, trainSize, opCtx);
     if (!res.isOK()) {
-        return res;
-    }
-    _saveMetadata(opCtx);
-    res = _saveCentroids(opCtx, interface);
-    if (!res.isOK()) {
-        return res;
+        return res.getStatus();
     }
     LOGV2_INFO(7000076,
                "End prepare IVF index rebuild",
@@ -493,11 +516,28 @@ Status VectorIndexIVF::_prepareRebuildImpl(
     return Status::OK();
 }
 
+Status VectorIndexIVF::_saveMetadataImpl(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    const CollectionPtr& collection,
+    const std::map<std::string, std::any>& quantizerInfo
+) {
+    auto res = _saveCentroids(opCtx, interface);
+    if (!res.isOK()) {
+        return res;
+    }
+    _saveIndexMetadata(opCtx, quantizerInfo);
+    return Status::OK();
+}
+
 bool VectorIndexIVF::isCacheEmpty() const {
     return false;
 }
 
-void VectorIndexIVF::getStats(OperationContext* opCtx, MutableDocument& res) {
+void VectorIndexIVF::_getStatsImpl(
+    OperationContext* opCtx,
+    MutableDocument& res
+) {
     try {
         BSONObjBuilder builder;
         _cluster->dumpStats(builder);
@@ -509,7 +549,7 @@ void VectorIndexIVF::getStats(OperationContext* opCtx, MutableDocument& res) {
     }
 }
 
-bool VectorIndexIVF::validateExtraKey(
+bool VectorIndexIVF::_validateExtraKeyImpl(
     const KeyString::Value& keyString,
     IndexExtraValidateResult* result,
     bool firstPass
@@ -562,90 +602,21 @@ VectorIndexIVF::createExtraValidateResult() const {
     return res;
 }
 
-bool VectorIndexIVF::_initCentroids(vector_index::TrainContext& context) {
-    dassert(!(_cluster->isReady()));
-    size_t choosed = 0;
-    bool isAllSampled = context.sampleRecords(
-        _nList,
-        [&](const vector_index::TrainRecordView& record) {
-            if (choosed < _nList) {
-                _cluster->setCentroid(choosed++, record.getData());
-                return true;
-            }
-            return false;
-        }
-    );
-    bool noNeedTrain = false;
-    if (choosed == 0) {
-        _cluster->shrinkNumClusters(1);
-        noNeedTrain = true;
-    } else if (choosed < _cluster->getNumClusters()) {
-        _cluster->shrinkNumClusters(choosed);
-        noNeedTrain = true;
-    } else if (isAllSampled) {
-        noNeedTrain = true;
-    }
-    LOGV2_INFO(7000080,
-               "End choose IVF centroids",
-               "index"_attr = _entry->descriptor()->indexName(),
-               "numClusters"_attr = _cluster->getNumClusters());
-    return noNeedTrain;
-}
-
-void VectorIndexIVF::_trainCentroids(vector_index::TrainContext& context) {
-    dassert(!(_cluster->isReady()));
-    LOGV2_INFO(7000072,
-               "Start training centroids for IVF index",
-               "index"_attr = _entry->descriptor()->indexName());
-    static const int kMaxBatchSize = 1000;
-    vector_index::ClusterKMeansTrainerOptions options;
-    options._maxBatchSize = kMaxBatchSize;
-    options._maxThreads = gVectorIndexBuildThreadCount.load();
-    vector_index::ClusterKMeansTrainer trainer(*_cluster, options);
-    while (true) {
-        context.getOpCtx()->checkForInterrupt();
-        trainer.startTrain();
-        {
-            int count = 0;
-            auto cursor = context.createCursor();
-            while (auto record = cursor->getNext()) {
-                // check interrupt
-                ++count;
-                if (count % kMaxBatchSize == 0) {
-                    context.getOpCtx()->checkForInterrupt();
-                    count = 0;
-                }
-                trainer.trainParallel(record->getData());
-            }
-        }
-        trainer.endTrain();
-        if (trainer.canEndLoop()) {
-            trainer.endLoop();
-            break;
-        }
-        auto status = trainer.getCurrentStatus();
-        LOGV2_INFO(7000073,
-                   "End loop training centroids for IVF index",
-                   "index"_attr = _entry->descriptor()->indexName(),
-                   "loop"_attr = status._loop,
-                   "maxDist"_attr = status._maxDist,
-                   "totalDist"_attr = status._totalDist);
-        trainer.continueLoop();
-    }
-    LOGV2_INFO(7000074,
-               "End training centroids for IVF index",
-               "index"_attr = _entry->descriptor()->indexName());
-}
-
-void VectorIndexIVF::_saveMetadata(OperationContext* opCtx) {
+void VectorIndexIVF::_saveIndexMetadata(
+    OperationContext* opCtx,
+    const std::map<std::string, std::any>& quantizerInfo
+) {
     std::map<std::string, std::any> extraInfoMap;
     std::map<std::string, std::any> ivfExtraInfo;
     ivfExtraInfo[kNList] = std::to_string(_cluster->getNumClusters());
     extraInfoMap[kIVFExtraInfoField] = ivfExtraInfo;
+    if (!quantizerInfo.empty()) {
+        extraInfoMap[kQuantizerField] = quantizerInfo;
+    }
 
     auto engine = opCtx->getServiceContext()->getStorageEngine();
     auto ident = _entry->getIdent();
-    engine->getEngine()->alterIdentMetadata(opCtx, ident, _descriptor, kVectorIndex, extraInfoMap, false);
+    engine->getEngine()->alterIdentMetadata(opCtx, ident, _descriptor, kVectorIndexField, extraInfoMap, false);
 }
 
 Status VectorIndexIVF::_saveCentroids(
@@ -663,7 +634,7 @@ Status VectorIndexIVF::_saveCentroids(
             KeyString::Version::kLatestVersion,
             Ordering::allAscending()
         );
-        keyString.appendNumberInt(kCentroidBegin + static_cast<int32_t>(i));
+        keyString.appendNumberInt(kIndexMetadataBegin + static_cast<int32_t>(i));
         // fake record ID
         keyString.appendRecordId(RecordId(i + 1));
         keyString.appendExtraInfo(
@@ -729,7 +700,7 @@ Status VectorIndexIVF::_updateCentroids(
             KeyString::Version::kLatestVersion,
             Ordering::allAscending()
         );
-        keyString.appendNumberInt(kCentroidBegin + static_cast<int32_t>(i));
+        keyString.appendNumberInt(kIndexMetadataBegin + static_cast<int32_t>(i));
         // fake record ID
         keyString.appendRecordId(RecordId(i + 1));
         keyString.appendExtraInfo(
@@ -763,12 +734,12 @@ Status VectorIndexIVF::_loadCentroids(
     dassert(!(_cluster->isReady()));
     BufBuilder keyBuffer;
     auto cursor = interface->newCursor(opCtx, true);
-    cursor->setEndPosition(BSON("" << kCentroidEnd), false);
+    cursor->setEndPosition(BSON("" << kIndexMetadataEnd), false);
     // move to first
     auto keyStringVersion = interface->getKeyStringVersion();
     KeyString::Builder firstKeyStringBuilder(
             keyStringVersion,
-            BSON("" << kCentroidBegin),
+            BSON("" << kIndexMetadataBegin),
             Ordering::allAscending(),
             KeyString::Discriminator::kExclusiveBefore
     );
@@ -823,7 +794,7 @@ VectorIndexIVF::_checkCentroid(const KeyString::Value& keyString) const {
     if (index >= 0) {
         return {std::make_pair(index, nullptr)};
     }
-    index -= kCentroidBegin;
+    index -= kIndexMetadataBegin;
     if (index >= (int32_t)(_cluster->getNumClusters())) {
         return Status(
             ErrorCodes::InternalError,
@@ -857,10 +828,10 @@ size_t VectorIndexIVF::_searchCluster(
     // move to first
     auto keyStringVersion = interface->getKeyStringVersion();
     KeyString::Builder firstKeyStringBuilder(
-            keyStringVersion,
-            BSON("" << index),
-            Ordering::allAscending(),
-            KeyString::Discriminator::kExclusiveBefore
+        keyStringVersion,
+        BSON("" << index),
+        Ordering::allAscending(),
+        KeyString::Discriminator::kExclusiveBefore
     );
     auto firstKeyString = firstKeyStringBuilder.getValueCopy();
     float lowBound = std::numeric_limits<float>::max();
@@ -871,8 +842,8 @@ size_t VectorIndexIVF::_searchCluster(
         if (!context.isFiltered(ks->loc)) {
             auto extraInfo = keyString.getExtraInfo();
             float dist = _space->calcDist(
-                extraInfo.pos(),
-                context.getQueryVector().getRawData()
+                context.getQueryVector().getRawData(),
+                extraInfo.pos()
             );
             if (dist < lowBound) {
                 res.push({dist, ks->loc});

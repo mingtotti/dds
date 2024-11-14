@@ -88,7 +88,7 @@ public:
     virtual ~QuantizerSQ8() = default;
 
 protected:
-    bool _canEncodeOnSelf() const {
+    bool _canEncodeOnSelf() const override {
         return true;
     }
 };

@@ -1580,7 +1580,7 @@ class HierarchicalNSW {
                     s.insert(data[j]);
                     connections_checked++;
                 }
-                assert(s.size() == size);
+                assert((int)s.size() == size);
             }
         }
         if (cur_element_count_ > 1) {

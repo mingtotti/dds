@@ -49,30 +49,21 @@ public:
     int _loop = 0;
     double _maxDist = 0.0;
     double _totalDist = 0.0;
+    size_t _sliceReady = 0;
 };
 
 class ClusterKMeansTrainTaskResult : public ClusterTrainTaskResult {
 public:
-    ClusterKMeansTrainTaskResult(size_t numClusters, size_t dim)
-    : _counts(ScalarType::kUint64, numClusters),
-      _adjusts(ScalarType::kDouble, numClusters, dim) {
+    ClusterKMeansTrainTaskResult(size_t centroids, size_t dimensions)
+    : _counts(ScalarType::kUint64, centroids),
+      _adjusts(ScalarType::kDouble, centroids, dimensions) {
         _counts.resetZero();
         _adjusts.resetZero();
     }
 
     virtual ~ClusterKMeansTrainTaskResult() = default;
 
-    virtual void merge(const ClusterTrainTaskResult& result) override {
-        const ClusterKMeansTrainTaskResult& kmeansResult = dynamic_cast<const ClusterKMeansTrainTaskResult&>(result);
-        for (size_t i = 0; i < _counts.getDim(); ++i) {
-            _counts.getScalarAsRef<uint64_t>(i) += kmeansResult._counts.getScalarAs<uint64_t>(i);
-            double* adjust = _adjusts.getRowAs<double>(i);
-            const double* otherAdjust = kmeansResult._adjusts.getRowAs<double>(i);
-            for (size_t j = 0; j < _adjusts.getCols(); ++j) {
-                adjust[j] += otherAdjust[j];
-            }
-        }
-    }
+    virtual void merge(const ClusterTrainTaskResult& result) override;
 
     virtual void reset() override {
         _counts.resetZero();
@@ -104,11 +95,11 @@ class ClusterKMeansTrainTask : public ClusterTrainTask {
 public:
     ClusterKMeansTrainTask(
         ScalarType type,
-        size_t clusterNum,
+        size_t centroids,
         size_t batch,
-        size_t dim
-    ) : ClusterTrainTask(type, batch, dim, _result),
-        _result(clusterNum, dim) {
+        size_t dimensions
+    ) : ClusterTrainTask(type, batch, dimensions, _result),
+        _result(centroids, dimensions) {
     }
 
     virtual ~ClusterKMeansTrainTask() = default;
@@ -117,27 +108,53 @@ protected:
     ClusterKMeansTrainTaskResult _result;
 };
 
-class ClusterKMeansTrainer : public ClusterTrainerInterface<ClusterKMeansTrainTask> {
-    typedef ClusterTrainerInterface<ClusterKMeansTrainTask> BASE;
-    using BASE::_cluster;
-    using BASE::_space;
+class ClusterKMeansTrainerBase {
+public:
+    ClusterKMeansTrainerBase(
+        ClusterKMeansTrainerOptions options,
+        ScalarType type,
+        size_t centroids,
+        size_t dimensions
+    ) : _options(options),
+        _nextCentroids(type, centroids, dimensions) {
+    }
+
+    virtual ~ClusterKMeansTrainerBase() = default;
+
+    ClusterKMeansTrainerStatus getCurrentStatus() const {
+        return _statusHistory.back();
+    }
+
+protected:
+    ClusterKMeansTrainerOptions _options;
+    Matrix _nextCentroids;
+    std::vector<ClusterKMeansTrainerStatus> _statusHistory;
+};
+
+class ClusterKMeansTrainer :
+    public ClusterKMeansTrainerBase,
+    public ClusterTrainerInterface<ClusterKMeansTrainTask> {
+    typedef ClusterKMeansTrainerBase BASE;
+    typedef ClusterTrainerInterface<ClusterKMeansTrainTask> INTERFACE;
 public:
     ClusterKMeansTrainer(
         Cluster& cluster,
         ClusterKMeansTrainerOptions options
-    ) : BASE(cluster, _result, options),
-        _options(options),
-        _result(cluster.getNumClusters(), cluster.getDim()),
-        _nextCentroids(cluster.getType(), cluster.getNumClusters(), cluster.getDim()) {
+    ) : BASE(
+            options,
+            cluster.getType(),
+            cluster.getNumClusters(),
+            cluster.getDim()
+        ),
+        INTERFACE(_result, options),
+        _cluster(cluster),
+        _space(*cluster.getSpace()),
+        _result(cluster.getNumClusters(), cluster.getDim()) {
     }
 
     virtual ~ClusterKMeansTrainer() {
         // avoid pure virtual function call
-        BASE::_stopPool();
-    }
-
-    ClusterKMeansTrainerStatus getCurrentStatus() const {
-        return _statusHistory.back();
+        INTERFACE::_stopPool();
     }
 
 protected:
@@ -161,93 +178,19 @@ protected:
         _nextCentroids.resetZero();
     }
 
-    virtual void _endTrainImpl() override {
-        for (size_t i = 0; i < _cluster.getNumClusters(); ++i) {
-            uint64_t count = _result.getCounts().getScalarAs<uint64_t>(i);
-            if (count > 0) {
-                VectorView nextCentroid = _nextCentroids.getRowAsVector(i);
-                const double* adjust = _result.getAdjusts().getRowAs<double>(i);
-                switch (nextCentroid.getType()) {
-                    case ScalarType::kFloat:
-                        for (size_t j = 0; j < _cluster.getDim(); ++j) {
-                            nextCentroid.setScalarAs<float>(j, static_cast<float>(adjust[j] / count));
-                        }
-                        break;
-                    case ScalarType::kInt8:
-                        for (size_t j = 0; j < _cluster.getDim(); ++j) {
-                            double value = std::round(adjust[j] / count);
-                            if (value > 127.0) {
-                                value = 127.0;
-                            } else if (value < -127.0) {
-                                value = -127.0;
-                            }
-                            nextCentroid.setScalarAs<int8_t>(j, static_cast<int8_t>(value));
-                        }
-                        break;
-                    default:
-                        MONGO_UNIMPLEMENTED
-                        break;
-                }
-            } else {
-                _nextCentroids.setRawRow(i, _cluster.getCentroidRawData(i));
-            }
-        }
-
-        ClusterKMeansTrainerStatus status;
-        for (size_t i = 0; i < _cluster.getNumClusters(); ++i) {
-            float dist = _space.calcDist(
-                _cluster.getCentroidRawData(i),
-                _nextCentroids.getRawRow(i)
-            );
-            if (dist > status._maxDist) {
-                status._maxDist = dist;
-            }
-            status._totalDist += dist;
-        }
-        status._loop = _statusHistory.size();
-        _statusHistory.push_back(status);
-    }
+    virtual void _endTrainImpl() override;
 
     virtual void _trainImpl(
         const VectorView& vec,
         ClusterTrainTaskResult& result
-    ) override {
-        ClusterKMeansTrainTaskResult& kmeansResult =
-                dynamic_cast<ClusterKMeansTrainTaskResult&>(result);
-        auto [nearest, dist] = _cluster.getNearest(vec);
-        double* adjust = kmeansResult.getAdjusts().getRowAs<double>(nearest);
-        switch (vec.getType()) {
-            case ScalarType::kFloat:
-                for (size_t i = 0; i < _cluster.getDim(); ++i) {
-                    adjust[i] += vec.getScalarAs<float>(i);
-                }
-                break;
-            case ScalarType::kInt8:
-                for (size_t i = 0; i < _cluster.getDim(); ++i) {
-                    adjust[i] += vec.getScalarAs<int8_t>(i);
-                }
-                break;
-            default:
-                MONGO_UNIMPLEMENTED
-                break;
-        }
-        ++(kmeansResult.getCounts().getScalarAsRef<uint64_t>(nearest));
-    }
+    ) override;
 
-    virtual std::unique_ptr<ClusterKMeansTrainTask> _createTask() override {
-        return std::make_unique<ClusterKMeansTrainTask>(
-            _cluster.getType(),
-            _cluster.getNumClusters(),
-            _options._maxBatchSize,
-            _cluster.getDim()
-        );
-    }
+    virtual std::unique_ptr<ClusterKMeansTrainTask> _createTask() override;
 
 protected:
-    ClusterKMeansTrainerOptions _options;
+    Cluster& _cluster;
+    SpaceInterface& _space;
     ClusterKMeansTrainTaskResult _result;
-    Matrix _nextCentroids;
-    std::vector<ClusterKMeansTrainerStatus> _statusHistory;
 };
 
 } // namespace vector_index

@@ -29,7 +29,6 @@
 
 #pragma once
 
-#include "mongo/db/search_index_commands_gen.h"
 #include "mongo/db/index/vector_index/space/space_cos.h"
 #include "mongo/db/index/vector_index/space/space_ip.h"
 #include "mongo/db/index/vector_index/space/space_l2.h"

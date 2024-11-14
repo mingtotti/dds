@@ -966,7 +966,7 @@ Status IndexCatalogImpl::_isSpecOk(OperationContext* opCtx,
         if (collection->isClustered()) {
             return {
                 ErrorCodes::CannotCreateIndex,
-                "Cannot build HNSW vector index on clustered collection"
+                "Cannot build vector index on clustered collection"
             };
         }
         // Plugin name is check in validateIndexSpec

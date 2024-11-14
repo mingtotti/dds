@@ -16,8 +16,8 @@ var testdata = {
 var dims = [3, 5, 8, 10, 12, 15, 16, 20, 24, 25, 31, 32, 33, 36];
 
 for (let dim of dims) {
-    test_curd(db, testdata, "HNSW", dim, "dotProduct", true, ["SQ8"])
-    test_curd(db, testdata, "IVF", dim, "dotProduct", true, ["SQ8"])
+    test_curd(db, testdata, "HNSW", dim, "dotProduct", true, ["SQ8", "PQ8"])
+    test_curd(db, testdata, "IVF", dim, "dotProduct", true, ["SQ8", "PQ8"])
 }
 
 }());

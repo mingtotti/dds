@@ -35,6 +35,7 @@
 #include "mongo/db/index/vector_index_gen.h"
 #include "mongo/db/index/vector_index/space/space.h"
 #include "mongo/db/index/vector_index/quantizer/quantizer_sq.h"
+#include "mongo/db/index/vector_index/quantizer/quantizer_pq.h"
 #include "mongo/logv2/log.h"
 
 namespace mongo {
@@ -86,6 +87,9 @@ InternalVectorHaredwareSupportServerParameter::setFromString(
     return Status::OK();
 }
 
+const std::string VectorIndexInterface::kVectorIndexField = "vector_index";
+const std::string VectorIndexInterface::kQuantizerField = "quantizer";
+
 VectorIndexInterface::VectorIndexInterface(const IndexCatalogEntry* entry,
                                            const VectorSearchDefinition& definition)
 : _entry(entry),
@@ -109,26 +113,193 @@ VectorIndexInterface::VectorIndexInterface(const IndexCatalogEntry* entry,
     // create quantizer
     switch (_definition.getType()) {
         case VectorIndexTypeEnum::HNSW_SQ8:
-        case VectorIndexTypeEnum::IVF_SQ8:
+        case VectorIndexTypeEnum::IVF_SQ8: {
             _quantizer = std::make_unique<vector_index::QuantizerSQ8>(dimensions);
             uassert(ErrorCodes::InternalError, "Failed to create vector quantizer", _quantizer);
-            _space = std::make_unique<vector_index::SpaceQuantized>(
-                *_quantizer,
-                similarity,
-                gExpectedVectorHardwareSupport
-            );
-            uassert(ErrorCodes::InternalError, "Failed to create similarity space", _space);
             break;
-        default:
-            // create space
-            _space = vector_index::SpaceFactory::createSpaceF32(
+        }
+        case VectorIndexTypeEnum::HNSW_PQ8:
+        case VectorIndexTypeEnum::IVF_PQ8: {
+            PQOptions options;
+            if (_definition.getPqOptions()) {
+                options = _definition.getPqOptions().get();
+            }
+            _quantizer = std::make_unique<vector_index::QuantizerPQ8>(
                 similarity,
                 dimensions,
+                options.getM(),
+                _definition.getType() == VectorIndexTypeEnum::HNSW_PQ8,
                 gExpectedVectorHardwareSupport
             );
-            uassert(ErrorCodes::InternalError, "Failed to create similarity space", _space);
+            uassert(ErrorCodes::InternalError, "Failed to create vector quantizer", _quantizer);
             break;
+        }
+        default: {
+            break;
+        }
     }
+    // create space
+    if (_quantizer && !_space) {
+        _space = _quantizer->createSpace(
+            similarity,
+            gExpectedVectorHardwareSupport
+        );
+    } else {
+        _space = vector_index::SpaceFactory::createSpaceF32(
+            similarity,
+            dimensions,
+            gExpectedVectorHardwareSupport
+        );
+    }
+    uassert(ErrorCodes::InternalError, "Failed to create similarity space", _space);
+}
+
+Status VectorIndexInterface::loadMetadata(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface
+) {
+    _metadataReady = false;
+    std::map<std::string, std::any> quantizerInfo;
+    auto res = _loadMetadataImpl(opCtx, interface, quantizerInfo);
+    if (!res.isOK()) {
+        return res;
+    }
+    if (_quantizer) {
+        res = _quantizer->loadMetadata(opCtx, interface, quantizerInfo);
+        if (!res.isOK()) {
+            return res;
+        }
+    }
+    _metadataReady = true;
+    return Status::OK();
+}
+
+void VectorIndexInterface::truncate(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
+    {
+        WriteUnitOfWork wunit(opCtx);
+        interface->truncateAll(opCtx).ignore();
+        wunit.commit();
+    }
+    _truncateImpl(opCtx, interface);
+    if (_quantizer) {
+        _quantizer->reset();
+    }
+    _metadataReady = false;
+}
+
+Status VectorIndexInterface::prepareAsEmpty(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    const CollectionPtr& collection
+) {
+    _metadataReady = false;
+    if (_quantizer) {
+        auto res = _quantizer->initAsEmpty(
+            *this,
+            collection,
+            opCtx
+        );
+        if (!res.isOK()) {
+            return res;
+        }
+    }
+    auto res = _prepareAsEmptyImpl(opCtx, interface, collection);
+    if (!res.isOK()) {
+        return res;
+    }
+    res = _saveMetadata(opCtx, interface, collection);
+    if (!res.isOK()) {
+        return res;
+    }
+    _metadataReady = true;
+    return Status::OK();
+}
+
+Status VectorIndexInterface::prepareRebuild(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    const CollectionPtr& collection
+) {
+    _metadataReady = false;
+    if (_quantizer) {
+        size_t trainSize = 0;
+        if (VectorIndexTypeEnum::HNSW_PQ8 == _definition.getType() ||
+            VectorIndexTypeEnum::IVF_PQ8 == _definition.getType()) {
+            if (_definition.getPqOptions()) {
+                trainSize = _definition.getPqOptions()->getTrainSize();
+            }
+        }
+        auto res = _quantizer->train(
+            *this,
+            collection,
+            trainSize,
+            opCtx
+        );
+        if (!res.isOK()) {
+            return res;
+        }
+    }
+    auto res = _prepareRebuildImpl(opCtx, interface, collection);
+    if (!res.isOK()) {
+        return res;
+    }
+    res = _saveMetadata(opCtx, interface, collection);
+    if (!res.isOK()) {
+        return res;
+    }
+    _metadataReady = true;
+    return Status::OK();
+}
+
+Status VectorIndexInterface::_saveMetadata(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    const CollectionPtr& collection
+) {
+    std::map<std::string, std::any> quantizerInfo;
+    if (_quantizer) {
+        auto res = _quantizer->saveMetadata(opCtx, interface);
+        if (res.isOK()) {
+            quantizerInfo = std::move(res.getValue());
+        } else {
+            return res.getStatus();
+        }
+    }
+    auto res = _saveMetadataImpl(opCtx, interface, collection, quantizerInfo);
+    if (!res.isOK()) {
+        return res;
+    }
+    return Status::OK();
+}
+
+void VectorIndexInterface::getStats(
+    OperationContext* opCtx,
+    MutableDocument& res
+) {
+    _getStatsImpl(opCtx, res);
+    if (_quantizer) {
+        _quantizer->getStats(opCtx, res);
+    }
+}
+
+bool VectorIndexInterface::validateExtraKey(
+    const KeyString::Value& keyString,
+    IndexExtraValidateResult* result,
+    bool firstPass
+) {
+    if (_quantizer) {
+        bool knownKey = false;
+        if (_quantizer->validateExtraKey(keyString, firstPass, knownKey)) {
+            return true;
+        }
+        if (knownKey) {
+            return false;
+        }
+    }
+    return _validateExtraKeyImpl(keyString, result, firstPass);
 }
 
 StatusWith<vector_index::Vector>
@@ -260,7 +431,7 @@ Status VectorIndexInterface::checkVector(
 }
 
 StatusWith<std::string>
-VectorIndexInterface::_getStringFromAnyMap(
+VectorIndexInterface::getStringFromAnyMap(
     const std::map<std::string, std::any>& map,
     const std::string& key
 ) {
@@ -278,35 +449,6 @@ VectorIndexInterface::_getStringFromAnyMap(
         };
     }
     return std::any_cast<std::string>(anyValue);
-}
-
-std::unique_ptr<vector_index::FullTrainContext> VectorIndexInterface::_createFullTrainContext(
-    const CollectionPtr& collection,
-    OperationContext* opCtx
-) {
-    auto res = std::make_unique<vector_index::FullTrainContext>(
-        *this,
-        collection,
-        opCtx
-    );
-    uassert(ErrorCodes::InternalError, "Failed to create train context", res);
-    return res;
-}
-
-std::unique_ptr<vector_index::SampleTrainContext>
-VectorIndexInterface::_createSampleTrainContext(
-    const CollectionPtr& collection,
-    size_t sampleSize,
-    OperationContext* opCtx
-) {
-    auto res = std::make_unique<vector_index::SampleTrainContext>(
-        *this,
-        collection,
-        sampleSize,
-        opCtx
-    );
-    uassert(ErrorCodes::InternalError, "Failed to create train context", res);
-    return res;
 }
 
 }  // namespace mongo
