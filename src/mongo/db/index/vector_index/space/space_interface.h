@@ -84,6 +84,7 @@ public:
 
     virtual float toScore(float dist) = 0;
     virtual float fixup(float dist) = 0;
+    virtual bool needDequantize() const = 0;
 
 protected:
     virtual float _calcDist(const void* pVect1, const void* pVect2) = 0;

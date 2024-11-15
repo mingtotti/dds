@@ -112,10 +112,6 @@ public:
         // always recover from cache
         return true;
     }
-    virtual Status loadMetadata(
-        OperationContext* opCtx,
-        const std::unique_ptr<SortedDataInterface> &interface
-    ) override;
     virtual Status loadCache(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
@@ -125,11 +121,6 @@ public:
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
     ) override;
-
-    virtual Status prepareRebuild(
-        OperationContext* opCtx,
-        const std::unique_ptr<SortedDataInterface>& interface,
-        const CollectionPtr& collection) override;
 
     virtual Timestamp getLoadedTimestamp() override {
         return _oplogTimestamp;
@@ -158,6 +149,23 @@ public:
     void rollbackForUpdatedIDMap(const HNSWNodeIDMap& updatedIDMap);
 
 protected:
+    virtual Status _loadMetadataImpl(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) override;
+
+    virtual Status _prepareAsEmptyImpl(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        const CollectionPtr& collection
+    ) override;
+
+    virtual Status _prepareRebuildImpl(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        const CollectionPtr& collection
+    ) override;
+
     std::unique_ptr<HNSWIndex> _createIndex(const VectorSearchDefinition& definition);
     void _saveMetadata(OperationContext* opCtx);
     Status _loadMetadata(OperationContext* opCtx);

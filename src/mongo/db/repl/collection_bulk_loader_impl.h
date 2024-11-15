@@ -108,6 +108,7 @@ private:
     NamespaceString _nss;
     std::unique_ptr<MultiIndexBlock> _idIndexBlock;
     std::unique_ptr<MultiIndexBlock> _secondaryIndexesBlock;
+    std::unique_ptr<MultiIndexBlock> _postIndexesBlock;
     BSONObj _idIndexSpec;
     Stats _stats;
 };

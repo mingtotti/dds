@@ -514,7 +514,7 @@ void VectorIndexHNSW::save(
                "oplog timestamp"_attr = _oplogTimestamp);
 }
 
-Status VectorIndexHNSW::loadMetadata(
+Status VectorIndexHNSW::_loadMetadataImpl(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface
 ) {
@@ -587,7 +587,14 @@ void VectorIndexHNSW::truncate(
     ++_innerVersion;
 }
 
-Status VectorIndexHNSW::prepareRebuild(
+Status VectorIndexHNSW::_prepareAsEmptyImpl(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    const CollectionPtr& collection) {
+    return Status::OK();
+}
+
+Status VectorIndexHNSW::_prepareRebuildImpl(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface>& interface,
     const CollectionPtr& collection) {

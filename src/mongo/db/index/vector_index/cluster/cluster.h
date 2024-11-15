@@ -124,8 +124,20 @@ public:
     }
 
     void reset(size_t numClusters) {
-        _numClusters = numClusters;
         _centroids.reset(numClusters, _space->getDim());
+        if (_stats) {
+            if (numClusters != _numClusters) {
+                auto newStats = std::make_unique<ClusterVersionedStats[]>(numClusters);
+                uassert(ErrorCodes::InternalError, "Failed to allocate cluster stats", newStats);
+                _stats = std::move(newStats);
+            } else {
+                for (size_t i = 0; i < numClusters; ++i) {
+                    _stats[i].numPoints.store(0);
+                    ++_stats[i].version;
+                }
+            }
+        }
+        _numClusters = numClusters;
         _isReady = false;
     }
 
@@ -169,7 +181,8 @@ public:
         _numClusters = newNumClusters;
         if (_stats) {
             std::unique_ptr<ClusterVersionedStats[]> newStats = std::make_unique<ClusterVersionedStats[]>(_numClusters);
-            uassert(ErrorCodes::InternalError, "Failed to allocate cluster stats", _stats);
+            uassert(ErrorCodes::InternalError, "Failed to allocate cluster stats", newStats);
+            _stats = std::move(newStats);
         }
     }
 

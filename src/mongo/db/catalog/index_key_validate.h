@@ -164,6 +164,11 @@ Status validateIndexSpecTTL(const BSONObj& indexSpec);
 bool isIndexAllowedInAPIVersion1(const IndexDescriptor& indexDesc);
 
 /**
+ * Returns whether an index needs data to train.
+ */
+bool isIndexNeedTrainData(const BSONObj& indexSpec);
+
+/**
  * Optional filtering function to adjust allowed index field names at startup.
  * Set it in a MONGO_INITIALIZER with 'FilterAllowedIndexFieldNames' as a dependant.
  */

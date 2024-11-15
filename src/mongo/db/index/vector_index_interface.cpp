@@ -99,7 +99,11 @@ VectorIndexInterface::VectorIndexInterface(const IndexCatalogEntry* entry,
     size_t dimensions = _definition.getNumDimensions();
     // create normalizer
     if (_definition.getNormalize().get_value_or(false)) {
-        _normalizer = std::make_unique<vector_index::Normalizer>(dimensions);
+        _normalizer =
+            std::make_unique<vector_index::Normalizer>(
+                dimensions,
+                gExpectedVectorHardwareSupport
+            );
         uassert(ErrorCodes::InternalError, "failed to create normalizer", _normalizer);
     }
     // create quantizer
@@ -276,11 +280,11 @@ VectorIndexInterface::_getStringFromAnyMap(
     return std::any_cast<std::string>(anyValue);
 }
 
-std::unique_ptr<VectorIndexInterface::FullTrainContext> VectorIndexInterface::_createFullTrainContext(
+std::unique_ptr<vector_index::FullTrainContext> VectorIndexInterface::_createFullTrainContext(
     const CollectionPtr& collection,
     OperationContext* opCtx
 ) {
-    auto res = std::make_unique<FullTrainContext>(
+    auto res = std::make_unique<vector_index::FullTrainContext>(
         *this,
         collection,
         opCtx
@@ -289,13 +293,13 @@ std::unique_ptr<VectorIndexInterface::FullTrainContext> VectorIndexInterface::_c
     return res;
 }
 
-std::unique_ptr<VectorIndexInterface::SampleTrainContext>
+std::unique_ptr<vector_index::SampleTrainContext>
 VectorIndexInterface::_createSampleTrainContext(
     const CollectionPtr& collection,
     size_t sampleSize,
     OperationContext* opCtx
 ) {
-    auto res = std::make_unique<SampleTrainContext>(
+    auto res = std::make_unique<vector_index::SampleTrainContext>(
         *this,
         collection,
         sampleSize,
@@ -303,245 +307,6 @@ VectorIndexInterface::_createSampleTrainContext(
     );
     uassert(ErrorCodes::InternalError, "Failed to create train context", res);
     return res;
-}
-
-bool VectorIndexInterface::TrainContext::sampleRecords(
-    size_t expectedSampleSize,
-    SampleProcessor processor
-) {
-    auto cursor = createRandomCursor(expectedSampleSize);
-    uassert(ErrorCodes::InternalError, "Failed to create random cursor", cursor);
-    while (auto res = cursor->getNext()) {
-        if (!processor(res.get())) {
-            break;
-        }
-    }
-    return cursor->isAllSample();
-}
-
-bool VectorIndexInterface::TrainContext::sampleRecords(
-    size_t expectedSampleSize,
-    SampleCosumer cosumer
-) {
-    auto cursor = createRandomCursor(expectedSampleSize);
-    uassert(ErrorCodes::InternalError, "Failed to create random cursor", cursor);
-    while (cursor->moveNext()) {
-        if (!cosumer(cursor->popCurrent())) {
-            break;
-        }
-    }
-    return cursor->isAllSample();
-}
-
-std::unique_ptr<VectorIndexInterface::TrainContext::Cursor>
-VectorIndexInterface::FullTrainContext::createCursor() {
-    return std::make_unique<FullCursor>(_interface, _collection, _opCtx);
-}
-
-std::unique_ptr<VectorIndexInterface::TrainContext::RandomCursor>
-VectorIndexInterface::FullTrainContext::createRandomCursor(
-    size_t sampleSize
-) {
-    return std::make_unique<FullRandomCursor>(_interface, _collection, sampleSize, _opCtx);
-}
-
-VectorIndexInterface::FullTrainContext::FullCursorBase::FullCursorBase(
-    const VectorIndexInterface& interface,
-    const CollectionPtr& collection,
-    OperationContext* opCtx,
-    bool openCursor
-) : _interface(interface),
-    _collection(collection),
-    _opCtx(opCtx) {
-    if (openCursor) {
-        _cursor = collection->getCursor(opCtx);
-        uassert(ErrorCodes::InternalError, "Failed to create cursor", _cursor);
-    }
-}
-
-bool VectorIndexInterface::FullTrainContext::FullCursor::moveNext() {
-    while (auto record = _cursor->next()) {
-        auto vec = _interface.generateVector(record->data.toBson());
-        if (!vec.isOK()) {
-            if (vec.getStatus().code() != ErrorCodes::TypeMismatch) {
-                uassert(vec.getStatus().code(), vec.getStatus().reason(), false);
-            }
-            continue;
-        }
-        _record.setRecordID(std::move(record->id));
-        _record.setData(std::move(vec.getValue()));
-        return true;
-    }
-    return false;
-}
-
-VectorIndexInterface::FullTrainContext::FullRandomCursor::FullRandomCursor(
-    const VectorIndexInterface& interface,
-    const CollectionPtr& collection,
-    size_t sampleSize,
-    OperationContext* opCtx
-) : RandomCursor(sampleSize, (size_t)(collection->getRecordStore()->numRecords(opCtx))),
-    FullCursorBase(interface, collection, opCtx, false) {
-    static const double kMaxSampleRatioForRandCursor = 0.05;
-    static const long long kMinSampleRecords = 100;
-    if (_sampleSize <= _fullSize * kMaxSampleRatioForRandCursor &&
-        _fullSize > kMinSampleRecords) {
-        _cursor = collection->getRecordStore()->getRandomCursor(opCtx);
-    } else {
-        _fillSamples();
-    }
-}
-
-bool VectorIndexInterface::FullTrainContext::FullRandomCursor::_moveNext() {
-    // try get from cursor
-    if (_cursor) {
-        static const int kRetry = 100;
-        int tryCount = 0;
-        while (auto record = _cursor->next()) {
-            // check seen
-            if (_seenSet.insert(record->id).second == false) {
-                ++tryCount;
-                if (tryCount >= kRetry) {
-                    _fillSamples();
-                    _cursor.release();
-                    break;
-                }
-                continue;
-            }
-            tryCount = 0;
-            auto vec = _interface.generateVector(record->data.toBson());
-            if (!vec.isOK()) {
-                if (vec.getStatus().code() != ErrorCodes::TypeMismatch) {
-                    uassert(vec.getStatus().code(), vec.getStatus().reason(), false);
-                }
-                continue;
-            }
-            _record.setRecordID(std::move(record->id));
-            _record.setData(std::move(vec.getValue()));
-            return true;
-        }
-    }
-    // try get from samples
-    if (!_samples.empty()) {
-        const auto& sample = _samples.top();
-        auto vec = _interface.generateVector(std::get<2>(sample));
-        if (!vec.isOK()) {
-            dassert(vec.getStatus().code() != ErrorCodes::TypeMismatch);
-            uassert(vec.getStatus().code(), vec.getStatus().reason(), false);
-        }
-        _record.setRecordID(std::get<1>(sample));
-        _record.setData(std::move(vec.getValue()));
-        _samples.pop();
-        return true;
-    }
-    return false;
-}
-
-void VectorIndexInterface::FullTrainContext::FullRandomCursor::_fillSamples() {
-    PseudoRandom& prng = _opCtx->getClient()->getPrng();
-    size_t sampleSize = _sampleSize - _sampled;
-    auto cursor = _collection->getCursor(_opCtx);
-    while (auto record = cursor->next()) {
-        if (_seenSet.insert(record->id).second == false) {
-            continue;
-        }
-        BSONObj data = record->data.toBson();
-        auto res = _interface.checkVector(data);
-        if (!res.isOK()) {
-            if (res.code() != ErrorCodes::TypeMismatch) {
-                uassert(res.code(), res.reason(), false);
-            }
-            continue;
-        }
-        double rand = prng.nextCanonicalDouble();
-        if (_samples.size() < sampleSize) {
-            _samples.push({rand, record->id, data.getOwned()});
-        } else if (rand > std::get<0>(_samples.top())) {
-            _samples.pop();
-            _samples.push({rand, record->id, data.getOwned()});
-        }
-    }
-}
-
-VectorIndexInterface::SampleTrainContext::SampleTrainContext(
-    const VectorIndexInterface& interface,
-    const CollectionPtr& collection,
-    size_t sampleSize,
-    OperationContext* opCtx
-) : TrainContext(interface, collection, opCtx) {
-    FullTrainContext tx(_interface, _collection, _opCtx);
-    tx.sampleRecords(
-        sampleSize,
-        [&](TrainRecord&& record) {
-            if (_records.size() < sampleSize) {
-                _records.push_back(std::move(record));
-                return true;
-            }
-            return false;
-        }
-    );
-    LOGV2_INFO(7000079,
-               "Sampled records for train context",
-               "index"_attr = interface._descriptor->indexName(),
-               "sampleSize"_attr = _records.size());
-}
-
-std::unique_ptr<VectorIndexInterface::TrainContext::Cursor>
-VectorIndexInterface::SampleTrainContext::createCursor() {
-    return std::make_unique<SampleCursor>(_records, _opCtx);
-}
-
-std::unique_ptr<VectorIndexInterface::TrainContext::RandomCursor>
-VectorIndexInterface::SampleTrainContext::createRandomCursor(
-    size_t sampleSize
-) {
-    return std::make_unique<SampleRandomCursor>(_records, sampleSize, _opCtx);
-}
-
-bool VectorIndexInterface::SampleTrainContext::SampleCursor::moveNext() {
-    if (_current < (int32_t)_records.size() - 1) {
-        ++_current;
-        return true;
-    }
-    return false;
-}
-
-VectorIndexInterface::SampleTrainContext::SampleRandomCursor::SampleRandomCursor(
-    const std::vector<TrainRecord>& records,
-    size_t sampleSize,
-    OperationContext* opCtx
-) : RandomCursor(sampleSize, records.size()),
-    SampleCursorBase(records, opCtx, false) {
-    if (_fullSize <= _sampleSize) {
-        _current = -1;
-    } else {
-        PseudoRandom& prng = _opCtx->getClient()->getPrng();
-        for (size_t i = 0; i < _fullSize; ++i) {
-            double rand = prng.nextCanonicalDouble();
-            if (_samples.size() < _sampleSize) {
-                _samples.push({rand, i});
-            } else if (rand > std::get<0>(_samples.top())) {
-                _samples.pop();
-                _samples.push({rand, i});
-            }
-        }
-    }
-}
-
-bool VectorIndexInterface::SampleTrainContext::SampleRandomCursor::_moveNext() {
-    if (_fullSize < _sampleSize) {
-        if (_current < (int32_t)_records.size() - 1) {
-            ++_current;
-            return true;
-        }
-    } else {
-        if (!_samples.empty()) {
-            _current = _samples.top().second;
-            _samples.pop();
-            return true;
-        }
-    }
-    return false;
 }
 
 }  // namespace mongo

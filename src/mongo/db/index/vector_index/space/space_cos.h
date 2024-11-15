@@ -52,6 +52,10 @@ public:
     virtual inline float fixup(float dist) override {
         return std::max<float>(0.0, 1.0 - dist);
     }
+
+    virtual inline bool needDequantize() const override {
+        return false;
+    }
 };
 
 class CosineSpace : public CosineSpaceInterface {

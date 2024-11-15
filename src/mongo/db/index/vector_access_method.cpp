@@ -147,6 +147,7 @@ Status VectorAccessMethod::onRecovery(OperationContext* opCtx,
                                       const Collection* coll,
                                       bool fromUnclean) {
     bool needRebuild = false;
+    bool needTruncate = false;
     NamespaceString ns = _indexCatalogEntry->getNSSFromCatalog(opCtx);
     const std::string& indexName = _indexCatalogEntry->descriptor()->indexName();
     if (!_index->needRecoveryCache()) {
@@ -159,7 +160,11 @@ Status VectorAccessMethod::onRecovery(OperationContext* opCtx,
                       "namespace"_attr = ns,
                       "index"_attr = indexName,
                       "status"_attr = res);
-        needRebuild = true;
+        if (_index->needCacheConsist()) {
+            needRebuild = true;
+        } else {
+            needTruncate = true;
+        }
     } else if (_index->needCacheConsist()) {
         Timestamp savedPoint(_index->getLoadedTimestamp());
         auto storageInterface = repl::StorageInterface::get(opCtx->getServiceContext());
@@ -226,27 +231,47 @@ Status VectorAccessMethod::onRecovery(OperationContext* opCtx,
                    "namespace"_attr = ns,
                    "index"_attr = indexName,
                    "definition"_attr = def);
+    } else if (needTruncate) {
+        LOGV2_INFO(7000300,
+                   "Start to truncate index",
+                   "namespace"_attr = ns,
+                   "index"_attr = indexName,
+                   "definition"_attr = def);
+        _index->truncate(opCtx, _newInterface);
+        LOGV2_INFO(7000301,
+                   "Finished to truncate index",
+                   "namespace"_attr = ns,
+                   "index"_attr = indexName,
+                   "definition"_attr = def);
     }
     return SortedDataIndexAccessMethod::onRecovery(opCtx, coll, needRebuild);
 }
 
 void VectorAccessMethod::onFlush(OperationContext* opCtx) {
-    _index->save(opCtx, _newInterface);
+    if (_index->isMetadataReady()) {
+        _index->save(opCtx, _newInterface);
+    }
     SortedDataIndexAccessMethod::onFlush(opCtx);
 }
 
 void VectorAccessMethod::onBackup(OperationContext* opCtx) {
-    _index->save(opCtx, _newInterface);
+    if (_index->isMetadataReady()) {
+        _index->save(opCtx, _newInterface);
+    }
     SortedDataIndexAccessMethod::onBackup(opCtx);
 }
 
 void VectorAccessMethod::onCheckpoint(OperationContext* opCtx) {
-    _index->saveStats(opCtx, _newInterface);
+    if (_index->isMetadataReady()) {
+        _index->saveStats(opCtx, _newInterface);
+    }
     SortedDataIndexAccessMethod::onCheckpoint(opCtx);
 }
 
 void VectorAccessMethod::getStats(OperationContext* opCtx, MutableDocument& res) {
-    _index->getStats(opCtx, res);
+    if (_index->isMetadataReady()) {
+        _index->getStats(opCtx, res);
+    }
     SortedDataIndexAccessMethod::getStats(opCtx, res);
 }
 
@@ -425,11 +450,6 @@ Status VectorAccessMethod::insertForRebuild(OperationContext* opCtx,
 
 Status VectorAccessMethod::optimizeForRebuild(OperationContext* opCtx) {
     return _index->optimizeForRebuild(opCtx);
-}
-
-Status VectorAccessMethod::initializeAsEmpty(OperationContext* opCtx,
-                                             const CollectionPtr& collection) {
-    return _index->prepareRebuild(opCtx, _newInterface, collection);
 }
 
 std::unique_ptr<IndexAccessMethod::BulkBuilder>

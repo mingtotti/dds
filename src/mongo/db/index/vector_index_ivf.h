@@ -104,12 +104,8 @@ public:
         const std::unique_ptr<SortedDataInterface> &interface
     ) override;
     virtual bool needRecoveryCache() override {
-        return !(_cluster->isReady());
+        return !(_metadataReady);
     }
-    virtual Status loadMetadata(
-        OperationContext* opCtx,
-        const std::unique_ptr<SortedDataInterface> &interface
-    ) override;
     virtual Status loadCache(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
@@ -118,12 +114,6 @@ public:
     virtual void truncate(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
-    ) override;
-
-    virtual Status prepareRebuild(
-        OperationContext* opCtx,
-        const std::unique_ptr<SortedDataInterface>& interface,
-        const CollectionPtr& collection
     ) override;
 
     virtual Timestamp getLoadedTimestamp() override {
@@ -155,8 +145,25 @@ public:
     createExtraValidateResult() const override;
 
 protected:
-    bool _initCentroids(TrainContext& context);
-    void _trainCentroids(TrainContext& context);
+    virtual Status _loadMetadataImpl(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) override;
+
+    virtual Status _prepareAsEmptyImpl(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        const CollectionPtr& collection
+    ) override;
+
+    virtual Status _prepareRebuildImpl(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        const CollectionPtr& collection
+    ) override;
+
+    bool _initCentroids(vector_index::TrainContext& context);
+    void _trainCentroids(vector_index::TrainContext& context);
 
     void _saveMetadata(OperationContext* opCtx);
     Status _saveCentroids(

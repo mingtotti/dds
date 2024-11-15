@@ -306,6 +306,16 @@ public:
 
     void setIndexBuildMethod(IndexBuildMethod indexBuildMethod);
 
+    Status prepareRebuild(
+        OperationContext* opCtx,
+        const CollectionPtr& collection
+    );
+
+    Status prepareRebuildAsEmpty(
+        OperationContext* opCtx,
+        const CollectionPtr& collection
+    );
+
 private:
     struct IndexToBuild {
         std::unique_ptr<IndexBuildBlock> block;

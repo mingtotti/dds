@@ -33,9 +33,6 @@
 #include <boost/optional/optional.hpp>
 #include <memory>
 
-#include "mongo/base/status.h"
-#include "mongo/bson/bsonobj.h"
-#include "mongo/db/catalog/index_catalog_entry.h"
 #include "mongo/db/create_indexes_gen.h"
 #include "mongo/db/index/index_access_method.h"
 #include "mongo/db/index/index_descriptor.h"
@@ -43,9 +40,8 @@
 #include "mongo/db/index/vector_index/quantizer/quantizer_interface.h"
 #include "mongo/db/index/vector_index/space/space_interface.h"
 #include "mongo/db/index/vector_index/util/normalizer.h"
-#include "mongo/db/operation_context.h"
+#include "mongo/db/index/vector_index/vector_index_trainer.h"
 #include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
-#include "mongo/db/record_id.h"
 #include "mongo/db/storage/key_string.h"
 
 namespace mongo {
@@ -177,10 +173,20 @@ public:
         const std::unique_ptr<SortedDataInterface> &interface
     ) = 0;
     virtual bool needRecoveryCache() = 0;
-    virtual Status loadMetadata(
+
+    Status loadMetadata(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
-    ) = 0;
+    ) {
+        _metadataReady = false;
+        auto res = _loadMetadataImpl(opCtx, interface);
+        if (!res.isOK()) {
+            return res;
+        }
+        _metadataReady = true;
+        return Status::OK();
+    }
+
     virtual Status loadCache(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
@@ -191,11 +197,33 @@ public:
         const std::unique_ptr<SortedDataInterface> &interface
     ) = 0;
 
-    virtual Status prepareRebuild
-        (OperationContext* opCtx,
+    Status prepareAsEmpty(
+        OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface>& interface,
         const CollectionPtr& collection
-    ) = 0;
+    ) {
+        _metadataReady = false;
+        auto res = _prepareAsEmptyImpl(opCtx, interface, collection);
+        if (!res.isOK()) {
+            return res;
+        }
+        _metadataReady = true;
+        return Status::OK();
+    }
+
+    Status prepareRebuild(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        const CollectionPtr& collection
+    ) {
+        _metadataReady = false;
+        auto res = _prepareRebuildImpl(opCtx, interface, collection);
+        if (!res.isOK()) {
+            return res;
+        }
+        _metadataReady = true;
+        return Status::OK();
+    }
 
     virtual Timestamp getLoadedTimestamp() = 0;
 
@@ -246,368 +274,42 @@ public:
         return checkVector(doc, _keyPath);
     }
 
+    const IndexDescriptor* getDescriptor() const { return _descriptor; }
+
+    bool isMetadataReady() const {
+        return _metadataReady;
+    }
+
 protected:
+    virtual Status _loadMetadataImpl(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) = 0;
+
+    virtual Status _prepareAsEmptyImpl(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        const CollectionPtr& collection
+    ) = 0;
+
+    virtual Status _prepareRebuildImpl(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        const CollectionPtr& collection
+    ) = 0;
+
     static StatusWith<std::string>
     _getStringFromAnyMap(
         const std::map<std::string, std::any>& map,
         const std::string& key
     );
 
-    class TrainRecordView {
-    public:
-        TrainRecordView(
-            const RecordId& recordID,
-            const vector_index::Vector& data
-        ) : _recordID(recordID),
-          _data(data) {
-        }
-
-        ~TrainRecordView() = default;
-
-        const RecordId& getRecordID() const {
-            return _recordID;
-        }
-
-        const vector_index::VectorView& getData() const {
-            return _data;
-        }
-
-    protected:
-        const RecordId& _recordID;
-        vector_index::VectorView _data;
-    };
-
-    class TrainRecord {
-    public:
-        TrainRecord() = default;
-        ~TrainRecord() = default;
-
-        TrainRecord(RecordId&& recordId, vector_index::Vector&& data)
-        : _recordID(std::move(recordId)),
-          _data(std::move(data)) {
-        }
-
-        TrainRecord(const TrainRecord& other)
-        : _recordID(other._recordID),
-          _data(other._data) {
-        }
-
-        const RecordId& getRecordID() const {
-            return _recordID;
-        }
-
-        const vector_index::VectorView& getData() const {
-            return _data;
-        }
-
-        void setRecordID(RecordId&& recordId) {
-            _recordID = std::move(recordId);
-        }
-
-        void setRecordID(const RecordId& recordId) {
-            _recordID = recordId;
-        }
-
-        void setData(vector_index::Vector&& data) {
-            _data = std::move(data);
-        }
-
-        void setData(const vector_index::VectorView& data) {
-            _data = data;
-        }
-
-        TrainRecordView getView() const {
-            return TrainRecordView(_recordID, _data);
-        }
-
-    protected:
-        RecordId _recordID;
-        vector_index::Vector _data;
-    };
-
-    // train context
-    class TrainContext {
-    public:
-        TrainContext(
-            const VectorIndexInterface& interface,
-            const CollectionPtr& collection,
-            OperationContext* opCtx
-        ) : _interface(interface),
-            _collection(collection),
-            _opCtx(opCtx) {
-        }
-
-        virtual ~TrainContext() = default;
-
-        OperationContext* getOpCtx() {
-            return _opCtx;
-        }
-
-    protected:
-        class Cursor {
-        public:
-            Cursor() = default;
-            virtual ~Cursor() = default;
-
-            virtual bool moveNext() = 0;
-            virtual TrainRecord&& popCurrent() = 0;
-            virtual TrainRecordView getCurrent() = 0;
-
-            boost::optional<TrainRecordView> getNext() {
-                if (moveNext()) {
-                    return {getCurrent()};
-                }
-                return boost::none;
-            }
-        };
-
-        class RandomCursor : public Cursor {
-        public:
-            RandomCursor(size_t sampleSize, size_t fullSize)
-            : _sampleSize(sampleSize),
-              _fullSize(fullSize),
-              _sampled(0) {
-            }
-
-            virtual ~RandomCursor() = default;
-
-            virtual bool moveNext() final {
-                if (_sampled < _sampleSize) {
-                    if (_moveNext()) {
-                        ++_sampled;
-                        return true;
-                    }
-                }
-                return false;
-            }
-
-            bool isAllSample() const {
-                return _fullSize <= _sampleSize;
-            }
-
-        protected:
-            virtual bool _moveNext() = 0;
-
-        protected:
-            size_t _sampleSize;
-            size_t _fullSize;
-            size_t _sampled;
-        };
-
-    public:
-        virtual std::unique_ptr<Cursor> createCursor() = 0;
-        virtual std::unique_ptr<RandomCursor> createRandomCursor(size_t sampleSize) = 0;
-
-        using SampleProcessor = unique_function<bool(const TrainRecordView&)>;
-        bool sampleRecords(
-            size_t expectedSampleSize,
-            SampleProcessor processor
-        );
-
-        using SampleCosumer = unique_function<bool(TrainRecord&&)>;
-        bool sampleRecords(
-            size_t expectedSampleSize,
-            SampleCosumer cosumer
-        );
-
-    protected:
-        const VectorIndexInterface& _interface;
-        const CollectionPtr& _collection;
-        OperationContext* _opCtx;
-    };
-
-    class FullTrainContext : public TrainContext {
-    public:
-        FullTrainContext(
-            const VectorIndexInterface& interface,
-            const CollectionPtr& collection,
-            OperationContext* opCtx
-        ) : TrainContext(interface, collection, opCtx) {
-        }
-
-        virtual ~FullTrainContext() = default;
-
-        virtual std::unique_ptr<Cursor> createCursor() override;
-        virtual std::unique_ptr<RandomCursor> createRandomCursor(size_t sampleSize) override;
-
-    protected:
-        class FullCursorBase {
-        protected:
-            FullCursorBase(
-                const VectorIndexInterface& interface,
-                const CollectionPtr& collection,
-                OperationContext* opCtx,
-                bool openCursor
-            );
-
-            ~FullCursorBase() = default;
-
-        protected:
-            const VectorIndexInterface& _interface;
-            const CollectionPtr& _collection;
-            OperationContext* _opCtx;
-            std::unique_ptr<RecordCursor> _cursor;
-            TrainRecord _record;
-        };
-
-        class FullCursor : public Cursor, FullCursorBase {
-        public:
-            FullCursor(
-                const VectorIndexInterface& interface,
-                const CollectionPtr& collection,
-                OperationContext* opCtx
-            ) : FullCursorBase(interface, collection, opCtx, true) {
-            }
-
-            virtual ~FullCursor() = default;
-
-            virtual bool moveNext() override;
-
-            virtual TrainRecord&& popCurrent() override {
-                return std::move(_record);
-            }
-
-            virtual TrainRecordView getCurrent() override {
-                return _record.getView();
-            }
-        };
-
-        class FullRandomCursor : public RandomCursor, FullCursorBase {
-        public:
-            FullRandomCursor(
-                const VectorIndexInterface& interface,
-                const CollectionPtr& collection,
-                size_t sampleSize,
-                OperationContext* opCtx
-            );
-
-            virtual ~FullRandomCursor() = default;
-
-            virtual TrainRecord&& popCurrent() override {
-                return std::move(_record);
-            }
-
-            virtual TrainRecordView getCurrent() override {
-                return _record.getView();
-            }
-
-        protected:
-            virtual bool _moveNext() override;
-            void _fillSamples();
-
-        protected:
-            RecordIdSet _seenSet;
-            struct CompareByRand {
-                constexpr bool operator()(
-                    std::tuple<double, RecordId, BSONObj> const& a,
-                    std::tuple<double, RecordId, BSONObj> const& b
-                ) const noexcept {
-                    return std::get<0>(a) < std::get<0>(b);
-                }
-            };
-            typedef std::priority_queue<
-                std::tuple<double, RecordId, BSONObj>,
-                std::vector<std::tuple<double, RecordId, BSONObj>>,
-                CompareByRand
-            > SampleQueue;
-            SampleQueue _samples;
-        };
-    };
-
-    class SampleTrainContext : public TrainContext {
-    public:
-        SampleTrainContext(
-            const VectorIndexInterface& interface,
-            const CollectionPtr& collection,
-            size_t sampleSize,
-            OperationContext* opCtx
-        );
-
-        virtual ~SampleTrainContext() = default;
-
-        virtual std::unique_ptr<Cursor> createCursor() override;
-        virtual std::unique_ptr<RandomCursor> createRandomCursor(size_t sampleSize) override;
-
-    protected:
-        class SampleCursorBase {
-        protected:
-            SampleCursorBase(
-                const std::vector<TrainRecord>& records,
-                OperationContext* opCtx,
-                bool openCursor
-            ) : _records(records),
-                _opCtx(opCtx) {
-                if (openCursor) {
-                    _current = -1;
-                }
-            }
-
-            ~SampleCursorBase() = default;
-
-        protected:
-            int32_t _current = std::numeric_limits<int32_t>::max();
-            const std::vector<TrainRecord>& _records;
-            OperationContext* _opCtx;
-        };
-
-        class SampleCursor : public Cursor, SampleCursorBase {
-        public:
-            SampleCursor(
-                const std::vector<TrainRecord>& records,
-                OperationContext* opCtx
-            ) : SampleCursorBase(records, opCtx, true) {
-            }
-
-            virtual ~SampleCursor() = default;
-
-            virtual bool moveNext() override;
-
-            virtual TrainRecord&& popCurrent() override {
-                MONGO_UNIMPLEMENTED
-            }
-
-            virtual TrainRecordView getCurrent() override {
-                dassert(_current < (int32_t)_records.size());
-                return _records[_current].getView();
-            }
-        };
-
-        class SampleRandomCursor : public RandomCursor, SampleCursorBase {
-        public:
-            SampleRandomCursor(
-                const std::vector<TrainRecord>& records,
-                size_t sampleSize,
-                OperationContext* opCtx
-            );
-            ~SampleRandomCursor() = default;
-
-            virtual TrainRecord&& popCurrent() override {
-                MONGO_UNIMPLEMENTED
-            }
-
-            virtual TrainRecordView getCurrent() override {
-                dassert(_current < (int32_t)_records.size());
-                return _records[_current].getView();
-            }
-
-        protected:
-            virtual bool _moveNext() override;
-
-        protected:
-            typedef std::priority_queue<std::pair<double, size_t>> SampleQueue;
-            SampleQueue _samples;
-        };
-
-    protected:
-        std::vector<TrainRecord> _records;
-    };
-
-    std::unique_ptr<FullTrainContext> _createFullTrainContext(
+    std::unique_ptr<vector_index::FullTrainContext> _createFullTrainContext(
         const CollectionPtr& collection,
         OperationContext* opCtx
     );
 
-    std::unique_ptr<SampleTrainContext> _createSampleTrainContext(
+    std::unique_ptr<vector_index::SampleTrainContext> _createSampleTrainContext(
         const CollectionPtr& collection,
         size_t sampleSize,
         OperationContext* opCtx
@@ -622,6 +324,8 @@ protected:
     std::unique_ptr<vector_index::Normalizer> _normalizer;
     std::unique_ptr<vector_index::SpaceInterface> _space;
     std::unique_ptr<vector_index::QuantizerInterface> _quantizer;
+
+    bool _metadataReady = false;
 };
 
 }  // namespace mongo

@@ -49,6 +49,10 @@ public:
     virtual inline float fixup(float dist) override {
         return dist;
     }
+
+    virtual inline bool needDequantize() const override {
+        return true;
+    }
 };
 
 class L2SquareSpace : public L2SquareSpaceInterface {

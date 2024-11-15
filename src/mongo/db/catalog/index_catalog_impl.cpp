@@ -657,8 +657,13 @@ StatusWith<BSONObj> IndexCatalogImpl::createIndexOnEmptyCollection(OperationCont
     invariant(descriptor);
 
     status = entry->accessMethod()->initializeAsEmpty(opCtx, collection);
-    if (!status.isOK())
+    if (!status.isOK()) {
         return status;
+    }
+    status = entry->accessMethod()->prepareAsEmpty(opCtx, collection);
+    if (!status.isOK()) {
+        return status;
+    }
     indexBuildBlock.success(opCtx, collection);
 
     // sanity check

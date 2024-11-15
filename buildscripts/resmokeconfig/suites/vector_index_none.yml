@@ -3,6 +3,7 @@ test_kind: js_test
 selector:
   roots:
   - jstests/vector_index/vector_index_*_crud.js
+  - jstests/vector_index/vector_index_score.js
 executor:
   archive:
     hooks:

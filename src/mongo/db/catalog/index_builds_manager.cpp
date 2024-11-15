@@ -155,6 +155,11 @@ StatusWith<std::pair<long long, long long>> IndexBuildsManager::startBuildingInd
             CurOp::get(opCtx)->setProgress_inlock(curopMessage, coll->numRecords(opCtx)));
     }
 
+    auto res = builder->prepareRebuild(opCtx, coll);
+    if (!res.isOK()) {
+        return res;
+    }
+
     auto ns = coll->ns();
     auto rs = coll->getRecordStore();
     auto cursor = rs->getCursor(opCtx);

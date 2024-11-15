@@ -14,7 +14,7 @@ rst.awaitSecondaryNodes()
 
 var primary = rst.getPrimary();
 var primaryDB = primary.getDB(testName)
-var collName = testName
+var collName = "test_hnsw"
 var coll = assertDropAndRecreateCollection(primaryDB, collName);
 
 for(var k=0;k<5;k++) {
@@ -55,30 +55,7 @@ rst.start(0, {restart: true, startClean: false});
 rst.awaitReplication();
 rst.awaitSecondaryNodes();
 
-primary = rst.getPrimary();
-primaryDB = primary.getDB(testName)
-coll = primaryDB.getCollection(collName);
-
-waitBuildDone(coll, "a", 30);
-
-var res = assert.commandWorked(coll.validate());
-assert(res.valid);
-testHNSWStats(coll, "a", 5000);
-
-var res = coll.getIndexes();
-assert.eq(res.length, 2);
-
-var res = coll.aggregate([
-{
-    $vectorSearch: {
-        queryVector: vec,
-        path: "a",
-        numCandidates: 10,
-        index: "a",
-        limit: 10
-    }
-}])
-assert(res.toArray().length == 10);
+testForNode(rst.getPrimary(), testName, ["HNSW"], 5000, 0);
 
 rst.stopSet();
 }());

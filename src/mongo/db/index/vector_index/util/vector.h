@@ -39,6 +39,12 @@ namespace vector_index {
 
 class VectorView {
 public:
+    VectorView()
+    : _type(ScalarType::kFloat),
+      _dim(0),
+      _data(nullptr) {
+    }
+
     VectorView(ScalarType type, size_t dim, void* data)
     : _type(type),
       _dim(dim),
@@ -55,6 +61,13 @@ public:
     : _type(other._type),
       _dim(other._dim),
       _data(other._data) {
+    }
+
+    VectorView& operator=(const VectorView& other) {
+        _type = other._type;
+        _dim = other._dim;
+        _data = other._data;
+        return *this;
     }
 
     inline ScalarType getType() const {
@@ -105,12 +118,6 @@ protected:
     VectorView(ScalarType type, size_t dim)
     : _type(type),
       _dim(dim),
-      _data(nullptr) {
-    }
-
-    VectorView()
-    : _type(ScalarType::kFloat),
-      _dim(0),
       _data(nullptr) {
     }
 

@@ -1,0 +1,13 @@
+(function() {
+"use strict";
+load('jstests/vector_index/libs/common.js');
+
+test_score(db, "HNSW", 128, "cosine", ["SQ8"], false)
+test_score(db, "HNSW", 128, "euclidean", ["SQ8"], false)
+test_score(db, "HNSW", 128, "dotProduct", ["SQ8"], true)
+
+test_score(db, "IVF", 128, "cosine", ["SQ8"], false)
+test_score(db, "IVF", 128, "euclidean", ["SQ8"], false)
+test_score(db, "IVF", 128, "dotProduct", ["SQ8"], true)
+
+}());

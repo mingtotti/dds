@@ -111,6 +111,24 @@ public:
         return nullptr;
     }
 
+    virtual bool isMetadataReady() const {
+        return true;
+    }
+
+    virtual Status prepareAsEmpty(
+        OperationContext* opCtx,
+        const CollectionPtr& collection
+    ) {
+        return Status::OK();
+    }
+
+    virtual Status prepareRebuild(
+        OperationContext* opCtx,
+        const CollectionPtr& collection
+    ) {
+        return Status::OK();
+    }
+
     /**
      * Equivalent to (but shorter and faster than): dynamic_cast<SortedDataIndexAccessMethod*>(this)
      */
@@ -545,7 +563,7 @@ public:
                   int64_t* numDeleted) final;
 
     Status initializeAsEmpty(OperationContext* opCtx,
-                             const CollectionPtr& collection) override;
+                             const CollectionPtr& collection) final;
 
     void validate(OperationContext* opCtx,
                   int64_t* numKeys,

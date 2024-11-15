@@ -38,6 +38,7 @@ env.Library(
         'vector_index_ivf.cpp',
         'vector_index_hnsw.cpp',
         'vector_index_interface.cpp',
+        'vector_index/vector_index_trainer.cpp',
     ],
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/base',

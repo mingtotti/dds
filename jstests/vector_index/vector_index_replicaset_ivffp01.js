@@ -14,7 +14,7 @@ rst.awaitSecondaryNodes()
 
 var primary = rst.getPrimary();
 var primaryDB = primary.getDB(testName)
-var collName = testName
+var collName = "test_ivf"
 var coll = assertDropAndRecreateCollection(primaryDB, collName);
 
 for(var k=0;k<5;k++) {
@@ -55,11 +55,7 @@ rst.start(0, {restart: true, startClean: false});
 rst.awaitReplication();
 rst.awaitSecondaryNodes();
 
-primary = rst.getPrimary();
-primaryDB = primary.getDB(testName)
-coll = primaryDB.getCollection(collName);
-var res = coll.getIndexes();
-assert.eq(res.length, 1);
+testForNode(rst.getPrimary(), testName, ["IVF"], 5000, 128);
 
 rst.stopSet();
 }());

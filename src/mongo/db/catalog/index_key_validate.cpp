@@ -1016,6 +1016,18 @@ bool isIndexAllowedInAPIVersion1(const IndexDescriptor& indexDesc) {
         !indexDesc.isSparse();
 }
 
+bool isIndexNeedTrainData(const BSONObj& indexSpec) {
+    BSONElement vecDef = indexSpec[IndexDescriptor::kVectorSearchDefinitionFieldName];
+    if (vecDef.isABSONObj()) {
+        BSONObj def = vecDef.Obj();
+        auto type = def.getStringField(VectorSearchDefinition::kTypeFieldName);
+        if (type.find("IVF") != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
 GlobalInitializerRegisterer filterAllowedIndexFieldNamesInitializer(
     "FilterAllowedIndexFieldNames", [](InitializerContext* service) {
         if (filterAllowedIndexFieldNames)

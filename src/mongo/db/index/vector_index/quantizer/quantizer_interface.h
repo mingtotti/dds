@@ -107,6 +107,28 @@ protected:
     size_t _quantizedSize;
 };
 
+typedef float (*FIXUP_FUNC)(
+    std::unique_ptr<SpaceInterface>&,
+    QuantizerInterface&,
+    float
+);
+
+inline float fixupWithDequantize(
+    std::unique_ptr<SpaceInterface>& space,
+    QuantizerInterface& quantizer,
+    float dist
+) {
+    return space->fixup(quantizer.fixup(dist));
+}
+
+inline float fixupWithoutDequantize(
+    std::unique_ptr<SpaceInterface>& space,
+    QuantizerInterface& quantizer,
+    float dist
+) {
+    return space->fixup(dist);
+}
+
 class SpaceQuantized : public SpaceInterface {
 public:
     SpaceQuantized(
@@ -121,6 +143,11 @@ public:
             quantizer.getQuantizedDim(),
             support
         )) {
+        if (_space->needDequantize()) {
+            _fixupFunc = fixupWithDequantize;
+        } else {
+            _fixupFunc = fixupWithoutDequantize;
+        }
     }
 
     virtual ~SpaceQuantized() = default;
@@ -130,7 +157,11 @@ public:
     }
 
     virtual inline float fixup(float dist) override {
-        return _space->fixup(_quantizer.fixup(dist));
+        return _fixupFunc(_space, _quantizer, dist);
+    }
+
+    virtual inline bool needDequantize() const override {
+        return false;
     }
 
 protected:
@@ -141,6 +172,7 @@ protected:
 protected:
     QuantizerInterface& _quantizer;
     std::unique_ptr<SpaceInterface> _space;
+    FIXUP_FUNC _fixupFunc;
 };
 
 } // namespace vector_index

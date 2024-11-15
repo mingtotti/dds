@@ -171,7 +171,7 @@ function _test_curd(
     dim,
     sim,
 ) {
-    var collname = "test_" + sim + "_type";
+    var collname = "test_" + sim + "_" + type;
     if (normalize) {
         collname += "_norm";
     }
@@ -227,7 +227,6 @@ function _test_curd(
         var vec = query.a.slice(0, dim);
         testSearchKnn(coll, vec, "a", "a", [{_id:query._id}]);
     }
-    coll.dropIndex("a")
 }
 
 function _normalize(vec, dim) {
@@ -325,7 +324,7 @@ function waitBuildDone(coll, indexName, timeout) {
     }
 }
 
-function testIVFStats(coll, indexName, expectedRecords) {
+function testIVFStats(coll, indexName, expectedRecords, expectedNlist) {
     var res = coll.aggregate([
         {
             $indexStats: {}
@@ -338,6 +337,7 @@ function testIVFStats(coll, indexName, expectedRecords) {
     ]).toArray();
     assert.eq(res.length, 1);
     assert.eq(res[0]["ivfStats"]["totalRecords"], expectedRecords);
+    assert.eq(res[0]["ivfStats"]["nlist"], expectedNlist);
 }
 
 function testHNSWStats(coll, indexName, expectedRecords) {
@@ -353,4 +353,136 @@ function testHNSWStats(coll, indexName, expectedRecords) {
     ]).toArray();
     assert.eq(res.length, 1);
     assert.eq(res[0]["hnswStats"]["totalRecords"], expectedRecords);
+}
+
+function testForNode(node, testName, vecTypes, records, clusters) {
+    var db = node.getDB(testName)
+    var coll = []
+    for (let vecType of vecTypes) {
+        var collName = "test_" + vecType.toLowerCase();
+        coll.push(db.getCollection(collName));
+    }
+    var vec=[]
+    for(var j=0;j<128;j++) {
+        vec.push(Math.random())
+    }
+    for (let c of coll) {
+        // wait index build
+        waitBuildDone(c, "a", 30);
+        // validate
+        res = assert.commandWorked(c.validate());
+        assert(res.valid);
+        // search
+        var res = c.aggregate([
+        {
+            $vectorSearch: {
+                queryVector: vec,
+                path: "a",
+                numCandidates: 10,
+                index: "a",
+                limit: 10
+            }
+        }])
+        assert(res.toArray().length == 10);
+        // test stats
+        if (c.getName().includes("hnsw")) {
+            testHNSWStats(c, "a", records);
+        } else {
+            testIVFStats(c, "a", records, clusters);
+        }
+    }
+}
+
+function _test_score(
+    db,
+    type,
+    normalize,
+    quantize,
+    dim,
+    sim,
+) {
+    var collname = "test_score_" + sim + "_" + type;
+    if (normalize) {
+        collname += "_norm";
+    }
+    if (quantize != null) {
+        collname += "_" + quantize;
+    }
+    var coll = assertDropAndRecreateCollection(db, collname);
+    for(var k=0;k<5;k++) {
+        var data=[]
+        for(var i=0;i<1000;i++) {
+            var vec=[]
+            for(var j=0;j<dim;j++) {
+                vec.push(Math.random())
+            }
+            data.push({_id:k*1000+i,a:vec})
+        }
+        coll.insert(data);
+    }
+    var vec=[]
+    for(var j=0;j<dim;j++) {
+        vec.push(0.5)
+    }
+    coll.insert({_id:5000,a:vec})
+    var def = {
+        key:{a:"vector"},
+        name:"a",
+        vectorSearchDefinition:{
+            numDimensions:NumberInt(dim),
+            similarity:sim,
+        }
+    }
+    if (normalize) {
+        def.vectorSearchDefinition.normalize = normalize;
+    }
+    if (quantize != null) {
+        def.vectorSearchDefinition.type = type + "_" + quantize;
+    } else {
+        def.vectorSearchDefinition.type = type;
+    }
+    var cmdRes = db.runCommand({
+        createIndexes:collname,
+        indexes:[def]
+    });
+    assert(cmdRes.ok === 1, tojson(cmdRes));
+
+    var res = coll.aggregate([
+        {
+            $vectorSearch: {
+                queryVector: vec,
+                path: "a",
+                index: "a",
+                exact: true,
+                limit: 10,
+            }
+        },
+        {
+            $project: {
+                _id: 1,
+                score: {$meta: "vectorSearchScore"}
+            }
+        }
+    ])
+    var arr = res.toArray();
+    assert(arr.length == 10, collname + " length " + arr.length);
+    assert(arr[0]._id == 5000, collname + " _id " + arr[0]._id);
+    assert(arr[0].score > 0.95 && arr[0].score <1.05, collname + " score " + arr[0].score);
+}
+
+function test_score(
+    db,
+    type,
+    dim,
+    sim,
+    quantizers,
+    mustNormalize
+) {
+    if (!mustNormalize) {
+        _test_score(db, type, false, null, dim, sim)
+    }
+    _test_score(db, type, true, null, dim, sim)
+    for (let quantizer of quantizers) {
+        _test_score(db, type, true, quantizer, dim, sim)
+    }
 }

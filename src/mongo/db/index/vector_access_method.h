@@ -91,9 +91,6 @@ public:
     VectorIndexInterface::SearchResult searchKnn(OperationContext* opCtx,
                                                  VectorIndexInterface::VectorSearchContext &context);
 
-    Status initializeAsEmpty(OperationContext* opCtx,
-                             const CollectionPtr& collection) override;
-
     std::unique_ptr<BulkBuilder> initiateBulk(
         size_t maxMemoryUsageBytes,
         const boost::optional<IndexStateInfo>& stateInfo,
@@ -112,6 +109,24 @@ public:
 
     std::shared_ptr<VectorIndexInterface>& getInterface() {
         return _index;
+    }
+
+    bool isMetadataReady() const override {
+        return _index->isMetadataReady();
+    }
+
+    virtual Status prepareAsEmpty(
+        OperationContext* opCtx,
+        const CollectionPtr& collection
+    ) override {
+        return _index->prepareAsEmpty(opCtx, _newInterface, collection);
+    }
+
+    virtual Status prepareRebuild(
+        OperationContext* opCtx,
+        const CollectionPtr& collection
+    ) override {
+        return _index->prepareRebuild(opCtx, _newInterface, collection);
     }
 
 private:

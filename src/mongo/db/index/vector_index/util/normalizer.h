@@ -40,33 +40,51 @@ using NORM_FUNC = float(*)(const void*, size_t);
 
 class Normalizer {
 public:
-    Normalizer(size_t dim)
+    Normalizer(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
     : _dim(dim),
       _normFunc(NormalizeSquare) {
         #if defined(__aarch64__)
-            if (dim % 16 == 0) {
-                _normFunc = NormalizeSquare16AVX512;
-            } else {
-                _normFunc = NormalizeSquareAVX512;
-            }
-        #elif defined(USE_AVX512)
-            if (AVX512Capable()) {
+            if (support >= VectorHardwareSupport::kAVX512) {
                 if (dim % 16 == 0) {
                     _normFunc = NormalizeSquare16AVX512;
                 } else {
                     _normFunc = NormalizeSquareAVX512;
                 }
-            } else if (AVXCapable()) {
+            } else if (support >= VectorHardwareSupport::kSSE) {
+                if (dim % 16 == 0) {
+                    _normFunc = NormalizeSquare16SSE;
+                } else if (dim % 4 == 0) {
+                    _normFunc = NormalizeSquare4SSE;
+                } else {
+                    _normFunc = NormalizeSquareSSE;
+                }
+            }
+        #elif defined(USE_AVX512)
+            if (support >= VectorHardwareSupport::kAVX512) {
+                if (dim % 16 == 0) {
+                    _normFunc = NormalizeSquare16AVX512;
+                } else {
+                    _normFunc = NormalizeSquareAVX512;
+                }
+            } else if (support >= VectorHardwareSupport::kAVX) {
                 if (dim % 16 == 0) {
                     _normFunc = NormalizeSquare16AVX;
                 } else if (dim % 8 == 0) {
                     _normFunc = NormalizeSquare8AVX;
                 } else {
                     _normFunc = NormalizeSquareAVX;
+                }
+            } else if (support >= VectorHardwareSupport::kSSE) {
+                if (dim % 16 == 0) {
+                    _normFunc = NormalizeSquare16SSE;
+                } else if (dim % 4 == 0) {
+                    _normFunc = NormalizeSquare4SSE;
+                } else {
+                    _normFunc = NormalizeSquareSSE;
                 }
             }
         #elif defined(USE_AVX)
-            if (AVXCapable()) {
+            if (support >= VectorHardwareSupport::kAVX) {
                 if (dim % 16 == 0) {
                     _normFunc = NormalizeSquare16AVX;
                 } else if (dim % 8 == 0) {
@@ -74,14 +92,24 @@ public:
                 } else {
                     _normFunc = NormalizeSquareAVX;
                 }
+            } else if (support >= VectorHardwareSupport::kSSE) {
+                if (dim % 16 == 0) {
+                    _normFunc = NormalizeSquare16SSE;
+                } else if (dim % 4 == 0) {
+                    _normFunc = NormalizeSquare4SSE;
+                } else {
+                    _normFunc = NormalizeSquareSSE;
+                }
             }
         #elif defined(USE_SSE)
-            if (dim % 16 == 0) {
-                _normFunc = NormalizeSquare16SSE;
-            } else if (dim % 4 == 0) {
-                _normFunc = NormalizeSquare4SSE;
-            } else {
-                _normFunc = NormalizeSquareSSE;
+            if (support >= VectorHardwareSupport::kSSE) {
+                if (dim % 16 == 0) {
+                    _normFunc = NormalizeSquare16SSE;
+                } else if (dim % 4 == 0) {
+                    _normFunc = NormalizeSquare4SSE;
+                } else {
+                    _normFunc = NormalizeSquareSSE;
+                }
             }
         #endif
     }
@@ -91,7 +119,10 @@ public:
     void normalize(Vector& vector) {
         dassert(vector.getType() == ScalarType::kFloat);
         dassert(vector.getDim() == _dim);
-        float* vect = static_cast<float*>(vector.getRawData());
+        normalize(static_cast<float*>(vector.getRawData()));
+    }
+
+    void normalize(float* vect) {
         static const float eps = std::numeric_limits<float>::min() * 2;
         float normSqr = _normFunc(vect, _dim);
         if (normSqr > 0.0 && std::abs(1.0f - normSqr) > eps) {

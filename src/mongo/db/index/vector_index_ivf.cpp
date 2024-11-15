@@ -59,6 +59,7 @@ static const std::string kNList = "nlist";
 
 MONGO_FAIL_POINT_DEFINE(crashAfterPrepareRebuildIVF);
 MONGO_FAIL_POINT_DEFINE(crashDuringRebuildIVF);
+MONGO_FAIL_POINT_DEFINE(crashDuringSaveIVFCentroids);
 
 } // namespace
 
@@ -394,7 +395,7 @@ void VectorIndexIVF::saveStats(
     (void)_updateCentroids(opCtx, interface);
 }
 
-Status VectorIndexIVF::loadMetadata(
+Status VectorIndexIVF::_loadMetadataImpl(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface
 ) {
@@ -442,7 +443,25 @@ void VectorIndexIVF::truncate(
     _cluster->reset(_nList);
 }
 
-Status VectorIndexIVF::prepareRebuild(
+Status VectorIndexIVF::_prepareAsEmptyImpl(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    const CollectionPtr& collection
+) {
+    _cluster->shrinkNumClusters(1);
+    _cluster->setReady(true);
+    _saveMetadata(opCtx);
+    auto res = _saveCentroids(opCtx, interface);
+    if (!res.isOK()) {
+        return res;
+    }
+    LOGV2_INFO(7000093,
+               "Prepare IVF index as empty",
+               "index"_attr = _entry->descriptor()->indexName());
+    return Status::OK();
+}
+
+Status VectorIndexIVF::_prepareRebuildImpl(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface,
     const CollectionPtr& collection
@@ -452,46 +471,26 @@ Status VectorIndexIVF::prepareRebuild(
                "index"_attr = _entry->descriptor()->indexName());
     // reset cluster
     _cluster->reset(_nList);
-    // create train context
-    std::unique_ptr<TrainContext> tx;
+
+    size_t trainSize = 0;
     if (_definition.getIvfOptions() &&
         _definition.getIvfOptions()->getTrainSize() > 0) {
-        size_t trainSize = _definition.getIvfOptions()->getTrainSize();
-        if (trainSize < _nList) {
-            trainSize = _nList;
-        }
-        tx = _createSampleTrainContext(collection, trainSize, opCtx);
-        LOGV2_INFO(7000077,
-                   "Prepare IVF index rebuild with sample train context",
-                   "index"_attr = _entry->descriptor()->indexName(),
-                   "nList"_attr = _nList,
-                   "trainSize"_attr = trainSize);
-    } else {
-        tx = _createFullTrainContext(collection, opCtx);
-        LOGV2_INFO(7000078,
-                   "Prepare IVF index rebuild with full scan train context",
-                   "index"_attr = _entry->descriptor()->indexName(),
-                   "nList"_attr = _nList);
+        trainSize = _definition.getIvfOptions()->getTrainSize();
     }
-    dassert(tx);
-    // choose centroids
-    bool noNeedTrain = _initCentroids(*tx);
-    if (noNeedTrain) {
-        LOGV2_INFO(7000075,
-                   "End prepare IVF index rebuild, no enough data to train centroids",
-                   "index"_attr = _entry->descriptor()->indexName(),
-                   "nList"_attr = _nList,
-                   "numClusters"_attr = _cluster->getNumClusters());
-        _saveMetadata(opCtx);
-        return _saveCentroids(opCtx, interface);
+    auto res = vector_index::VectorIndexTrainer::trainCluster(
+        *this, collection, *_cluster, trainSize, opCtx);
+    if (!res.isOK()) {
+        return res;
     }
-    // train centroids
-    _trainCentroids(*tx);
+    _saveMetadata(opCtx);
+    res = _saveCentroids(opCtx, interface);
+    if (!res.isOK()) {
+        return res;
+    }
     LOGV2_INFO(7000076,
                "End prepare IVF index rebuild",
                "index"_attr = _entry->descriptor()->indexName());
-    _saveMetadata(opCtx);
-    return _saveCentroids(opCtx, interface);
+    return Status::OK();
 }
 
 bool VectorIndexIVF::isCacheEmpty() const {
@@ -563,12 +562,12 @@ VectorIndexIVF::createExtraValidateResult() const {
     return res;
 }
 
-bool VectorIndexIVF::_initCentroids(TrainContext& context) {
+bool VectorIndexIVF::_initCentroids(vector_index::TrainContext& context) {
     dassert(!(_cluster->isReady()));
     size_t choosed = 0;
     bool isAllSampled = context.sampleRecords(
         _nList,
-        [&](const TrainRecordView& record) {
+        [&](const vector_index::TrainRecordView& record) {
             if (choosed < _nList) {
                 _cluster->setCentroid(choosed++, record.getData());
                 return true;
@@ -593,7 +592,7 @@ bool VectorIndexIVF::_initCentroids(TrainContext& context) {
     return noNeedTrain;
 }
 
-void VectorIndexIVF::_trainCentroids(TrainContext& context) {
+void VectorIndexIVF::_trainCentroids(vector_index::TrainContext& context) {
     dassert(!(_cluster->isReady()));
     LOGV2_INFO(7000072,
                "Start training centroids for IVF index",
@@ -653,10 +652,12 @@ Status VectorIndexIVF::_saveCentroids(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface
 ) {
-    dassert(!_cluster->isReady());
     auto bulkBuilder = interface->makeBulkBuilder(opCtx, true);
     SharedBufferFragmentBuilder pooledBuilder(KeyString::HeapBuilder::kHeapAllocatorDefaultBytes);
     for (size_t i = 0; i < _cluster->getNumClusters(); ++i) {
+        if (MONGO_unlikely(crashDuringSaveIVFCentroids.shouldFail())) {
+            invariant(false, "crashDuringSaveIVFCentroids fail point");
+        }
         KeyString::PooledBuilder keyString(
             pooledBuilder,
             KeyString::Version::kLatestVersion,
@@ -676,7 +677,6 @@ Status VectorIndexIVF::_saveCentroids(
             return status;
         }
     }
-    _cluster->setReady(true);
     LOGV2_INFO(7000087,
                "Saved IVF index centroids",
                "index"_attr = _entry->descriptor()->indexName(),

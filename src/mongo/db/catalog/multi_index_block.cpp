@@ -614,6 +614,8 @@ void MultiIndexBlock::_doCollectionScan(OperationContext* opCtx,
               IndexBuildPhase_serializer(_phase).toString());
     _phase = IndexBuildPhaseEnum::kCollectionScan;
 
+    uassertStatusOK(prepareRebuild(opCtx, collection));
+
     BSONObj objToIndex;
     RecordId loc;
     PlanExecutor::ExecState state;
@@ -1012,6 +1014,36 @@ bool MultiIndexBlock::isBackgroundBuilding() const {
 
 void MultiIndexBlock::setIndexBuildMethod(IndexBuildMethod indexBuildMethod) {
     _method = indexBuildMethod;
+}
+
+Status MultiIndexBlock::prepareRebuild(
+    OperationContext* opCtx,
+    const CollectionPtr& collection
+) {
+    for (size_t i = 0; i < _indexes.size(); ++i) {
+        if (!_indexes[i].real->isMetadataReady()) {
+            auto res = _indexes[i].real->prepareRebuild(opCtx, collection);
+            if (!res.isOK()) {
+                return res;
+            }
+        }
+    }
+    return Status::OK();
+}
+
+Status MultiIndexBlock::prepareRebuildAsEmpty(
+    OperationContext* opCtx,
+    const CollectionPtr& collection
+) {
+    for (size_t i = 0; i < _indexes.size(); ++i) {
+        if (!_indexes[i].real->isMetadataReady()) {
+            auto res = _indexes[i].real->prepareAsEmpty(opCtx, collection);
+            if (!res.isOK()) {
+                return res;
+            }
+        }
+    }
+    return Status::OK();
 }
 
 void MultiIndexBlock::abortWithoutCleanup(OperationContext* opCtx,

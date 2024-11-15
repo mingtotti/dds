@@ -57,52 +57,8 @@ rst.restart(secondary);
 rst.awaitReplication();
 rst.awaitSecondaryNodes();
 
-primaryDB = rst.getPrimary().getDB(testName)
-coll = []
-for (let vecType of vecTypes) {
-    var collName = "test_" + vecType.toLowerCase();
-    coll.push(primaryDB.getCollection(collName));
-}
-for (let c of coll) {
-    waitBuildDone(c, "a", 30);
-    var res = assert.commandWorked(c.validate());
-    assert(res.valid);
-    var res = c.aggregate([
-    {
-        $vectorSearch: {
-            queryVector: vec,
-            path: "a",
-            numCandidates: 10,
-            index: "a",
-            limit: 10
-        }
-    }])
-    assert(res.toArray().length == 10);
-}
-
-var secondaryDB = rst.getSecondary().getDB(testName)
-coll = []
-for (let vecType of vecTypes) {
-    var collName = "test_" + vecType.toLowerCase();
-    coll.push(secondaryDB.getCollection(collName));
-}
-
-for (let c of coll) {
-    waitBuildDone(c, "a", 30);
-    var res = assert.commandWorked(c.validate());
-    assert(res.valid);
-    var res = c.aggregate([
-    {
-        $vectorSearch: {
-            queryVector: vec,
-            path: "a",
-            numCandidates: 10,
-            index: "a",
-            limit: 10
-        }
-    }])
-    assert(res.toArray().length == 10);
-}
+testForNode(rst.getPrimary(), testName, vecTypes, 5000, 128);
+testForNode(rst.getSecondary(), testName, vecTypes, 5000, 128);
 
 rst.stopSet();
 }());
