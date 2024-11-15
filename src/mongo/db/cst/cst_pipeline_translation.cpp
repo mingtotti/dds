@@ -532,6 +532,8 @@ boost::intrusive_ptr<Expression> translateFunctionObject(const CNode::ObjectChil
             return make_intrusive<ExpressionCosineDistance>(expCtx, std::move(expressions));
         case KeyFieldname::innerProductDistance:
             return make_intrusive<ExpressionInnerProductDistance>(expCtx, std::move(expressions));
+        case KeyFieldname::euclideanDistance:
+            return make_intrusive<ExpressionEuclideanDistance>(expCtx, std::move(expressions));
         case KeyFieldname::dateToParts:
             dassert(verifyFieldnames(
                 {KeyFieldname::dateArg, KeyFieldname::timezoneArg, KeyFieldname::iso8601Arg},

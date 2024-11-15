@@ -198,6 +198,7 @@
     END_ARRAY "end of array"
     END_OBJECT "end of object"
     EQ
+    EUCLIDEAN_DISTANCE
     EXISTS
     EXPONENT
     EXPR
@@ -370,7 +371,7 @@
 %nterm <CNode> isoDayOfWeek isoWeek isoWeekYear millisecond minute month second week year
 %nterm <CNode> typeExpression convert toBool toDate toDecimal toDouble toInt toLong
 %nterm <CNode> toObjectId toString type
-%nterm <CNode> abs ceil divide exponent floor ln log logten mod multiply pow round sqrt subtract trunc cosineDistance innerProductDistance
+%nterm <CNode> abs ceil divide exponent floor ln log logten mod multiply pow round sqrt subtract trunc cosineDistance innerProductDistance euclideanDistance
 %nterm <CNode> arrayExps arrayElemAt arrayToObject concatArrays filter first in indexOfArray isArray
 %nterm <std::pair<CNode::Fieldname, CNode>> onErrorArg onNullArg
 %nterm <std::pair<CNode::Fieldname, CNode>> asArg
@@ -1395,6 +1396,9 @@ aggExprAsUserFieldname:
     | INNERPRODUCT_DISTANCE {
         $$ = UserFieldname{"$innerProductDistance"};
     }
+    | EUCLIDEAN_DISTANCE {
+        $$ = UserFieldname{"$euclideanDistance"};
+    }
 ;
 
 // Rules for literal non-terminals.
@@ -1758,8 +1762,8 @@ idAsProjectionPath:
 ;
 
 maths:
-    add | abs | ceil | divide | exponent | floor | ln | log | logten | mod | multiply | pow | round
-    | sqrt | subtract | trunc | cosineDistance | innerProductDistance
+    add | abs | ceil | divide | exponent | floor | ln | log | logten | mod | multiply | pow | round 
+    | sqrt | subtract | trunc | cosineDistance | innerProductDistance | euclideanDistance
 ;
 
 meta:
@@ -1875,6 +1879,12 @@ cosineDistance:
 innerProductDistance:
     START_OBJECT INNERPRODUCT_DISTANCE START_ARRAY expression[expr1] expression[expr2] END_ARRAY END_OBJECT {
         $$ = CNode{CNode::ObjectChildren{{KeyFieldname::innerProductDistance,
+                                          CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
+    }
+;
+euclideanDistance:
+    START_OBJECT EUCLIDEAN_DISTANCE START_ARRAY expression[expr1] expression[expr2] END_ARRAY END_OBJECT {
+        $$ = CNode{CNode::ObjectChildren{{KeyFieldname::euclideanDistance,
                                           CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
     }
 ;

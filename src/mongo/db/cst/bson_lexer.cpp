@@ -217,6 +217,7 @@ const StringMap<ParserGen::token_type> reservedKeyFieldnameLookup = {
     {"$isArray", ParserGen::token::IS_ARRAY},
     {"$cosineDistance", ParserGen::token::COSINE_DISTANCE},
     {"$innerProductDistance", ParserGen::token::INNERPRODUCT_DISTANCE},
+    {"$euclideanDistance", ParserGen::token::EUCLIDEAN_DISTANCE},
     {"as", ParserGen::token::ARG_AS},
     {"cond", ParserGen::token::ARG_COND}};
 

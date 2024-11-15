@@ -4558,5 +4558,28 @@ public:
     StatusWith<Value> checkInnerProductDistanceNumeric(Value l_val, Value r_val) const;
 };
 
+class ExpressionEuclideanDistance final : public ExpressionFixedArity<ExpressionEuclideanDistance, 2>{
+public:
+    explicit ExpressionEuclideanDistance(ExpressionContext* const expCtx)
+        : ExpressionFixedArity<ExpressionEuclideanDistance, 2>(expCtx) {}
+
+    ExpressionEuclideanDistance(ExpressionContext* const expCtx,
+                             ExpressionVector&& children)
+        : ExpressionFixedArity<ExpressionEuclideanDistance, 2>(
+            expCtx, std::move(children)) {}
+
+    Value evaluate(const Document& root, Variables* variables) const final;
+    const char* getOpName() const final;
+
+    void acceptVisitor(ExpressionMutableVisitor* visitor) final {
+        return visitor->visit(this);
+    }
+
+    void acceptVisitor(ExpressionConstVisitor* visitor) const final {
+        return visitor->visit(this);
+    }
+
+    StatusWith<Value> checkEuclideanDistanceNumeric(Value l_val, Value r_val) const;
+};
 
 }  // namespace mongo

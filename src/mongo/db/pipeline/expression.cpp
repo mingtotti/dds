@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "mongo/db/index/vector_index/space/space_cos.h"
+#include "mongo/db/index/vector_index/space/space_l2.h"
 #include "mongo/db/index/vector_index/space/space_ip.h"
 #include "mongo/bson/bsonmisc.h"
 #include "mongo/bson/bsontypes.h"
@@ -3506,7 +3507,6 @@ const char* ExpressionCosineDistance::getOpName() const {
 
 /* ----------------------- ExpressionInnerProductDistance ---------------------------- */
 Value ExpressionInnerProductDistance::evaluate(const Document& root, Variables* variables) const {
-
     //check parameter type and length
     Value lhs = _children[0]->evaluate(root, variables);
     Value rhs = _children[1]->evaluate(root, variables);
@@ -3552,6 +3552,54 @@ StatusWith<Value> ExpressionInnerProductDistance::checkInnerProductDistanceNumer
 REGISTER_STABLE_EXPRESSION(innerProductDistance, ExpressionInnerProductDistance::parse);
 const char* ExpressionInnerProductDistance::getOpName() const {
     return "$innerProductDistance";
+}
+
+/* ----------------------- ExpressionEuclideanDistance ---------------------------- */
+Value ExpressionEuclideanDistance::evaluate(const Document& root, Variables* variables) const {
+    //check parameter type and length
+    Value lhs = _children[0]->evaluate(root, variables);
+    Value rhs = _children[1]->evaluate(root, variables);
+    if(rhs.getType() != Array || lhs.getType() != Array ){
+        return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                      str::stream() << "$euclideanDistance only two arrays are supported."));
+    }
+    if(lhs.getArrayLength() != rhs.getArrayLength()){
+        return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                      str::stream() << "$euclideanDistance only arrays of the same length are supported"));
+    }
+
+    const vector<Value>& l_array = lhs.getArray();
+    const vector<Value>& r_array = rhs.getArray();
+    
+    // euclideanDistance
+    vector_index::L2SquareSpace space(l_array.size());
+    float l_float_arr[l_array.size()];
+    float r_float_arr[r_array.size()];
+
+    for(int i = 0; i < int(l_array.size()); i++){
+        if(StatusWith<Value> s = checkEuclideanDistanceNumeric(l_array[i],r_array[i]) ; !s.isOK()){
+          return uassertStatusOK(s);
+          }
+        l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
+        r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+    }
+
+    float res_val  = space.calcDist(l_float_arr,r_float_arr);
+
+    return Value(static_cast<double>(std::sqrt(res_val)));
+
+}
+REGISTER_STABLE_EXPRESSION(euclideanDistance, ExpressionEuclideanDistance::parse);
+const char* ExpressionEuclideanDistance::getOpName() const {
+    return "$euclideanDistance";
+}
+
+StatusWith<Value> ExpressionEuclideanDistance::checkEuclideanDistanceNumeric(Value l_val, Value r_val) const {
+    if (!l_val.numeric() || !r_val.numeric())
+      return Status(ErrorCodes::TypeMismatch,
+                    str::stream() << "$euclideanDistance only supports numeric types, not "
+                                  << typeName(l_val.getType()) << typeName(r_val.getType()));
+    return Status::OK();
 }
 
 /* ----------------------- ExpressionIfNull ---------------------------- */

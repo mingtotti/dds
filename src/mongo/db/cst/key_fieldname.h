@@ -128,6 +128,7 @@ namespace mongo {
     ENUMIFY(multiply)            \
     ENUMIFY(cosineDistance)      \
     ENUMIFY(innerProductDistance)\
+    ENUMIFY(euclideanDistance)   \
     ENUMIFY(ne)                  \
     ENUMIFY(norExpr)             \
     ENUMIFY(notExpr)             \
