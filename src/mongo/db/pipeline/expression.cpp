@@ -3602,6 +3602,57 @@ StatusWith<Value> ExpressionEuclideanDistance::checkEuclideanDistanceNumeric(Val
     return Status::OK();
 }
 
+/* ----------------------- ExpressionNormalizeVector ---------------------------- */
+Value ExpressionNormalizeVector::evaluate(const Document& root, Variables* variables) const {
+
+    //check parameter type and length
+    Value expr = _children[0]->evaluate(root, variables);
+    if(expr.getType() != Array){
+        return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                      str::stream() << "$normalizeVector only array are supported."));
+    }
+
+    // normalizeVector 
+    std::vector<Value> array = expr.getArray();
+    double mode_len = 0.0;
+
+    for(int i = 0; i < int(array.size()); i++){
+        if(StatusWith<Value> s = checkNormalizeVectorNumeric(array[i]) ; !s.isOK()){
+            return uassertStatusOK(s);
+        }
+        mode_len +=std::pow(array[i].coerceToDouble(),2);
+    }
+    
+    if( mode_len < std::numeric_limits<double>::epsilon()){
+        return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,               
+             str::stream() << "$normalizeVector cannot use in a mode length of 0."));
+    }
+    mode_len = std::sqrt(mode_len);
+
+    std::vector<Value> output;
+    output.reserve(array.size());
+
+    for(int i = 0; i < int(array.size()); i++){
+        output.emplace_back(array[i].coerceToDouble() / mode_len);
+    }
+
+    return Value(std::move(output));
+}
+
+StatusWith<Value> ExpressionNormalizeVector::checkNormalizeVectorNumeric(Value val) const {
+    if (!val.numeric())
+      return Status(ErrorCodes::TypeMismatch,
+                    str::stream() << "$normalizeVector only supports numeric types, not "
+                                  << typeName(val.getType()));
+    return Status::OK();
+}
+
+
+REGISTER_STABLE_EXPRESSION(normalizeVector, ExpressionNormalizeVector::parse);
+const char* ExpressionNormalizeVector::getOpName() const {
+    return "$normalizeVector";
+}
+
 /* ----------------------- ExpressionIfNull ---------------------------- */
 
 void ExpressionIfNull::validateArguments(const ExpressionVector& args) const {

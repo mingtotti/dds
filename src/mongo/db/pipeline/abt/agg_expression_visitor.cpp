@@ -751,6 +751,9 @@ public:
         pushSingleArgFunctionFromTop("euclideanDistance");
     }
 
+    void visit(const ExpressionNormalizeVector* expr) override final {
+        pushSingleArgFunctionFromTop("normalizeVector");
+    }
 private:
     /**
      * Shared logic for $and, $or. Converts each child into an EExpression that evaluates to Boolean

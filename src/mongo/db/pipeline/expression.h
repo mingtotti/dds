@@ -4582,4 +4582,28 @@ public:
     StatusWith<Value> checkEuclideanDistanceNumeric(Value l_val, Value r_val) const;
 };
 
+class ExpressionNormalizeVector final : public ExpressionFixedArity<ExpressionNormalizeVector, 1> {
+public:
+    explicit ExpressionNormalizeVector(ExpressionContext* const expCtx)
+        : ExpressionFixedArity<ExpressionNormalizeVector, 1>(expCtx) {}
+
+    ExpressionNormalizeVector(ExpressionContext* const expCtx,
+                              ExpressionVector&& children)
+        : ExpressionFixedArity<ExpressionNormalizeVector, 1>(
+            expCtx, std::move(children)) {}
+
+    Value evaluate(const Document& root, Variables* variables) const final;
+    const char* getOpName() const final;
+
+    void acceptVisitor(ExpressionMutableVisitor* visitor) final {
+        return visitor->visit(this);
+    }
+
+    void acceptVisitor(ExpressionConstVisitor* visitor) const final {
+        return visitor->visit(this);
+    }
+
+    StatusWith<Value> checkNormalizeVectorNumeric(Value val) const;
+};
+
 }  // namespace mongo

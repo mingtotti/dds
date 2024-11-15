@@ -480,6 +480,7 @@ public:
     void visit(const ExpressionCosineDistance* expr) final {}
     void visit(const ExpressionInnerProductDistance* expr) final {}
     void visit(const ExpressionEuclideanDistance* expr) final {}
+    void visit(const ExpressionNormalizeVector* expr) final {}
     void visit(const ExpressionInternalKeyStringValue* expr) final {}
 
 private:
@@ -717,6 +718,7 @@ public:
     void visit(const ExpressionCosineDistance* expr) final {}
     void visit(const ExpressionInnerProductDistance* expr) final {}
     void visit(const ExpressionEuclideanDistance* expr) final {}
+    void visit(const ExpressionNormalizeVector* expr) final {}
     void visit(const ExpressionInternalKeyStringValue* expr) final {}
 
 private:
@@ -3091,6 +3093,10 @@ public:
     }
 
     void visit(const ExpressionEuclideanDistance* expr) final {
+        unsupportedExpression(expr->getOpName());
+    }
+
+    void visit(const ExpressionNormalizeVector* expr) final {
         unsupportedExpression(expr->getOpName());
     }
 

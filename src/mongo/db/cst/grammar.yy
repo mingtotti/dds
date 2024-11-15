@@ -242,6 +242,7 @@
     MULTIPLY
     NE
     NOR
+    NORMALIZE_VECTOR
     NOT
     OR
     POW
@@ -371,7 +372,7 @@
 %nterm <CNode> isoDayOfWeek isoWeek isoWeekYear millisecond minute month second week year
 %nterm <CNode> typeExpression convert toBool toDate toDecimal toDouble toInt toLong
 %nterm <CNode> toObjectId toString type
-%nterm <CNode> abs ceil divide exponent floor ln log logten mod multiply pow round sqrt subtract trunc cosineDistance innerProductDistance euclideanDistance
+%nterm <CNode> abs ceil divide exponent floor ln log logten mod multiply pow round sqrt subtract trunc cosineDistance innerProductDistance euclideanDistance normalizeVector
 %nterm <CNode> arrayExps arrayElemAt arrayToObject concatArrays filter first in indexOfArray isArray
 %nterm <std::pair<CNode::Fieldname, CNode>> onErrorArg onNullArg
 %nterm <std::pair<CNode::Fieldname, CNode>> asArg
@@ -1399,6 +1400,9 @@ aggExprAsUserFieldname:
     | EUCLIDEAN_DISTANCE {
         $$ = UserFieldname{"$euclideanDistance"};
     }
+    | NORMALIZE_VECTOR {
+        $$ = UserFieldname{"$normalizeVector"};
+    }
 ;
 
 // Rules for literal non-terminals.
@@ -1763,7 +1767,7 @@ idAsProjectionPath:
 
 maths:
     add | abs | ceil | divide | exponent | floor | ln | log | logten | mod | multiply | pow | round 
-    | sqrt | subtract | trunc | cosineDistance | innerProductDistance | euclideanDistance
+    | sqrt | subtract | trunc | cosineDistance | innerProductDistance | euclideanDistance | normalizeVector
 ;
 
 meta:
@@ -1886,6 +1890,11 @@ euclideanDistance:
     START_OBJECT EUCLIDEAN_DISTANCE START_ARRAY expression[expr1] expression[expr2] END_ARRAY END_OBJECT {
         $$ = CNode{CNode::ObjectChildren{{KeyFieldname::euclideanDistance,
                                           CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
+    }
+;
+normalizeVector:
+    START_OBJECT NORMALIZE_VECTOR singleArgExpression END_OBJECT {
+        $$ = CNode{CNode::ObjectChildren{{KeyFieldname::normalizeVector, $singleArgExpression}}};
     }
 ;
 pow:
