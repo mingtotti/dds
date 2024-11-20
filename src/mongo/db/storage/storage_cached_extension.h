@@ -86,7 +86,7 @@ public:
     }
 
     Status onRecovery(OperationContext* opCtx, bool fromUnclean) {
-        std::unique_lock<std::shared_mutex> lock(_mutex);
+        std::shared_lock<std::shared_mutex> lock(_mutex);
         for (auto& [name, extension] : _extensions) {
             Status res = extension->onRecovery(opCtx, fromUnclean);
             if (!res.isOK()) {
@@ -97,21 +97,21 @@ public:
     }
 
     void onFlush(OperationContext* opCtx) {
-        std::unique_lock<std::shared_mutex> lock(_mutex);
+        std::shared_lock<std::shared_mutex> lock(_mutex);
         for (auto& [name, extension] : _extensions) {
             extension->onFlush(opCtx);
         }
     }
 
     void onBackup(OperationContext* opCtx) {
-        std::unique_lock<std::shared_mutex> lock(_mutex);
+        std::shared_lock<std::shared_mutex> lock(_mutex);
         for (auto& [name, extension] : _extensions) {
             extension->onBackup(opCtx);
         }
     }
 
     void onCheckpoint(OperationContext* opCtx) {
-        std::unique_lock<std::shared_mutex> lock(_mutex);
+        std::shared_lock<std::shared_mutex> lock(_mutex);
         for (auto& [name, extension] : _extensions) {
             extension->onCheckpoint(opCtx);
         }
