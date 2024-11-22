@@ -1,6 +1,6 @@
 [Unit]
 Description=SequoiaDB DDS Guard
-After=network.target
+After=network.target cgconfig.service
 
 [Service]
 Type=simple
