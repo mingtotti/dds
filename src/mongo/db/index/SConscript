@@ -50,6 +50,13 @@ env.Library(
 
 serveronlyEnv = env.Clone()
 serveronlyEnv.InjectThirdParty(libraries=['snappy'])
+useTCMalloc = serveronlyEnv['MONGO_ALLOCATOR'] in ['tcmalloc', 'tcmalloc-experimental']
+if useTCMalloc:
+    serveronlyEnv.Append(
+        CPPDEFINES=[
+            'MONGO_HAVE_GPERFTOOLS_TCMALLOC'
+        ]
+    )
 serveronlyEnv.Library(
     target="index_access_method",
     source=[

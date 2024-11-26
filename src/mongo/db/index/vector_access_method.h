@@ -39,6 +39,7 @@ namespace mongo {
 class VectorAccessMethod : public SortedDataIndexAccessMethod {
 public:
     VectorAccessMethod(IndexCatalogEntry* btreeState, std::unique_ptr<SortedDataInterface> btree);
+    virtual ~VectorAccessMethod();
 
 public:
     virtual void onClose(OperationContext* opCtx) override;
@@ -125,9 +126,7 @@ public:
     virtual Status prepareRebuild(
         OperationContext* opCtx,
         const CollectionPtr& collection
-    ) override {
-        return _index->prepareRebuild(opCtx, _newInterface, collection);
-    }
+    ) override;
 
 private:
     /**

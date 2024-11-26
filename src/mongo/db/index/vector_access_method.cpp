@@ -51,6 +51,10 @@
 #include "mongo/util/concurrency/thread_pool.h"
 #include "mongo/util/progress_meter.h"
 
+#if defined(MONGO_HAVE_GPERFTOOLS_TCMALLOC)
+#include <gperftools/malloc_extension.h>
+#endif
+
 namespace mongo {
 
 namespace {
@@ -139,6 +143,13 @@ VectorAccessMethod::VectorAccessMethod(IndexCatalogEntry* btreeState,
             break;
     }
     invariant(_index);
+}
+
+VectorAccessMethod::~VectorAccessMethod() {
+    _index.reset();
+#if defined(MONGO_HAVE_GPERFTOOLS_TCMALLOC)
+    MallocExtension::instance()->ReleaseFreeMemory();
+#endif
 }
 
 void VectorAccessMethod::onClose(OperationContext* opCtx) {
@@ -301,6 +312,17 @@ VectorAccessMethod::searchKnn(
     return _index->search(opCtx, context, _newInterface);
 }
 
+Status VectorAccessMethod::prepareRebuild(
+    OperationContext* opCtx,
+    const CollectionPtr& collection
+) {
+    Status res = _index->prepareRebuild(opCtx, _newInterface, collection);
+#if defined(MONGO_HAVE_GPERFTOOLS_TCMALLOC)
+    MallocExtension::instance()->ReleaseFreeMemory();
+#endif
+    return res;
+}
+
 void VectorAccessMethod::doGetKeys(OperationContext* opCtx,
                                    const CollectionPtr& collection,
                                    SharedBufferFragmentBuilder& pooledBufferBuilder,
@@ -409,7 +431,7 @@ Status VectorAccessMethod::_rebuild(OperationContext* opCtx,
     if (!res.isOK()) {
         return res;
     }
-    static const char* curopMessage = "Index Reuild: scan collection";
+    static const char* curopMessage = "Index Rebuild: scan collection";
     ProgressMeterHolder progress;
     {
         stdx::unique_lock<Client> lk(*opCtx->getClient());
@@ -436,7 +458,11 @@ Status VectorAccessMethod::_rebuild(OperationContext* opCtx,
         progress->hit(1);
     }
     progress->finished();
-    return builder.commit(opCtx);
+    res = builder.commit(opCtx);
+#if defined(MONGO_HAVE_GPERFTOOLS_TCMALLOC)
+    MallocExtension::instance()->ReleaseFreeMemory();
+#endif
+    return res;
 }
 
 Status VectorAccessMethod::insertForRebuild(OperationContext* opCtx,
@@ -461,7 +487,11 @@ Status VectorAccessMethod::insertForRebuild(OperationContext* opCtx,
 }
 
 Status VectorAccessMethod::optimizeForRebuild(OperationContext* opCtx) {
-    return _index->optimizeForRebuild(opCtx);
+    Status res = _index->optimizeForRebuild(opCtx);
+#if defined(MONGO_HAVE_GPERFTOOLS_TCMALLOC)
+    MallocExtension::instance()->ReleaseFreeMemory();
+#endif
+    return res;
 }
 
 std::unique_ptr<IndexAccessMethod::BulkBuilder>
@@ -629,7 +659,12 @@ Status VectorAccessMethod::BulkBuilderImpl::commit(OperationContext* opCtx) {
     if (!_builderStatus.isOK()) {
         return _builderStatus;
     }
-    return _iam->optimizeForRebuild(opCtx);
+    auto status = _iam->optimizeForRebuild(opCtx);
+    if (!status.isOK()) {
+        return status;
+    }
+    _iam->onFlush(opCtx);
+    return Status::OK();
 }
 
 ThreadPool::Options VectorAccessMethod::BulkBuilderImpl::_getThreadPoolOptions() {
