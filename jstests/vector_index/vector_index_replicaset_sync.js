@@ -51,8 +51,8 @@ for (let vecType of vecTypes) {
 rst.awaitReplication();
 rst.awaitSecondaryNodes();
 
-testForNode(rst.getPrimary(), testName, vecTypes, 5000, 128);
-testForNode(rst.getSecondary(), testName, vecTypes, 5000, 128);
+testForNode(rst.getPrimary(), testName, vecTypes, 5000, 128, 255);
+testForNode(rst.getSecondary(), testName, vecTypes, 5000, 128, 255);
 
 rst.stopSet();
 }());

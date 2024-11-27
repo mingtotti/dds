@@ -294,7 +294,7 @@ public:
         MutableDocument& res) override {
         BSONObjBuilder builder;
         builder.append("m", static_cast<int>(getM()));
-        builder.append("nList", static_cast<int>(_centroids));
+        builder.append("nlist", static_cast<int>(_centroids));
         res["pqStats"] = Value(builder.obj());
     }
 

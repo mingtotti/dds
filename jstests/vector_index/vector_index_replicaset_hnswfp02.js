@@ -55,7 +55,7 @@ rst.start(0, {restart: true, startClean: false});
 rst.awaitReplication();
 rst.awaitSecondaryNodes();
 
-testForNode(rst.getPrimary(), testName, ["HNSW"], 5000, 0);
+testForNode(rst.getPrimary(), testName, ["HNSW"], 5000, 0, 0);
 
 rst.stopSet();
 }());

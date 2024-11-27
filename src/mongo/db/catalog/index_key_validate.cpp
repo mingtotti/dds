@@ -1058,6 +1058,8 @@ bool isIndexNeedTrainData(const BSONObj& indexSpec) {
         auto type = def.getStringField(VectorSearchDefinition::kTypeFieldName);
         if (type.find("IVF") != std::string::npos) {
             return true;
+        } else if (type.find("PQ") != std::string::npos) {
+            return true;
         }
     }
     return false;

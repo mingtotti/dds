@@ -55,7 +55,7 @@ rst.start(0, {restart: true, startClean: false});
 rst.awaitReplication();
 rst.awaitSecondaryNodes();
 
-testForNode(rst.getPrimary(), testName, ["IVF"], 5000, 128);
+testForNode(rst.getPrimary(), testName, ["IVF"], 5000, 128, 0);
 
 rst.stopSet();
 }());
