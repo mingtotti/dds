@@ -3459,8 +3459,21 @@ const char* ExpressionMultiply::getOpName() const {
 Value ExpressionCosineDistance::evaluate(const Document& root, Variables* variables) const {
 
     //check parameter type and length
-    Value lhs = _children[0]->evaluate(root, variables);
-    Value rhs = _children[1]->evaluate(root, variables);
+    Value lhs;
+    Value rhs;
+    if(!_cachedConstant.nullish()){
+        if(_lchild){
+            lhs = _cachedConstant;
+            rhs = _children[1]->evaluate(root, variables);
+        }else{
+            lhs = _children[0]->evaluate(root, variables);
+            rhs = _cachedConstant;
+        }
+    }else{
+        lhs = _children[0]->evaluate(root, variables);
+        rhs = _children[1]->evaluate(root, variables);
+    }
+
     if(rhs.getType() != Array || lhs.getType() != Array ){
         return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
                       str::stream() << "$consineDistance only two arrays are supported."));
@@ -3478,20 +3491,42 @@ Value ExpressionCosineDistance::evaluate(const Document& root, Variables* variab
     vector_index::CosineSpace space(l_array.size());
     float l_float_arr[l_array.size()];
     float r_float_arr[r_array.size()];
-
-    for(int i = 0; i < int(l_array.size()); i++){
-        if(StatusWith<Value> s = checkCosineDistanceNumeric(l_array[i],r_array[i]) ; !s.isOK()){
-            return uassertStatusOK(s);
-        } 
-        l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
-        r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+    if(_cachedConstant.nullish()){
+        for(int i = 0; i < int(l_array.size()); i++){
+            uassertStatusOK(checkCosineDistanceNumeric(l_array[i],r_array[i]));
+            l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
+            r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+        }
+    }else{
+        if(_lchild){
+            for(int i = 0; i < int(l_array.size()); i++){
+                if(!r_array[i].numeric()){
+                    return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                           str::stream() << "$cosineDistance only supports numeric types, not "
+                                 << typeName(r_array[i].getType())));
+                }
+                l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
+                r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+            }
+        } else{
+            for(int i = 0; i < int(l_array.size()); i++){
+                if(!l_array[i].numeric()){
+                    return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                           str::stream() << "$cosineDistance only supports numeric types, not "
+                                 << typeName(l_array[i].getType())));
+                }
+                l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
+                r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+            }
+        }
     }
+
     float res_val  = space.calcDist(l_float_arr,r_float_arr);
 
     return Value(static_cast<double>(res_val));
 }
 
-StatusWith<Value> ExpressionCosineDistance::checkCosineDistanceNumeric(Value l_val, Value r_val) const {
+Status ExpressionCosineDistance::checkCosineDistanceNumeric(Value l_val, Value r_val) const {
     if (!l_val.numeric() || !r_val.numeric())
       return Status(ErrorCodes::TypeMismatch,
                     str::stream() << "$cosineDistance only supports numeric types, not "
@@ -3505,11 +3540,62 @@ const char* ExpressionCosineDistance::getOpName() const {
     return "$cosineDistance";
 }
 
+intrusive_ptr<Expression> ExpressionCosineDistance::optimize() {
+    // This will optimize all arguments to this expression.
+    auto optimized = ExpressionNary::optimize();
+    if (optimized.get() != this) {
+        return optimized;
+    }
+
+    auto evaluateChild = [&](size_t index, ExpressionConstant* constant) {
+        const Value entry = constant->getValue();
+        uassert(17044,
+                str::stream() << "All operands of $cosineDistance must be arrays. " << (index + 1)
+                              << "-th argument is of type: " << typeName(entry.getType()),
+                entry.isArray());
+        
+        const vector<Value>& entry_arr = entry.getArray();
+
+        for(int i = 0; i < int(entry_arr.size()); i++){
+            if(!entry_arr[i].numeric()){
+                uassert(686869,
+                        str::stream() << "$cosineDistance only support two numeric type,not "
+                        << typeName(entry_arr[i].getType()),
+                        entry_arr[i].numeric());
+            }
+        }
+
+        _lchild = (index == 0 ? true : false);
+        _cachedConstant = Value(entry);
+    };
+
+    for (size_t i = 0; i < _children.size(); i++) {
+        if(ExpressionConstant* ec = dynamic_cast<ExpressionConstant*>(_children[i].get())){
+           evaluateChild(i, ec);
+        }
+    }
+
+    return this;
+}
+
 /* ----------------------- ExpressionInnerProductDistance ---------------------------- */
 Value ExpressionInnerProductDistance::evaluate(const Document& root, Variables* variables) const {
     //check parameter type and length
-    Value lhs = _children[0]->evaluate(root, variables);
-    Value rhs = _children[1]->evaluate(root, variables);
+    Value lhs;
+    Value rhs;
+    if(!_cachedConstant.nullish()){
+        if(_lchild){
+            lhs = _cachedConstant;
+            rhs = _children[1]->evaluate(root, variables);
+        }else{
+            lhs = _children[0]->evaluate(root, variables);
+            rhs = _cachedConstant;
+        }
+    }else{
+        lhs = _children[0]->evaluate(root, variables);
+        rhs = _children[1]->evaluate(root, variables);
+    }
+
     if(rhs.getType() != Array || lhs.getType() != Array ){
         return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
                       str::stream() << "$innerProductDistance only two arrays are supported."));
@@ -3527,20 +3613,42 @@ Value ExpressionInnerProductDistance::evaluate(const Document& root, Variables* 
     vector_index::InnerProductSpace space(l_array.size());
     float l_float_arr[l_array.size()];
     float r_float_arr[r_array.size()];
-
-    for(int i = 0; i < int(l_array.size()); i++){
-        if(StatusWith<Value> s = checkInnerProductDistanceNumeric(l_array[i],r_array[i]) ; !s.isOK()){
-            return uassertStatusOK(s);
-        } 
-        l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
-        r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+    
+    if(_cachedConstant.nullish()){
+        for(int i = 0; i < int(l_array.size()); i++){
+            uassertStatusOK(checkInnerProductDistanceNumeric(l_array[i],r_array[i])); 
+            l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
+            r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+        }  
+    }else{
+        if(_lchild){
+            for(int i = 0; i < int(l_array.size()); i++){
+                if(!r_array[i].numeric()){
+                    return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                           str::stream() << "$innerProductDistance only supports numeric types, not "
+                                 << typeName(r_array[i].getType())));
+                }
+                l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
+                r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+            }
+        } else{
+            for(int i = 0; i < int(l_array.size()); i++){
+                if(!l_array[i].numeric()){
+                    return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                           str::stream() << "$innerProductDistance only supports numeric types, not "
+                                 << typeName(l_array[i].getType())));
+                }
+                l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
+                r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+            }
+        }
     }
     float res_val  = space.calcDist(l_float_arr,r_float_arr);
 
     return Value(static_cast<double>(res_val));
 }
 
-StatusWith<Value> ExpressionInnerProductDistance::checkInnerProductDistanceNumeric(Value l_val, Value r_val) const {
+Status ExpressionInnerProductDistance::checkInnerProductDistanceNumeric(Value l_val, Value r_val) const {
     if (!l_val.numeric() || !r_val.numeric())
       return Status(ErrorCodes::TypeMismatch,
                     str::stream() << "$innerProductDistance only supports numeric types, not "
@@ -3554,11 +3662,60 @@ const char* ExpressionInnerProductDistance::getOpName() const {
     return "$innerProductDistance";
 }
 
+intrusive_ptr<Expression> ExpressionInnerProductDistance::optimize() {
+    // This will optimize all arguments to this expression.
+    auto optimized = ExpressionNary::optimize();
+    if (optimized.get() != this) {
+        return optimized;
+    }
+
+    auto evaluateChild = [&](size_t index, ExpressionConstant* constant) {
+        const Value entry = constant->getValue();
+        uassert(17044,
+                str::stream() << "All operands of $innerProductDistance must be arrays. " << (index + 1)
+                              << "-th argument is of type: " << typeName(entry.getType()),
+                entry.isArray());
+        
+        const vector<Value>& entry_arr = entry.getArray();
+
+        for(int i = 0; i < int(entry_arr.size()); i++){
+            if(!entry_arr[i].numeric()){
+                uassert(686869,
+                        str::stream() << "$innerProductDistance only support two numeric type,not "
+                        << typeName(entry_arr[i].getType()),
+                        entry_arr[i].numeric());
+            }
+        }
+
+        _lchild = (index == 0 ? true : false);
+        _cachedConstant = Value(entry);
+    };
+
+    for (size_t i = 0; i < _children.size(); i++) {
+        if(ExpressionConstant* ec = dynamic_cast<ExpressionConstant*>(_children[i].get())){
+           evaluateChild(i, ec);
+        }
+    }
+    return this;
+}
 /* ----------------------- ExpressionEuclideanDistance ---------------------------- */
 Value ExpressionEuclideanDistance::evaluate(const Document& root, Variables* variables) const {
     //check parameter type and length
-    Value lhs = _children[0]->evaluate(root, variables);
-    Value rhs = _children[1]->evaluate(root, variables);
+    Value lhs;
+    Value rhs;
+    if(!_cachedConstant.nullish()){
+        if(_lchild){
+            lhs = _cachedConstant;
+            rhs = _children[1]->evaluate(root, variables);
+        }else{
+            lhs = _children[0]->evaluate(root, variables);
+            rhs = _cachedConstant;
+        }
+    }else{
+        lhs = _children[0]->evaluate(root, variables);
+        rhs = _children[1]->evaluate(root, variables);
+    }
+
     if(rhs.getType() != Array || lhs.getType() != Array ){
         return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
                       str::stream() << "$euclideanDistance only two arrays are supported."));
@@ -3576,14 +3733,35 @@ Value ExpressionEuclideanDistance::evaluate(const Document& root, Variables* var
     float l_float_arr[l_array.size()];
     float r_float_arr[r_array.size()];
 
-    for(int i = 0; i < int(l_array.size()); i++){
-        if(StatusWith<Value> s = checkEuclideanDistanceNumeric(l_array[i],r_array[i]) ; !s.isOK()){
-          return uassertStatusOK(s);
-          }
-        l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
-        r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+    if(_cachedConstant.nullish()){
+        for(int i = 0; i < int(l_array.size()); i++){
+            uassertStatusOK(checkEuclideanDistanceNumeric(l_array[i],r_array[i]));
+            l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
+            r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+        }
+    }else{
+        if(_lchild){
+            for(int i = 0; i < int(l_array.size()); i++){
+                if(!r_array[i].numeric()){
+                    return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                           str::stream() << "$euclideanDistance only supports numeric types, not "
+                                 << typeName(r_array[i].getType())));
+                }
+                l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
+                r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+            }
+        } else{
+            for(int i = 0; i < int(l_array.size()); i++){
+                if(!l_array[i].numeric()){
+                    return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                           str::stream() << "$euclideanDistance only supports numeric types, not "
+                                 << typeName(l_array[i].getType())));
+                }
+                l_float_arr[i] = static_cast<float>(l_array[i].coerceToDouble());
+                r_float_arr[i] = static_cast<float>(r_array[i].coerceToDouble());
+            }
+        }
     }
-
     float res_val  = space.calcDist(l_float_arr,r_float_arr);
 
     return Value(static_cast<double>(std::sqrt(res_val)));
@@ -3594,12 +3772,49 @@ const char* ExpressionEuclideanDistance::getOpName() const {
     return "$euclideanDistance";
 }
 
-StatusWith<Value> ExpressionEuclideanDistance::checkEuclideanDistanceNumeric(Value l_val, Value r_val) const {
+Status ExpressionEuclideanDistance::checkEuclideanDistanceNumeric(Value l_val, Value r_val) const {
     if (!l_val.numeric() || !r_val.numeric())
       return Status(ErrorCodes::TypeMismatch,
                     str::stream() << "$euclideanDistance only supports numeric types, not "
                                   << typeName(l_val.getType()) << typeName(r_val.getType()));
     return Status::OK();
+}
+
+intrusive_ptr<Expression> ExpressionEuclideanDistance::optimize() {
+    // This will optimize all arguments to this expression.
+    auto optimized = ExpressionNary::optimize();
+    if (optimized.get() != this) {
+        return optimized;
+    }
+
+    auto evaluateChild = [&](size_t index, ExpressionConstant* constant) {
+        const Value entry = constant->getValue();
+        uassert(17044,
+                str::stream() << "All operands of $euclideanDistance must be arrays. " << (index + 1)
+                              << "-th argument is of type: " << typeName(entry.getType()),
+                entry.isArray());
+        
+        const vector<Value>& entry_arr = entry.getArray();
+
+        for(int i = 0; i < int(entry_arr.size()); i++){
+            if(!entry_arr[i].numeric()){
+                uassert(686869,
+                        str::stream() << "$euclideanDistance only support two numeric type,not "
+                        << typeName(entry_arr[i].getType()),
+                        entry_arr[i].numeric());
+            }
+        }
+
+        _lchild = (index == 0 ? true : false);
+        _cachedConstant = Value(entry);
+    };
+
+    for (size_t i = 0; i < _children.size(); i++) {
+        if(ExpressionConstant* ec = dynamic_cast<ExpressionConstant*>(_children[i].get())){
+           evaluateChild(i, ec);
+        }
+    }
+    return this;
 }
 
 /* ----------------------- ExpressionNormalizeVector ---------------------------- */
@@ -3617,9 +3832,7 @@ Value ExpressionNormalizeVector::evaluate(const Document& root, Variables* varia
     double mode_len = 0.0;
 
     for(int i = 0; i < int(array.size()); i++){
-        if(StatusWith<Value> s = checkNormalizeVectorNumeric(array[i]) ; !s.isOK()){
-            return uassertStatusOK(s);
-        }
+        uassertStatusOK(checkNormalizeVectorNumeric(array[i]));
         mode_len +=std::pow(array[i].coerceToDouble(),2);
     }
     
@@ -3639,7 +3852,7 @@ Value ExpressionNormalizeVector::evaluate(const Document& root, Variables* varia
     return Value(std::move(output));
 }
 
-StatusWith<Value> ExpressionNormalizeVector::checkNormalizeVectorNumeric(Value val) const {
+Status ExpressionNormalizeVector::checkNormalizeVectorNumeric(Value val) const {
     if (!val.numeric())
       return Status(ErrorCodes::TypeMismatch,
                     str::stream() << "$normalizeVector only supports numeric types, not "
@@ -3653,6 +3866,14 @@ const char* ExpressionNormalizeVector::getOpName() const {
     return "$normalizeVector";
 }
 
+intrusive_ptr<Expression> ExpressionNormalizeVector::optimize() {
+    // This will optimize all arguments to this expression.
+    auto optimized = ExpressionNary::optimize();
+    if (optimized.get() != this) {
+        return optimized;
+    }
+    return this;
+}
 /* ----------------------- ExpressionIfNull ---------------------------- */
 
 void ExpressionIfNull::validateArguments(const ExpressionVector& args) const {

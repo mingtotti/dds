@@ -4532,7 +4532,11 @@ public:
     void acceptVisitor(ExpressionConstVisitor* visitor) const final {
         return visitor->visit(this);
     }
-    StatusWith<Value> checkCosineDistanceNumeric(Value l_val, Value r_val) const;
+    boost::intrusive_ptr<Expression> optimize();
+    Status checkCosineDistanceNumeric(Value l_val, Value r_val) const;
+private:
+    bool _lchild = false;
+    Value _cachedConstant;
 };
 
 class ExpressionInnerProductDistance final : public ExpressionFixedArity<ExpressionInnerProductDistance, 2>{
@@ -4555,7 +4559,11 @@ public:
     void acceptVisitor(ExpressionConstVisitor* visitor) const final {
         return visitor->visit(this);
     }
-    StatusWith<Value> checkInnerProductDistanceNumeric(Value l_val, Value r_val) const;
+    boost::intrusive_ptr<Expression> optimize();
+    Status checkInnerProductDistanceNumeric(Value l_val, Value r_val) const;
+private:
+    bool _lchild = false;
+    Value _cachedConstant;    
 };
 
 class ExpressionEuclideanDistance final : public ExpressionFixedArity<ExpressionEuclideanDistance, 2>{
@@ -4579,7 +4587,11 @@ public:
         return visitor->visit(this);
     }
 
-    StatusWith<Value> checkEuclideanDistanceNumeric(Value l_val, Value r_val) const;
+    boost::intrusive_ptr<Expression> optimize();
+    Status checkEuclideanDistanceNumeric(Value l_val, Value r_val) const;
+private:
+    bool _lchild = false;
+    Value _cachedConstant;    
 };
 
 class ExpressionNormalizeVector final : public ExpressionFixedArity<ExpressionNormalizeVector, 1> {
@@ -4603,7 +4615,8 @@ public:
         return visitor->visit(this);
     }
 
-    StatusWith<Value> checkNormalizeVectorNumeric(Value val) const;
+    boost::intrusive_ptr<Expression> optimize();
+    Status checkNormalizeVectorNumeric(Value val) const;
 };
 
 }  // namespace mongo
