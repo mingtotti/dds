@@ -376,13 +376,13 @@ res = db.runCommand({
             similarity: "cosine",
             m: NumberInt(16),
             type: "HNSW_SQ8",
-            pqOptions: {m: NumberInt(4)}
+            pqOptions: {segments: NumberInt(4)}
         }
     }]
 });
 assert.eq(res.code, 67);
 
-// pq invalid m
+// pq invalid segments
 res = db.runCommand({
     createIndexes: collName,
     indexes:[{
@@ -393,7 +393,7 @@ res = db.runCommand({
             similarity: "cosine",
             m: NumberInt(16),
             type: "HNSW_PQ8",
-            pqOptions: {m: NumberInt(0)}
+            pqOptions: {segments: NumberInt(0)}
         }
     }]
 });
@@ -409,7 +409,7 @@ res = db.runCommand({
             similarity: "cosine",
             m: NumberInt(16),
             type: "HNSW_PQ8",
-            pqOptions: {m: NumberInt(4)}
+            pqOptions: {segments: NumberInt(4)}
         }
     }]
 });

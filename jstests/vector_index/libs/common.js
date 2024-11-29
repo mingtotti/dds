@@ -405,7 +405,7 @@ function testHNSWStats(coll, indexName, expectedRecords) {
     );
 }
 
-function testPQStats(coll, indexName, clusters) {
+function testPQStats(coll, indexName, segments, clusters) {
     var res = coll.aggregate([
         {
             $indexStats: {}
@@ -421,12 +421,16 @@ function testPQStats(coll, indexName, clusters) {
         "collection: " + coll.getName() + " index: " + indexName + " not found"
     );
     assert(
+        res[0]["pqStats"]["segments"] == segments,
+        "collection: " + coll.getName() + " index: " + indexName + " segments: " + res[0]["pqStats"]["segments"] + " result: " + tojson(res)
+    );
+    assert(
         res[0]["pqStats"]["nlist"] == clusters,
         "collection: " + coll.getName() + " index: " + indexName + " nlist: " + res[0]["pqStats"]["nlist"] + " result: " + tojson(res)
     );
 }
 
-function testForNode(node, testName, vecTypes, records, clusters, pqClusters) {
+function testForNode(node, testName, vecTypes, records, clusters, pqSegments, pqClusters) {
     var db = node.getDB(testName)
     var coll = []
     for (let vecType of vecTypes) {
@@ -463,7 +467,7 @@ function testForNode(node, testName, vecTypes, records, clusters, pqClusters) {
             testIVFStats(c, "a", records, clusters);
         }
         if (c.getName().includes("pq")) {
-            testPQStats(c, "a", pqClusters);
+            testPQStats(c, "a", pqSegments, pqClusters);
         }
     }
 }

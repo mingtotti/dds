@@ -58,9 +58,9 @@ rst.reInitiate();
 rst.awaitReplication();
 rst.awaitSecondaryNodes();
 
-testForNode(primary, testName, vecTypes, 5000, 128, 255);
-testForNode(secondary, testName, vecTypes, 5000, 128, 255);
-testForNode(secondarySync, testName, vecTypes, 5000, 128, 255);
+testForNode(primary, testName, vecTypes, 5000, 128, 8, 256);
+testForNode(secondary, testName, vecTypes, 5000, 128, 8, 256);
+testForNode(secondarySync, testName, vecTypes, 5000, 128, 8, 256);
 
 rst.stopSet();
 }());

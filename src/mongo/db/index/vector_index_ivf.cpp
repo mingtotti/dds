@@ -171,7 +171,10 @@ VectorIndexIVF::VectorIndexIVF(const IndexCatalogEntry* entry,
     _nList = options.getNlist();
     if (_definition.getType() == VectorIndexTypeEnum::IVF_PQ8) {
         _quantizeCentroids = false;
-    } else if (options.getQuantizeCentroids()) {
+    } else if (
+        options.getQuantizeCentroids() &&
+        _definition.getType() == VectorIndexTypeEnum::IVF_SQ8
+    ) {
         _quantizeCentroids = options.getQuantizeCentroids().get();
     }
     if (_quantizeCentroids) {

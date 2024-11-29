@@ -48,23 +48,23 @@ public:
     QuantizerPQBase(
         VectorSimilarityEnum similarity,
         size_t dim,
-        size_t m,
+        size_t segments,
         ScalarType quantizedType,
         bool isSymDistCalc,
         VectorHardwareSupport support
-    ) : BASE(ScalarType::kFloat, dim, quantizedType, dim <= m ? dim : m),
-        _m(dim <= m ? dim : m),
+    ) : BASE(ScalarType::kFloat, dim, quantizedType, dim <= segments ? dim : segments),
+        _segments(dim <= segments ? dim : segments),
         _isSymDistCalc(isSymDistCalc),
-        _slicer(dim, dim <= m ? dim : m),
+        _slicer(dim, dim <= segments ? dim : segments),
         _isReady(false),
         _distCache(ScalarType::kFloat) {
         dassert(getScalarSize(quantizedType) == sizeof(TO_TYPE));
-        dassert(dim >= _m);
+        dassert(dim >= _segments);
         _setDefaultCentroids();
-        _clusters.reserve(_m);
+        _clusters.reserve(_segments);
         // create spaces
-        size_t based = _dim / _m;
-        size_t remain = _dim % _m;
+        size_t based = _dim / _segments;
+        size_t remain = _dim % _segments;
         _spaceBased = SpaceFactory::createSpace(
             ScalarType::kFloat,
             similarity,
@@ -81,7 +81,7 @@ public:
         }
         // create clusters
         size_t offset = 0;
-        for (size_t i = 0; i < _m; ++i) {
+        for (size_t i = 0; i < _segments; ++i) {
             size_t subDim = based;
             SpaceInterface* space = nullptr;
             if (remain > 0) {
@@ -101,7 +101,7 @@ public:
             offset += subDim;
         }
         dassert(offset == _dim);
-        _slicer.setSliceOffset(_m, offset);
+        _slicer.setSliceOffset(_segments, offset);
     }
 
     virtual ~QuantizerPQBase() = default;
@@ -111,7 +111,7 @@ public:
     }
 
     size_t getM() const {
-        return _m;
+        return _segments;
     }
 
     size_t getCentroids() const {
@@ -119,12 +119,12 @@ public:
     }
 
     const Cluster& getCluster(size_t index) const {
-        dassert(index < _m);
+        dassert(index < _segments);
         return *(_clusters[index]);
     }
 
     Cluster& getCluster(size_t index) {
-        dassert(index < _m);
+        dassert(index < _segments);
         return *(_clusters[index]);
     }
 
@@ -204,8 +204,8 @@ public:
             }
         }
         std::map<std::string, std::any> info;
-        info["m"] = std::to_string(_m);
-        info["nList"] = std::to_string(_centroids);
+        info["segments"] = std::to_string(_segments);
+        info["nlist"] = std::to_string(_centroids);
         return {info};
     }
 
@@ -215,15 +215,15 @@ public:
         const std::map<std::string, std::any>& info
     ) override {
         dassert(!_isReady);
-        auto valueRes = VectorIndexInterface::getStringFromAnyMap(info, "m");
+        auto valueRes = VectorIndexInterface::getStringFromAnyMap(info, "segments");
         if (!valueRes.isOK()) {
             return valueRes.getStatus();
         }
-        size_t m = std::stoul(valueRes.getValue());
-        if (m != _m) {
-            return {ErrorCodes::InternalError, "Mismatched quantizer m"};
+        size_t segments = std::stoul(valueRes.getValue());
+        if (segments != _segments) {
+            return {ErrorCodes::InternalError, "Mismatched quantizer segments"};
         }
-        valueRes = VectorIndexInterface::getStringFromAnyMap(info, "nList");
+        valueRes = VectorIndexInterface::getStringFromAnyMap(info, "nlist");
         if (!valueRes.isOK()) {
             return valueRes.getStatus();
         }
@@ -293,7 +293,7 @@ public:
         OperationContext* opCtx,
         MutableDocument& res) override {
         BSONObjBuilder builder;
-        builder.append("m", static_cast<int>(getM()));
+        builder.append("segments", static_cast<int>(getM()));
         builder.append("nlist", static_cast<int>(_centroids));
         res["pqStats"] = Value(builder.obj());
     }
@@ -487,7 +487,7 @@ protected:
     virtual void _encode(const void *from, void *to) const override {
         const float* from_ptr = static_cast<const float*>(from);
         TO_TYPE* toPtr = static_cast<TO_TYPE*>(to);
-        for (size_t i = 0; i < _m; ++i) {
+        for (size_t i = 0; i < _segments; ++i) {
             size_t subDim = _clusters[i]->getDim();
             VectorView vec(_type, subDim, from_ptr);
             auto [idx, _] = _clusters[i]->getNearest(vec);
@@ -507,7 +507,7 @@ protected:
     }
 
     void _setDefaultCentroids() {
-        _setCentroids((1 << (getScalarSize(_quantizedType) * 8)) - 1);
+        _setCentroids(1 << (getScalarSize(_quantizedType) * 8));
     }
 
     void _setCentroids(size_t centroids) {
@@ -516,7 +516,7 @@ protected:
             "Invalid number of centroids",
             (
                 centroids > 0 &&
-                centroids < (size_t)(1 << (getScalarSize(_quantizedType) * 8))
+                centroids <= (size_t)(1 << (getScalarSize(_quantizedType) * 8))
             )
         );
         _centroids = centroids;
@@ -566,7 +566,7 @@ protected:
     }
 
 protected:
-    size_t _m = 0;
+    size_t _segments = 0;
     size_t _centroids = 0;
     bool _isSymDistCalc = false;
     std::unique_ptr<SpaceInterface> _spaceBased;
@@ -582,18 +582,18 @@ public:
     QuantizerPQ8(
         VectorSimilarityEnum similarity,
         size_t dim,
-        size_t m,
+        size_t segments,
         bool isSymDistCalc,
         VectorHardwareSupport support
     ) : QuantizerPQBase(
         similarity,
         dim,
-        m,
+        segments,
         ScalarType::kUint8,
         isSymDistCalc,
         support
     ) {
-        dassert(_centroids == 255);
+        dassert(_centroids == 256);
     }
 
     virtual ~QuantizerPQ8() = default;
@@ -603,9 +603,9 @@ protected:
         if (!_isSymDistCalc) {
             return;
         }
-        _distCache.resize(_m, _centroids * (_centroids + 1) / 2);
+        _distCache.resize(_segments, _centroids * (_centroids + 1) / 2);
         if (_spaceBased->getSimilarity() == VectorSimilarityEnum::COSINE) {
-            for (size_t i = 0; i < _m; ++i) {
+            for (size_t i = 0; i < _segments; ++i) {
                 auto& cluster = _clusters[i];
                 InnerProductSpace space(cluster->getDim(), support);
                 size_t col = 0;
@@ -620,7 +620,7 @@ protected:
                 }
             }
         } else {
-            for (size_t i = 0; i < _m; ++i) {
+            for (size_t i = 0; i < _segments; ++i) {
                 auto& cluster = _clusters[i];
                 size_t col = 0;
                 for (size_t j = 0; j < _centroids; ++j) {

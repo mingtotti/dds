@@ -80,7 +80,7 @@ structs:
             trainSize:
                 description: "The number of training vectors."
                 type: int
-                default: 0
+                default: 100000
                 validator: { gte: 0, lte: 1000000 }
             quantizeCentroids:
                 description: "Whether to quantize the centroids."
@@ -90,15 +90,15 @@ structs:
     PQOptions:
         description: "The definition of product quantization"
         fields:
-            m:
+            segments:
                 description: "The number of sub-vectors."
                 type: int
-                default: 8
+                optional: true
                 validator: { gte: 1 }
             trainSize:
                 description: "The number of training vectors."
                 type: int
-                default: 0
+                default: 100000
                 validator: { gte: 0, lte: 1000000 }
 
     VectorSearchDefinition:

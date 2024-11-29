@@ -305,6 +305,10 @@ BSONObj repairIndexSpec(const NamespaceString& ns,
     return buildRepairedIndexSpec(ns, indexSpec, allowedFieldNames, fixIndexSpecFn);
 }
 
+static size_t calcProductQuantizerSegments(size_t dimensions) {
+    return (dimensions > 16) ? (dimensions / 16) : (1);
+}
+
 StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& indexSpec) {
     bool hasKeyPatternField = false;
     bool hasIndexNameField = false;
@@ -756,25 +760,44 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                                       << " index"};
             }
             const auto& options = vsd.getPqOptions().value();
-            int32_t m = options.getM();
-            int32_t dim = vsd.getNumDimensions();
-            if (m < 0) {
-                return {
-                    ErrorCodes::CannotCreateIndex,
-                    str::stream() << "Invalid index specification "
-                                  << indexSpec << "; '"
-                                  << IndexDescriptor::kVectorSearchDefinitionFieldName
-                                  << "' should have non-negative M for product quantization"
-                };
-            } else if (m > dim) {
-                return {
-                    ErrorCodes::CannotCreateIndex,
-                    str::stream() << "Invalid index specification "
-                                  << indexSpec << "; '"
-                                  << IndexDescriptor::kVectorSearchDefinitionFieldName
-                                  << "' should have M less than or equal to the number of dimensions"
-                };
+            if (options.getSegments()) {
+                // check segments
+                int32_t segments = options.getSegments().value();
+                int32_t dim = vsd.getNumDimensions();
+                if (segments < 0) {
+                    return {
+                        ErrorCodes::CannotCreateIndex,
+                        str::stream() << "Invalid index specification "
+                                    << indexSpec << "; '"
+                                    << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                    << "' should have non-negative segments for product quantization"
+                    };
+                } else if (segments > dim) {
+                    return {
+                        ErrorCodes::CannotCreateIndex,
+                        str::stream() << "Invalid index specification "
+                                    << indexSpec << "; '"
+                                    << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                    << "' should have segments less than or equal to the number of dimensions"
+                    };
+                }
+            } else {
+                // rewrite product quantize options with segments
+                int32_t dim = vsd.getNumDimensions();
+                int32_t segments = calcProductQuantizerSegments(dim);
+                PQOptions pqOptions;
+                pqOptions.setSegments(segments);
+                pqOptions.setTrainSize(options.getTrainSize());
+                vsd.setPqOptions(pqOptions);
             }
+        } else if (vsd.getType() == VectorIndexTypeEnum::HNSW_PQ8 ||
+                   vsd.getType() == VectorIndexTypeEnum::IVF_PQ8) {
+            // rewrite product quantize options with segments
+            int32_t dim = vsd.getNumDimensions();
+            int32_t segments = calcProductQuantizerSegments(dim);
+            PQOptions pqOptions;
+            pqOptions.setSegments(segments);
+            vsd.setPqOptions(pqOptions);
         }
         // rewrite HNSW options
         if (vsd.getType() == VectorIndexTypeEnum::HNSW ||

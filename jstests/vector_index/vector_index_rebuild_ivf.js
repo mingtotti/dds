@@ -34,6 +34,26 @@ assert(cmdRes.ok === 1, tojson(cmdRes));
 cmdRes = db.runCommand({dropIndexes: "test_rebuild_ivf", index: "a"});
 assert(cmdRes.ok === 1, tojson(cmdRes));
 
+var cmdRes = db.runCommand({
+    createIndexes:"test_rebuild_ivf",
+    indexes:[{
+        key:{a:"vector"},
+        name:"a",
+        vectorSearchDefinition:{
+            numDimensions:NumberInt(128),
+            similarity:"cosine",
+            type: "IVF",
+            ivfOptions: {
+                nlist: NumberInt(64),
+                trainSize: NumberInt(0),
+            }
+        }
+    }]
+});
+assert(cmdRes.ok === 1, tojson(cmdRes));
+cmdRes = db.runCommand({dropIndexes: "test_rebuild_ivf", index: "a"});
+assert(cmdRes.ok === 1, tojson(cmdRes));
+
 cmdRes = db.runCommand({
     createIndexes:"test_rebuild_ivf",
     indexes:[{

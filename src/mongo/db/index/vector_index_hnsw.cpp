@@ -74,7 +74,7 @@ static const std::string kMaxM0 = "max_m_0";
 static const std::string kM = "m";
 static const std::string kMult = "mult";
 static const std::string kEfConstruction = "ef_construction";
-static const size_t kResizeStep = 1024*1024;
+static const size_t kResizeStep = 128*1024;
 
 static const VectorIndexHNSW::HNSWNodeIDSet kEmptyNodeIDSet;
 static const ChangeForOneIndex kEmptyChange;

@@ -40,6 +40,10 @@
 
 namespace mongo {
 
+namespace {
+    static const size_t kDefaultDimensionsInSegment = 16;
+}
+
 vector_index::VectorHardwareSupport gExpectedVectorHardwareSupport{
     vector_index::VectorHardwareSupport::kMax
 };
@@ -124,10 +128,21 @@ VectorIndexInterface::VectorIndexInterface(const IndexCatalogEntry* entry,
             if (_definition.getPqOptions()) {
                 options = _definition.getPqOptions().get();
             }
+            size_t segments =
+                (dimensions > kDefaultDimensionsInSegment) ?
+                (dimensions / kDefaultDimensionsInSegment) :
+                (1);
+            if (options.getSegments()) {
+                segments = options.getSegments().get();
+                invariant(segments > 0);
+                if (segments > dimensions) {
+                    segments = dimensions;
+                }
+            }
             _quantizer = std::make_unique<vector_index::QuantizerPQ8>(
                 similarity,
                 dimensions,
-                options.getM(),
+                segments,
                 _definition.getType() == VectorIndexTypeEnum::HNSW_PQ8,
                 gExpectedVectorHardwareSupport
             );
