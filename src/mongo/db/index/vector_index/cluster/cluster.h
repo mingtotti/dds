@@ -261,11 +261,11 @@ public:
             }
             if (totalSize > 0) {
                 builder.append("minClusterSize", static_cast<long long>(minSize));
-                builder.append("maxClusterize", static_cast<long long>(maxSize));
+                builder.append("maxClusterSize", static_cast<long long>(maxSize));
                 builder.append("avgClusterSize", static_cast<double>(totalSize) / (_numClusters > 0 ? _numClusters : 1));
             } else {
                 builder.append("minClusterSize", 0LL);
-                builder.append("maxClusterize", 0LL);
+                builder.append("maxClusterSize", 0LL);
                 builder.append("avgClusterSize", 0.0);
             }
             builder.append("totalRecords", (long long)totalSize);
