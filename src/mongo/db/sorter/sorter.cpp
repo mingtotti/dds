@@ -277,7 +277,31 @@ public:
         return {_fileStartOffset, _fileEndOffset, _originalChecksum};
     }
 
-private:
+    std::shared_ptr<typename Sorter<Key, Value>::File> getFile() const {
+        return _file;
+    }
+
+    std::streamoff getFileStartOffset() const {
+        return _fileStartOffset;
+    }
+
+    std::streamoff getFileEndOffset() const {
+        return _fileEndOffset;
+    }
+
+    const Settings& getSettings() const {
+        return _settings;
+    }
+
+    const boost::optional<std::string>& getDBName() const {
+        return _dbName;
+    }
+
+    uint32_t getChecksum() const {
+        return _originalChecksum;
+    }
+
+protected:
     /**
      * Attempts to refill the _bufferReader if it is empty. Expects _done to be false.
      */

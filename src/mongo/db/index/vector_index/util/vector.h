@@ -33,6 +33,7 @@
 #include "mongo/bson/util/builder.h"
 #include "mongo/util/assert_util.h"
 #include "mongo/db/index/vector_index/util/scalar.h"
+#include "mongo/util/bufreader.h"
 #include <memory>
 
 namespace mongo {
@@ -43,30 +44,35 @@ public:
     VectorView()
     : _type(ScalarType::kFloat),
       _dim(0),
+      _dataSize(0),
       _data(nullptr) {
     }
 
     VectorView(ScalarType type, size_t dim, void* data)
     : _type(type),
       _dim(dim),
+      _dataSize(dim * getScalarSize(type)),
       _data(data) {
     }
 
     VectorView(ScalarType type, size_t dim, const void* data)
     : _type(type),
       _dim(dim),
+      _dataSize(dim * getScalarSize(type)),
       _data(const_cast<void*>(data)) {
     }
 
     VectorView(const VectorView& other)
     : _type(other._type),
       _dim(other._dim),
+      _dataSize(other._dataSize),
       _data(other._data) {
     }
 
     VectorView& operator=(const VectorView& other) {
         _type = other._type;
         _dim = other._dim;
+        _dataSize = other._dataSize;
         _data = other._data;
         return *this;
     }
@@ -77,6 +83,10 @@ public:
 
     inline size_t getDim() const {
         return _dim;
+    }
+
+    inline size_t getDataSize() const {
+        return _dataSize;
     }
 
     inline const void* getRawData() const {
@@ -115,27 +125,45 @@ public:
         ((T*)(_data))[index] = value;
     }
 
-    void setRawData(void* data) {
-        memcpy(_data, data, _dim * getScalarSize(_type));
+    void copyRawData(const void* data) {
+        memcpy(_data, data, _dataSize);
+    }
+
+    void setRawData(const void* data) {
+        _data = const_cast<void*>(data);
     }
 
 public:
-    struct SorterDeserializeSettings {};
+    struct SorterDeserializeSettings {
+        size_t _dim;
+        ScalarType _type;
+    };
 
-     void serializeForSorter(BufBuilder& buf) const {
-        buf.appendBuf(_data, _dim * getScalarSize(_type));
-     }
+    void serializeForSorter(BufBuilder& buf) const {
+        buf.appendBuf(_data, _dataSize);
+    }
+
+    static VectorView deserializeForSorter(
+        BufReader& reader,
+        const SorterDeserializeSettings& settings
+    ) {
+        VectorView res(settings._type, settings._dim);
+        res.setRawData(reader.skip(res.getDataSize()));
+        return res;
+    }
 
 protected:
     VectorView(ScalarType type, size_t dim)
     : _type(type),
       _dim(dim),
+      _dataSize(dim * getScalarSize(type)),
       _data(nullptr) {
     }
 
 protected:
     ScalarType _type;
     size_t _dim;
+    size_t _dataSize;
     void* _data;
 };
 
@@ -143,13 +171,11 @@ class Vector : public VectorView {
 public:
     Vector()
     : VectorView(),
-      _dataSize(0),
       _ownedData(nullptr) {
     }
 
     Vector(ScalarType type, size_t dim)
-    : VectorView(type, dim),
-      _dataSize(dim * getScalarSize(type)) {
+    : VectorView(type, dim) {
         _ownedData = std::make_unique<char[]>(_dataSize);
         uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
         _data = _ownedData.get();
@@ -160,8 +186,7 @@ public:
     }
 
     Vector(const VectorView& other)
-    : VectorView(other.getType(), other.getDim()),
-      _dataSize(other.getDim() * getScalarSize(other.getType())) {
+    : VectorView(other.getType(), other.getDim()) {
         _ownedData = std::make_unique<char[]>(_dataSize);
         uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
         _data = _ownedData.get();
@@ -169,8 +194,7 @@ public:
     }
 
     Vector(const Vector& other)
-    : VectorView(other.getType(), other.getDim()),
-      _dataSize(other.getDim() * getScalarSize(other.getType())) {
+    : VectorView(other.getType(), other.getDim()) {
         _ownedData = std::make_unique<char[]>(_dataSize);
         uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
         _data = _ownedData.get();
@@ -178,8 +202,7 @@ public:
     }
 
     Vector(Vector&& other)
-    : VectorView(other._type, other._dim),
-      _dataSize(other._dataSize) {
+    : VectorView(other._type, other._dim) {
         _ownedData = std::move(other._ownedData);
         _data = _ownedData.get();
         other._dim = 0;
@@ -192,7 +215,7 @@ public:
     Vector& operator=(const VectorView& other) {
         _type = other.getType();
         _dim = other.getDim();
-        _dataSize = _dim * getScalarSize(_type);
+        _dataSize = other.getDataSize();
         _ownedData = std::make_unique<char[]>(_dataSize);
         uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
         _data = _ownedData.get();
@@ -203,7 +226,7 @@ public:
     Vector& operator=(const Vector& other) {
         _type = other.getType();
         _dim = other.getDim();
-        _dataSize = _dim * getScalarSize(_type);
+        _dataSize = other.getDataSize();
         _ownedData = std::make_unique<char[]>(_dataSize);
         uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
         _data = _ownedData.get();
@@ -219,10 +242,6 @@ public:
         _data = _ownedData.get();
         other._data = other._ownedData.get();
         return *this;
-    }
-
-    size_t getDataSize() const {
-        return _dataSize;
     }
 
     void resetZero() {
@@ -263,8 +282,11 @@ public:
         return _data != nullptr;
     }
 
+    VectorView getView() const {
+        return VectorView(*this);
+    }
+
 protected:
-    size_t _dataSize;
     std::unique_ptr<char[]> _ownedData;
 };
 

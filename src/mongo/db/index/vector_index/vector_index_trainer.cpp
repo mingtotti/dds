@@ -37,7 +37,25 @@
 #include "mongo/db/index/vector_index/cluster/sliced_cluster_kmeans_trainer.h"
 #include "mongo/db/index/vector_index/space/space.h"
 #include "mongo/db/index/vector_index_interface.h"
+#include "mongo/db/sorter/sorter.h"
 #include "mongo/logv2/log.h"
+
+#include <algorithm>
+#include <random>
+
+namespace mongo {
+namespace {
+
+std::string nextFileName() {
+    static AtomicWord<unsigned> vectorIndexTrainFileCounter;
+    return "vector-index-train." +
+        std::to_string(vectorIndexTrainFileCounter.fetchAndAdd(1));
+}
+
+}
+}
+
+#include "mongo/db/sorter/sorter.cpp"
 
 namespace mongo {
 namespace vector_index {
@@ -302,6 +320,446 @@ bool SampleTrainContext::SampleRandomCursor::_moveNext() {
     return false;
 }
 
+namespace {
+
+class FakeKey {
+public:
+    struct SorterDeserializeSettings {};
+
+    void serializeForSorter(BufBuilder& buf) const {
+    }
+
+    void serializeForSorterWithExtraInfo(BufBuilder& buf) const {
+        return serializeForSorter(buf);
+    }
+
+    static FakeKey deserializeForSorter(BufReader&, const SorterDeserializeSettings&) {
+        return FakeKey();
+    }
+};
+
+class TempDataSource : public Sorter<FakeKey, vector_index::VectorView> {
+public:
+    TempDataSource(
+        StringData dbName,
+        size_t dim,
+        ScalarType scalarType,
+        size_t maxMemoryUsageBytes
+    );
+
+    virtual ~TempDataSource() = default;
+
+    virtual void add(
+        const FakeKey& key,
+        const vector_index::VectorView& val
+    ) override;
+
+    virtual Iterator* done() override;
+
+protected:
+    virtual void spill() override;
+    void _shuffle();
+
+     static SortOptions _makeOptions(
+        size_t maxMemoryUsageBytes,
+        StringData dbName
+    ) {
+        return SortOptions()
+            .TempDir(storageGlobalParams.dbpath + "/_tmp")
+            .ExtSortAllowed(true)
+            .MaxMemoryUsageBytes(maxMemoryUsageBytes)
+            .DBName(dbName.toString());
+    }
+
+    class InMemIterator : public Iterator {
+    public:
+        InMemIterator(std::vector<vector_index::Vector>& inMemData);
+        virtual ~InMemIterator() = default;
+
+        virtual bool more() override;
+        virtual std::pair<FakeKey, vector_index::VectorView> next() override;
+        virtual const std::pair<FakeKey, vector_index::VectorView>& current() override;
+        virtual void shuffle() override;
+        virtual void openSource() override;
+        virtual void closeSource() override;
+
+    protected:
+        size_t _current = 0;
+        std::pair<FakeKey, vector_index::VectorView> _currentData;
+        std::vector<vector_index::Vector>& _inMemData;
+    };
+
+    class FileIterator : public sorter::FileIterator<FakeKey, vector_index::VectorView> {
+    public:
+        FileIterator(sorter::FileIterator<FakeKey, vector_index::VectorView>& other);
+        virtual ~FileIterator() = default;
+
+        virtual void openSource() override;
+    };
+
+    class MergeIterator : public Iterator {
+    public:
+        MergeIterator(std::vector<std::shared_ptr<Iterator>>& iters);
+        virtual ~MergeIterator() = default;
+
+        virtual bool more() override;
+        virtual std::pair<FakeKey, vector_index::VectorView> next() override;
+        virtual const std::pair<FakeKey, vector_index::VectorView>& current() override;
+        virtual void shuffle() override;
+        virtual void openSource() override;
+        virtual void closeSource() override;
+
+    protected:
+        size_t _current;
+        std::vector<std::shared_ptr<Iterator>>& _iters;
+    };
+
+protected:
+    typedef std::pair<
+        typename FakeKey::SorterDeserializeSettings,
+        typename vector_index::VectorView::SorterDeserializeSettings
+    > Settings;
+
+    size_t _inMemUsed = 0;
+    std::vector<vector_index::Vector> _inMemData;
+    Settings _settings;
+};
+
+TempDataSource::TempDataSource(
+    StringData dbName,
+    size_t dim,
+    ScalarType scalarType,
+    size_t maxMemoryUsageBytes
+) : Sorter<FakeKey, vector_index::VectorView>(
+    _makeOptions(maxMemoryUsageBytes, dbName)
+) {
+    _settings.second._dim = dim;
+    _settings.second._type = scalarType;
+}
+
+void TempDataSource::add(const FakeKey& key, const vector_index::VectorView& val) {
+    _inMemData.emplace_back(val);
+    _inMemUsed += val.getDataSize();
+    if (_inMemUsed > _opts.maxMemoryUsageBytes) {
+        spill();
+    }
+}
+
+TempDataSource::Iterator* TempDataSource::done() {
+    if (_iters.empty()) {
+        if (_inMemData.empty()) {
+            return nullptr;
+        }
+        _shuffle();
+        Iterator* iter = new InMemIterator(_inMemData);
+        uassert(ErrorCodes::InternalError, "Failed to allocate iterator", iter);
+        return iter;
+    }
+    spill();
+    if (_iters.empty()) {
+        return nullptr;
+    }
+    Iterator* iter = new MergeIterator(_iters);
+    uassert(ErrorCodes::InternalError, "Failed to allocate iterator", iter);
+    return iter;
+}
+
+void TempDataSource::spill() {
+    if (_inMemData.empty()) {
+        return;
+    }
+    _shuffle();
+
+    SortedFileWriter<FakeKey, vector_index::VectorView> writer(
+        _opts, _file, _settings
+    );
+    while (!_inMemData.empty()) {
+        const auto& data = _inMemData.back();
+        writer.addAlreadySorted(FakeKey(), vector_index::VectorView(data));
+        _inMemData.pop_back();
+    }
+
+    Iterator* iteratorPtr = writer.done();
+    sorter::FileIterator<FakeKey, vector_index::VectorView>* fileIterator =
+        dynamic_cast<sorter::FileIterator<FakeKey, vector_index::VectorView>*>(iteratorPtr);
+    uassert(ErrorCodes::InternalError, "Failed to allocate file iterator", iteratorPtr);
+    Iterator *iter = new FileIterator(*fileIterator);
+    delete fileIterator;
+    uassert(ErrorCodes::InternalError, "Failed to allocate iterator", iter);
+    _iters.push_back(std::shared_ptr<Iterator>(iter));
+    _inMemUsed = 0;
+}
+
+void TempDataSource::_shuffle() {
+    auto rng = std::default_random_engine{};
+    std::shuffle(_inMemData.begin(), _inMemData.end(), rng);
+}
+
+TempDataSource::InMemIterator::InMemIterator(
+    std::vector<vector_index::Vector>& inMemData
+) : _current(0),
+    _inMemData(inMemData) {
+}
+
+bool TempDataSource::InMemIterator::more() {
+    return _current < _inMemData.size();
+}
+
+std::pair<FakeKey, vector_index::VectorView>
+TempDataSource::InMemIterator::next() {
+    _currentData.second = _inMemData.at(_current);
+    ++_current;
+    return _currentData;
+}
+
+const std::pair<FakeKey, vector_index::VectorView>&
+TempDataSource::InMemIterator::current() {
+    return _currentData;
+}
+
+void TempDataSource::InMemIterator::shuffle() {
+    if (_current == 0 && !_inMemData.empty()) {
+        auto rng = std::default_random_engine{};
+        std::shuffle(_inMemData.begin(), _inMemData.end(), rng);
+    }
+}
+
+void TempDataSource::InMemIterator::openSource() {
+    _current = 0;
+}
+
+void TempDataSource::InMemIterator::closeSource() {
+    _current = _inMemData.size();
+}
+
+TempDataSource::FileIterator::FileIterator(
+    sorter::FileIterator<FakeKey, vector_index::VectorView>& other
+) : sorter::FileIterator<FakeKey, vector_index::VectorView>(
+    other.getFile(),
+    other.getFileStartOffset(),
+    other.getFileEndOffset(),
+    other.getSettings(),
+    other.getDBName(),
+    other.getChecksum()
+) {
+}
+
+void TempDataSource::FileIterator::openSource() {
+    _bufferReader.reset();
+    _fileCurrentOffset = _fileStartOffset;
+    _done = false;
+    _afterReadChecksum = 0;
+}
+
+TempDataSource::MergeIterator::MergeIterator(
+    std::vector<std::shared_ptr<Iterator>>& iters
+) : _current(0),
+    _iters(iters) {
+}
+
+bool TempDataSource::MergeIterator::more() {
+    return _current < _iters.size();
+}
+
+std::pair<FakeKey, vector_index::VectorView>
+TempDataSource::MergeIterator::next() {
+    auto& iter = _iters.at(_current);
+    auto res = iter->next();
+    if (!iter->more()) {
+        ++ _current;
+    }
+    return res;
+}
+
+const std::pair<FakeKey, vector_index::VectorView>&
+TempDataSource::MergeIterator::current() {
+    return _iters.at(_current)->current();
+}
+
+void TempDataSource::MergeIterator::shuffle() {
+    if (_current < _iters.size() && !_iters.empty()) {
+        auto iter = _iters.begin();
+        while (!(*iter)->more() && iter != _iters.end()) {
+            ++iter;
+        }
+        if (iter != _iters.end()) {
+            auto rng = std::default_random_engine{};
+            std::shuffle(iter, _iters.end(), rng);
+        }
+    }
+}
+
+void TempDataSource::MergeIterator::openSource() {
+    for (auto& iter : _iters) {
+        iter->openSource();
+    }
+    _current = 0;
+}
+
+void TempDataSource::MergeIterator::closeSource() {
+    for (auto& iter : _iters) {
+        iter->closeSource();
+    }
+    _current = _iters.size();
+}
+
+class TempTrainContext : public TrainContext {
+public:
+    TempTrainContext(
+        const VectorIndexInterface& interface,
+        const CollectionPtr& collection,
+        size_t dimensions,
+        ScalarType scalarType,
+        bool quantizeRecord,
+        size_t trainSize,
+        OperationContext* opCtx
+    );
+
+    virtual ~TempTrainContext() = default;
+
+    virtual std::unique_ptr<Cursor> createCursor() override;
+
+    virtual std::unique_ptr<RandomCursor> createRandomCursor(size_t sampleSize) override;
+
+protected:
+    class TempCursorBase {
+    public:
+        TempCursorBase(
+            std::unique_ptr<TempDataSource::Iterator>& iter
+        ) : _iter(iter.get()) {
+            if (_iter) {
+                _iter->openSource();
+            }
+        }
+
+        ~TempCursorBase() {
+            if (_iter) {
+                _iter->closeSource();
+            }
+        }
+
+    protected:
+        bool _hasMoved = false;
+        TempDataSource::Iterator* _iter;
+    };
+
+    class TempCursor : public Cursor, TempCursorBase {
+    public:
+        TempCursor(
+            std::unique_ptr<TempDataSource::Iterator>& iter
+        ) : TempCursorBase(iter) {
+        }
+
+        virtual ~TempCursor() = default;
+
+        virtual bool moveNext() override {
+            return _iter && _iter->more();
+        }
+
+        virtual TrainRecord&& popCurrent() override {
+            MONGO_UNIMPLEMENTED
+        }
+
+        virtual TrainRecordView getCurrent() override {
+            if (_iter) {
+                auto next = _iter->next();
+                return TrainRecordView(RecordId(), next.second);
+            }
+            return TrainRecordView(RecordId(), VectorView());
+        }
+    };
+
+    class TempRandomCursor : public RandomCursor, TempCursorBase {
+    public:
+        TempRandomCursor(
+            std::unique_ptr<TempDataSource::Iterator>& iter,
+            size_t sampleSize,
+            size_t fullSize
+        ) : RandomCursor(sampleSize, fullSize),
+            TempCursorBase(iter) {
+        }
+
+        virtual ~TempRandomCursor() = default;
+
+        virtual TrainRecord&& popCurrent() override {
+            MONGO_UNIMPLEMENTED
+        }
+
+        virtual TrainRecordView getCurrent() override {
+            if (_iter) {
+                _iter->shuffle();
+                auto next = _iter->next();
+                return TrainRecordView(RecordId(), next.second);
+            }
+            return TrainRecordView(RecordId(), VectorView());
+        }
+
+    protected:
+        virtual bool _moveNext() override {
+            return _iter && _iter->more();
+        }
+    };
+
+protected:
+    size_t _count = 0;
+    std::unique_ptr<TempDataSource> _container;
+    std::unique_ptr<TempDataSource::Iterator> _iterator;
+};
+
+TempTrainContext::TempTrainContext(
+    const VectorIndexInterface& interface,
+    const CollectionPtr& collection,
+    size_t dimensions,
+    ScalarType scalarType,
+    bool quantizeRecord,
+    size_t trainSize,
+    OperationContext* opCtx
+) : TrainContext(interface, collection, quantizeRecord, opCtx) {
+    _container = std::make_unique<TempDataSource>(
+        collection->ns().db(),
+        dimensions,
+        scalarType,
+        (size_t)(gVectorIndexTrainCacheMB.load()) * 1024 * 1024
+    );
+    uassert(ErrorCodes::InternalError, "Failed to create temp data container", _container);
+    auto tx = VectorIndexTrainer::createTrainContext(
+        interface,
+        collection,
+        quantizeRecord,
+        trainSize,
+        opCtx
+    );
+    size_t count = 0;
+    auto cur = tx->createCursor();
+    while (auto record = cur->getNext()) {
+        // check interrupt
+        ++count;
+        ++_count;
+        if (count % kMaxBatchSize == 0) {
+            opCtx->checkForInterrupt();
+            count = 0;
+        }
+        _container->add(FakeKey(), record->getData());
+    }
+    _iterator.reset(_container->done());
+}
+
+std::unique_ptr<TrainContext::Cursor> TempTrainContext::createCursor() {
+    auto res = std::make_unique<TempCursor>(_iterator);
+    uassert(ErrorCodes::InternalError, "Failed to create cursor", res);
+    return res;
+}
+
+std::unique_ptr<TrainContext::RandomCursor> TempTrainContext::createRandomCursor(
+    size_t sampleSize
+) {
+    auto res = std::make_unique<TempRandomCursor>(_iterator, sampleSize, _count);
+    uassert(ErrorCodes::InternalError, "Failed to create random cursor", res);
+    return res;
+}
+
+}
+
 StatusWith<size_t> VectorIndexTrainer::trainCluster(
     const VectorIndexInterface& interface,
     const CollectionPtr& collection,
@@ -314,8 +772,15 @@ StatusWith<size_t> VectorIndexTrainer::trainCluster(
     if (trainSize > 0 && trainSize < nList) {
         trainSize = nList;
     }
-    std::unique_ptr<TrainContext> tx = createTrainContext(
-        interface, collection, cluster.isQuantized(), trainSize, opCtx);
+    std::unique_ptr<TrainContext> tx = createTempTrainContext(
+        interface,
+        collection,
+        cluster.getDim(),
+        cluster.getType(),
+        cluster.isQuantized(),
+        trainSize,
+        opCtx
+    );
     dassert(tx);
     LOGV2_INFO(7000077,
                "Start train cluster",
@@ -388,6 +853,7 @@ StatusWith<size_t> VectorIndexTrainer::trainClusters(
     size_t trainSize,
     OperationContext* opCtx
 ) {
+    dassert(clusters.size() > 0);
     if (MONGO_unlikely(kDebugBuild)) {
         for (const auto& cluster : clusters) {
             dassert(!cluster->isReady());
@@ -397,8 +863,15 @@ StatusWith<size_t> VectorIndexTrainer::trainClusters(
     if (trainSize > 0 && trainSize < nList) {
         trainSize = nList;
     }
-    std::unique_ptr<TrainContext> tx = createTrainContext(
-        interface, collection, false, trainSize, opCtx);
+    std::unique_ptr<TrainContext> tx = createTempTrainContext(
+        interface,
+        collection,
+        slicer.getDim(),
+        ScalarType::kFloat,
+        false,
+        trainSize,
+        opCtx
+    );
     dassert(tx);
     LOGV2_INFO(7000094,
                "Start train sliced clusters",
@@ -497,6 +970,29 @@ std::unique_ptr<TrainContext> VectorIndexTrainer::createTrainContext(
         res = std::make_unique<SampleTrainContext>(
             interface, collection, quantizeRecord, trainSize, opCtx);
     }
+    uassert(ErrorCodes::InternalError, "Failed to create train context", res);
+    return res;
+}
+
+std::unique_ptr<TrainContext> VectorIndexTrainer::createTempTrainContext(
+    const VectorIndexInterface& interface,
+    const CollectionPtr& collection,
+    size_t dimensions,
+    ScalarType scalarType,
+    bool quantizeRecord,
+    size_t trainSize,
+    OperationContext* opCtx
+) {
+    std::unique_ptr<TrainContext> res;
+    res = std::make_unique<TempTrainContext>(
+        interface,
+        collection,
+        dimensions,
+        scalarType,
+        quantizeRecord,
+        trainSize,
+        opCtx
+    );
     uassert(ErrorCodes::InternalError, "Failed to create train context", res);
     return res;
 }

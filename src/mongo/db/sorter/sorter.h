@@ -240,6 +240,7 @@ public:
     virtual bool more() = 0;
     virtual std::pair<Key, Value> next() = 0;
     virtual const std::pair<Key, Value>& current() = 0;
+    virtual void shuffle() {}
 
     virtual ~SortIteratorInterface() {}
 

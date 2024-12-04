@@ -57,6 +57,13 @@ public:
         _data(data) {
     }
 
+    TrainRecordView(
+        const RecordId& recordID,
+        const vector_index::VectorView& data
+    ) : _recordID(recordID),
+        _data(data) {
+    }
+
     ~TrainRecordView() = default;
 
     const RecordId& getRecordID() const {
@@ -429,6 +436,16 @@ public:
     static std::unique_ptr<TrainContext> createTrainContext(
         const VectorIndexInterface& interface,
         const CollectionPtr& collection,
+        bool quantizeRecord,
+        size_t trainSize,
+        OperationContext* opCtx
+    );
+
+    static std::unique_ptr<TrainContext> createTempTrainContext(
+        const VectorIndexInterface& interface,
+        const CollectionPtr& collection,
+        size_t dimensions,
+        ScalarType scalarType,
         bool quantizeRecord,
         size_t trainSize,
         OperationContext* opCtx

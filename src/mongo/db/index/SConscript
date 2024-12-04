@@ -31,7 +31,9 @@ env.Library(
     ]
 )
 
-env.Library(
+vectorEnv = env.Clone()
+vectorEnv.InjectThirdParty(libraries=['snappy'])
+vectorEnv.Library(
     target='vector_index',
     source=[
         'vector_index.idl',

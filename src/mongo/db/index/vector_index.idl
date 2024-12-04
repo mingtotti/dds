@@ -40,6 +40,15 @@ server_parameters:
     description: 'The number of threads in the thread pool used to build a vector index'
     set_at: [ startup, runtime ]
 
+  vectorIndexTrainCacheMB:
+    cpp_varname: gVectorIndexTrainCacheMB
+    cpp_vartype: AtomicWord<int32_t>
+    default: 2048
+    validator:
+      gte: 64
+    description: 'The buffer size for vector index training'
+    set_at: [ startup, runtime ]
+
   internalVectorHardwareSupport:
     description: 'The expected hardware support for vector index'
     set_at: startup

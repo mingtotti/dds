@@ -101,7 +101,7 @@ void SlicedClusterKMeansTrainer::_endTrainImpl() {
                 _slicer.getSlice(
                     i,
                     _nextCentroids.getRowAsVector(j)
-                ).setRawData(cluster->getCentroidRawData(j));
+                ).copyRawData(cluster->getCentroidRawData(j));
             }
         }
         double maxDist = 0.0;
