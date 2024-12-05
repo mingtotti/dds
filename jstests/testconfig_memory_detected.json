@@ -1,6 +1,6 @@
 {
-    "suites": "memory_detected$",
-    "jobs": 12,
+    "suites": ".*dds_base$",
+    "jobs": 8,
     "installDir": "/opt/sequoiadds/bin",
     "dbpathPrefix": "/data/db",
     "alwaysUseLogFiles": false,
