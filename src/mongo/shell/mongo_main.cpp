@@ -777,12 +777,15 @@ int mongo_main(int argc, char* argv[]) {
             uassertStatusOK(MongoURI::parse(uri, false));
         if (!parsedURI.getDatabase().empty())
         {
+            const char* orig = parsedURI.getDatabase().c_str();
             char* dbName =
                     (char*)(mongo::ScriptEngine::convertToUTF8(
-                            (const unsigned char*)(parsedURI.getDatabase().c_str())));
+                            (const unsigned char*)(orig)));
             bool isValid = NamespaceString::validDBName(
                         dbName, NamespaceString::DollarInDbNameBehavior::Disallow);
-
+            if (dbName != orig) {
+                free(dbName);
+            }
             if (!isValid) {
                 uasserted(ErrorCodes::FailedToParse,
                           str::stream() << "Database name cannot have reserved "
