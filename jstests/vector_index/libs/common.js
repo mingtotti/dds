@@ -405,6 +405,35 @@ function testHNSWStats(coll, indexName, expectedRecords) {
     );
 }
 
+function testHNSWResizeStats(coll, indexName, expectedRecords, expectedCapacity, expectedDeleted) {
+    var res = coll.aggregate([
+        {
+            $indexStats: {}
+        },
+        {
+            $match: {
+                name: indexName
+            }
+        }
+    ]).toArray();
+    assert(
+        res.length == 1,
+        "collection: " + coll.getName() + " index: " + indexName + " not found"
+    );
+    assert(
+        res[0]["hnswStats"]["totalRecords"] == expectedRecords,
+        "collection: " + coll.getName() + " index: " + indexName + " totalRecords: " + res[0]["hnswStats"]["totalRecords"] + " result: " + tojson(res)
+    );
+    assert(
+        res[0]["hnswStats"]["capacity"] == expectedCapacity,
+        "collection: " + coll.getName() + " index: " + indexName + " capacity: " + res[0]["hnswStats"]["capacity"] + " result: " + tojson(res)
+    );
+    assert(
+        res[0]["hnswStats"]["markedDeletedRecords"] == expectedDeleted,
+        "collection: " + coll.getName() + " index: " + indexName + " markedDeletedRecords: " + res[0]["hnswStats"]["markedDeletedRecords"] + " result: " + tojson(res)
+    );
+}
+
 function testPQStats(coll, indexName, segments, clusters) {
     var res = coll.aggregate([
         {

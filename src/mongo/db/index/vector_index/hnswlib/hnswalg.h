@@ -24,6 +24,10 @@ class HierarchicalNSW {
     static const tableint MAX_LABEL_OPERATION_LOCKS = 65536;
     static const unsigned char DELETE_MARK = 0x01;
 
+    // resize step 32*1024
+    static const size_t kResizeStepLog2 = 15;
+    static const size_t kResizeStep = 1 << kResizeStepLog2;
+
     HNSWLabelManager& label_manager_;
     // Locks operations with element by label value
     std::vector<std::mutex>& label_op_locks_;
@@ -55,7 +59,7 @@ class HierarchicalNSW {
     size_t offsetData_{0}, offsetLevel0_{0}, label_offset_{ 0 };
     size_t create_ts_offset_{0}, deleted_ts_offset_{0};
 
-    char *data_level0_memory_{nullptr};
+    char **data_level0_memory_{nullptr};
     char **linkLists_{nullptr};
     std::vector<int> element_levels_;  // keeps level of each element
     std::vector<size_t> level_counts_;
@@ -119,10 +123,7 @@ class HierarchicalNSW {
         deleted_ts_offset_ = create_ts_offset_ + sizeof(timestamp);
         offsetLevel0_ = 0;
 
-        data_level0_memory_ = (char *) malloc(max_elements_ * size_data_per_element_);
-        if (data_level0_memory_ == nullptr)
-            throw std::runtime_error("Not enough memory");
-
+        data_level0_memory_ = _allocLevel0(max_elements_, size_data_per_element_);
         cur_element_count_ = 0;
 
         visited_list_pool_ = std::unique_ptr<VisitedListPool>(new VisitedListPool(1, max_elements));
@@ -146,9 +147,22 @@ class HierarchicalNSW {
 
     void clear() {
         if (data_level0_memory_) {
-            free(data_level0_memory_);
+            if (max_elements_ > kResizeStep) {
+                size_t seg = max_elements_ >> kResizeStepLog2;
+                for (size_t i = 0; i < seg; ++i) {
+                    if (data_level0_memory_[i]) {
+                        free(data_level0_memory_[i]);
+                    }
+                }
+                free(data_level0_memory_);
+            } else {
+                if (data_level0_memory_[0]) {
+                    free(data_level0_memory_[0]);
+                }
+                free(data_level0_memory_);
+            }
+            data_level0_memory_ = nullptr;
         }
-        data_level0_memory_ = nullptr;
         if (linkLists_) {
             for (tableint i = 0; i < cur_element_count_; i++) {
                 if (element_levels_[i] > 0) {
@@ -188,33 +202,36 @@ class HierarchicalNSW {
 
     inline labeltype getExternalLabel(tableint internal_id) const {
         labeltype return_label;
-        memcpy(&return_label, (data_level0_memory_ + internal_id * size_data_per_element_ + label_offset_), sizeof(labeltype));
+        memcpy(&return_label, (get_internal_data(internal_id) + label_offset_), sizeof(labeltype));
         return return_label;
     }
 
 
-    inline void setExternalLabel(tableint internal_id, labeltype label) const {
-        memcpy((data_level0_memory_ + internal_id * size_data_per_element_ + label_offset_), &label, sizeof(labeltype));
+    inline void setExternalLabel(tableint internal_id, labeltype label) {
+        memcpy((get_internal_data(internal_id) + label_offset_), &label, sizeof(labeltype));
     }
 
 
     inline labeltype *getExternalLabeLp(tableint internal_id) const {
-        return (labeltype *) (data_level0_memory_ + internal_id * size_data_per_element_ + label_offset_);
+        return (labeltype *) (get_internal_data(internal_id) + label_offset_);
     }
 
 
     inline timestamp *getCreateTS(tableint internal_id) const {
-        return (timestamp *) (data_level0_memory_ + internal_id * size_data_per_element_ + create_ts_offset_);
+        return (timestamp *) (get_internal_data(internal_id) + create_ts_offset_);
     }
 
     inline timestamp *getDeletedTS(tableint internal_id) const {
-        return (timestamp *) (data_level0_memory_ + internal_id * size_data_per_element_ + deleted_ts_offset_);
+        return (timestamp *) (get_internal_data(internal_id) + deleted_ts_offset_);
     }
 
-    inline char *getDataByInternalId(tableint internal_id) const {
-        return (data_level0_memory_ + internal_id * size_data_per_element_ + offsetData_);
+    inline char *getDataByInternalId(tableint internal_id) {
+        return (get_internal_data(internal_id) + offsetData_);
     }
 
+    inline const char *getDataByInternalId(tableint internal_id) const {
+        return (get_internal_data(internal_id) + offsetData_);
+    }
 
     int getRandomLevel(double reverse_size) {
         std::uniform_real_distribution<double> distribution(0.0, 1.0);
@@ -402,7 +419,7 @@ class HierarchicalNSW {
              ((!isDeletedTSSet(ep_id)) &&
               ((!isIdAllowed) || ((*isIdAllowed)(getExternalLabel(ep_id)))))) &&
             (isVisible(trans_ts, ep_id, createdNodeIDSet, deletedNodeIDSet))) { // Check visiblility
-            char* ep_data = getDataByInternalId(ep_id);
+            const char* ep_data = getDataByInternalId(ep_id);
             float dist = space_->calcDist(
                 vector.getRawData(),
                 ep_data
@@ -444,24 +461,19 @@ class HierarchicalNSW {
             }
 
 #ifdef USE_SSE
-            _mm_prefetch((char *) (visited_array + *(data + 1)), _MM_HINT_T0);
-            _mm_prefetch((char *) (visited_array + *(data + 1) + 64), _MM_HINT_T0);
-            _mm_prefetch(data_level0_memory_ + (*(data + 1)) * size_data_per_element_ + offsetData_, _MM_HINT_T0);
-            _mm_prefetch((char *) (data + 2), _MM_HINT_T0);
+            for (size_t j = 1; j <= size; j++) {
+                _mm_prefetch((char *) (visited_array + *(data + j)), _MM_HINT_T0);
+                _mm_prefetch(get_internal_data(*(data + j)) + offsetData_, _MM_HINT_T0);  ////////////
+            }
 #endif
 
             for (size_t j = 1; j <= size; j++) {
                 int candidate_id = *(data + j);
 //                    if (candidate_id == 0) continue;
-#ifdef USE_SSE
-                _mm_prefetch((char *) (visited_array + *(data + j + 1)), _MM_HINT_T0);
-                _mm_prefetch(data_level0_memory_ + (*(data + j + 1)) * size_data_per_element_ + offsetData_,
-                                _MM_HINT_T0);  ////////////
-#endif
                 if (!(visited_array[candidate_id] == visited_array_tag)) {
                     visited_array[candidate_id] = visited_array_tag;
 
-                    char *currObj1 = (getDataByInternalId(candidate_id));
+                    const char *currObj1 = (getDataByInternalId(candidate_id));
                     float dist = space_->calcDist(
                         vector.getRawData(),
                         currObj1
@@ -477,7 +489,7 @@ class HierarchicalNSW {
                     if (flag_consider_candidate) {
                         candidate_set.emplace(-dist, candidate_id);
 #ifdef USE_SSE
-                        _mm_prefetch(data_level0_memory_ + candidate_set.top().second * size_data_per_element_ +
+                        _mm_prefetch(get_internal_data(candidate_set.top().second) +
                                         offsetLevel0_,  ///////////
                                         _MM_HINT_T0);  ////////////////////////
 #endif
@@ -565,12 +577,7 @@ class HierarchicalNSW {
 
 
     linklistsizeint *get_linklist0(tableint internal_id) const {
-        return (linklistsizeint *) (data_level0_memory_ + internal_id * size_data_per_element_ + offsetLevel0_);
-    }
-
-
-    linklistsizeint *get_linklist0(tableint internal_id, char *data_level0_memory_) const {
-        return (linklistsizeint *) (data_level0_memory_ + internal_id * size_data_per_element_ + offsetLevel0_);
+        return (linklistsizeint *) (get_internal_data(internal_id) + offsetLevel0_);
     }
 
 
@@ -584,18 +591,26 @@ class HierarchicalNSW {
     }
 
 
-    const char *get_internal_data(tableint internal_id) const {
-        return data_level0_memory_ + internal_id * size_data_per_element_;
+    inline const char *get_internal_data(tableint internal_id) const {
+        tableint seg = internal_id >> kResizeStepLog2;
+        tableint offset = internal_id % kResizeStep;
+        return data_level0_memory_[seg] + offset * size_data_per_element_;
+    }
+
+    inline char *get_internal_data(tableint internal_id) {
+        tableint seg = internal_id >> kResizeStepLog2;
+        tableint offset = internal_id % kResizeStep;
+        return data_level0_memory_[seg] + offset * size_data_per_element_;
     }
 
 
-    unsigned int get_internal_links_size(tableint internal_id) const {
+    inline unsigned int get_internal_links_size(tableint internal_id) const {
         return element_levels_[internal_id] > 0 ?
                 size_links_per_element_ * element_levels_[internal_id] : 0;
     }
 
 
-    const char *get_internal_links(tableint internal_id) const {
+    inline const char *get_internal_links(tableint internal_id) const {
         return linkLists_[internal_id];
     }
 
@@ -735,9 +750,20 @@ class HierarchicalNSW {
     }
 
 
-    void resizeIndex(size_t new_max_elements) {
-        if (new_max_elements < cur_element_count_)
+    void resizeIndex() {
+        size_t new_max_elements = 0;
+        if (max_elements_ >= kResizeStep) {
+            size_t seg = max_elements_ >> kResizeStepLog2;
+            new_max_elements = (seg + 1) << kResizeStepLog2;
+        } else {
+            new_max_elements = max_elements_ << 1;
+            if (new_max_elements > kResizeStep) {
+                new_max_elements = kResizeStep;
+            }
+        }
+        if (new_max_elements < cur_element_count_) {
             throw std::runtime_error("Cannot resize, max element is less than the current number of elements");
+        }
 
         visited_list_pool_.reset(new VisitedListPool(1, new_max_elements));
 
@@ -746,10 +772,41 @@ class HierarchicalNSW {
         std::vector<std::mutex>(new_max_elements).swap(link_list_locks_);
 
         // Reallocate base layer
-        char * data_level0_memory_new = (char *) realloc(data_level0_memory_, new_max_elements * size_data_per_element_);
-        if (data_level0_memory_new == nullptr)
-            throw std::runtime_error("Not enough memory: resizeIndex failed to allocate base layer");
-        data_level0_memory_ = data_level0_memory_new;
+        if (nullptr == data_level0_memory_) {
+            data_level0_memory_ = _allocLevel0(new_max_elements, size_data_per_element_);
+        } else {
+            if (new_max_elements <= kResizeStep) {
+                char* data_level0_memory_old = data_level0_memory_[0];
+                char* data_level0_memory_new = (char *) realloc(data_level0_memory_old, new_max_elements * size_data_per_element_);
+                if (data_level0_memory_new == nullptr) {
+                    throw std::runtime_error("Not enough memory: resizeIndex failed to allocate base layer");
+                }
+                data_level0_memory_[0] = data_level0_memory_new;
+            } else if (max_elements_ < kResizeStep) {
+                char* data_level0_memory_old = data_level0_memory_[0];
+                char* data_level0_memory_new = (char *) realloc(data_level0_memory_old, kResizeStep * size_data_per_element_);
+                if (data_level0_memory_new == nullptr) {
+                    throw std::runtime_error("Not enough memory: resizeIndex failed to allocate base layer");
+                }
+                data_level0_memory_[0] = data_level0_memory_new;
+            }
+            if (new_max_elements > kResizeStep) {
+                size_t seg = new_max_elements >> kResizeStepLog2;
+                char** data_level0_memory_new = (char**)realloc(data_level0_memory_, sizeof(char*) * seg);
+                if (data_level0_memory_new == nullptr) {
+                    throw std::runtime_error("Not enough memory: resizeIndex failed to allocate base layer");
+                }
+                data_level0_memory_ = data_level0_memory_new;
+                size_t seg_old = max_elements_ >> kResizeStepLog2;
+                memset(data_level0_memory_ + seg_old, 0, sizeof(char*) * (seg - seg_old));
+                for (size_t i = seg_old; i < seg; ++i) {
+                    data_level0_memory_[i] = (char *) malloc(size_data_per_element_ * kResizeStep);
+                    if (data_level0_memory_[i] == nullptr) {
+                        throw std::runtime_error("Not enough memory: resizeIndex failed to allocate base layer");
+                    }
+                }
+            }
+        }
 
         // Reallocate all other layers
         char ** linkLists_new = (char **) realloc(linkLists_, sizeof(void *) * new_max_elements);
@@ -762,9 +819,7 @@ class HierarchicalNSW {
 
 
     void prepareLoadData() {
-        data_level0_memory_ = (char *) malloc(max_elements_ * size_data_per_element_);
-        if (data_level0_memory_ == nullptr)
-            throw std::runtime_error("Not enough memory: loadIndex failed to allocate level0");
+        data_level0_memory_ = _allocLevel0(max_elements_, size_data_per_element_);
         size_links_per_element_ = maxM_ * sizeof(tableint) + sizeof(linklistsizeint);
         size_links_level0_ = maxM0_ * sizeof(tableint) + sizeof(linklistsizeint);
         std::vector<std::mutex>(max_elements_).swap(link_list_locks_);
@@ -793,7 +848,7 @@ class HierarchicalNSW {
 
 
     void loadDataLevel0(tableint i, const void *data) {
-        memcpy(data_level0_memory_ + i * size_data_per_element_, data, size_data_per_element_);
+        memcpy(get_internal_data(i), data, size_data_per_element_);
     }
 
 
@@ -836,7 +891,7 @@ class HierarchicalNSW {
         tableint internalId = search->second;
         lock_table.unlock();
 
-        char* data_ptrv = getDataByInternalId(internalId);
+        const char* data_ptrv = getDataByInternalId(internalId);
         std::vector<data_t> data;
         data_t* data_ptr = (data_t*) data_ptrv;
         for (size_t i = 0; i < space_->getDim(); i++) {
@@ -1302,7 +1357,7 @@ class HierarchicalNSW {
         tableint currObj = enterpoint_node_;
         tableint enterpoint_copy = enterpoint_node_;
 
-        memset(data_level0_memory_ + cur_c * size_data_per_element_ + offsetLevel0_, 0, size_data_per_element_);
+        memset(get_internal_data(cur_c) + offsetLevel0_, 0, size_data_per_element_);
 
         // Initialisation of the data and label
         memcpy(getExternalLabeLp(cur_c), &label, sizeof(labeltype));
@@ -1546,7 +1601,7 @@ class HierarchicalNSW {
                  ((!isDeletedTSSet(cur)) &&
                   ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(cur))))) &&
                 isVisible(trans_ts, cur, createdNodeIDSet, deletedNodeIDSet)) {
-                char* data = getDataByInternalId(cur);
+                const char* data = getDataByInternalId(cur);
                 float dist = space_->calcDist(
                     vector.getRawData(),
                     data
@@ -1740,6 +1795,35 @@ class HierarchicalNSW {
         for (auto cur_c : unreached) {
             repairGraphConnectivity(cur_c);
         }
+    }
+
+protected:
+    static char** _allocLevel0(size_t max_elements, size_t size_data_per_element) {
+        char** data_level0_memory = nullptr;
+        if (max_elements > kResizeStep) {
+            size_t seg = max_elements >> kResizeStepLog2;
+            data_level0_memory = (char**)malloc(sizeof(char*) * seg);
+            memset(data_level0_memory, 0, sizeof(char*) * seg);
+            if (data_level0_memory == nullptr) {
+                throw std::runtime_error("Not enough memory");
+            }
+            for (size_t i = 0; i < seg; ++i) {
+                data_level0_memory[i] = (char*)malloc(kResizeStep * size_data_per_element);
+                if (data_level0_memory[i] == nullptr) {
+                    throw std::runtime_error("Not enough memory");
+                }
+            }
+        } else {
+            data_level0_memory = (char**)malloc(sizeof(char*));
+            if (data_level0_memory == nullptr) {
+                throw std::runtime_error("Not enough memory");
+            }
+            data_level0_memory[0] = (char*)malloc(max_elements * size_data_per_element);
+            if (data_level0_memory[0] == nullptr) {
+                throw std::runtime_error("Not enough memory");
+            }
+        }
+        return data_level0_memory;
     }
 
 };

@@ -74,7 +74,6 @@ static const std::string kMaxM0 = "max_m_0";
 static const std::string kM = "m";
 static const std::string kMult = "mult";
 static const std::string kEfConstruction = "ef_construction";
-static const size_t kResizeStep = 32*1024;
 
 static const VectorIndexHNSW::HNSWNodeIDSet kEmptyNodeIDSet;
 static const ChangeForOneIndex kEmptyChange;
@@ -125,9 +124,11 @@ inline void
 buildIndexStats(BSONObjBuilder& builder,
                 std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index) {
     builder.append("totalRecords",
-                    (long long) index->getCurrentElementCount());
+                   (long long) index->getCurrentElementCount());
+    builder.append("capacity",
+                   (long long) index->getMaxElements());
     builder.append("markedDeletedRecords",
-                    (long long) index->getDeletedCount());
+                   (long long) index->getDeletedCount());
     size_t maxLevel = index->getMaxLevel();
     builder.append("maxLevel", (long long)maxLevel);
     builder.append("recordSize", (long long)index->getElementMemorySize());
@@ -1007,13 +1008,7 @@ void VectorIndexHNSW::_resize(size_t lastMaxElements) {
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
     if (_index->getMaxElements() == _index->getCurrentElementCount()) {
-        size_t newSize = 0;
-        if (_index->getMaxElements() < kResizeStep) {
-            newSize = _index->getMaxElements() << 1;
-        } else {
-            newSize = _index->getMaxElements() + kResizeStep;
-        }
-        _index->resizeIndex(newSize);
+        _index->resizeIndex();
     }
 }
 
