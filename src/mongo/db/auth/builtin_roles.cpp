@@ -266,7 +266,8 @@ MONGO_INITIALIZER(AuthorizationBuiltinRoles)(InitializerContext* context) {
         << ActionType::setDefaultRWConcern
         << ActionType::setFeatureCompatibilityVersion
         << ActionType::setClusterParameter
-        << ActionType::getClusterParameter;
+        << ActionType::getClusterParameter
+        << ActionType::releaseTcmalloc;
 
     clusterManagerRoleDatabaseActions
         << ActionType::clearJumboFlag
@@ -744,6 +745,10 @@ void addRootRolePrivileges(PrivilegeVector* privileges) {
         Privilege(
             ResourcePattern::forExactNamespace(NamespaceString::kChangeStreamPreImagesNamespace),
             {ActionType::find, ActionType::remove}));
+    
+    //release tcmalloc mem
+    Privilege::addPrivilegeToPrivilegeVector(
+        privileges, Privilege(ResourcePattern::forClusterResource(), ActionType::releaseTcmalloc)); 
 }
 
 void addInternalRolePrivileges(PrivilegeVector* privileges) {

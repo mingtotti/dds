@@ -78,6 +78,7 @@ env.Library(
         'cluster_plan_cache_clear_cmd.cpp',
         'cluster_profile_cmd.cpp',
         'cluster_refine_collection_shard_key_cmd.cpp',
+        'cluster_release_tcmalloc_command.cpp',
         'cluster_rename_collection_cmd.cpp',
         'cluster_repair_sharded_collection_chunks_history_cmd.cpp',
         'cluster_repl_set_get_status_cmd.cpp',

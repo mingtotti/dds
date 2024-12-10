@@ -145,6 +145,7 @@ enums:
            queryStatsReadTransformed: "queryStatsReadTransformed" # view transformed contents of queryStats store
            refineCollectionShardKey :  "refineCollectionShardKey"
            reIndex :  "reIndex"
+           releaseTcmalloc:  "releaseTcmalloc"
            remove :  "remove"
            removeShard :  "removeShard"
            renameCollection :  "renameCollection"  # ID only

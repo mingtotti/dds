@@ -508,6 +508,14 @@ env.Library(
 )
 
 # Commands that should only be present in mongod
+useTCMalloc = env['MONGO_ALLOCATOR'] in ['tcmalloc', 'tcmalloc-experimental']
+if useTCMalloc:
+    env.Append(
+        CPPDEFINES=[
+            'MONGO_HAVE_GPERFTOOLS_TCMALLOC'
+        ]
+    )
+
 env.Library(
     target="mongod",
     source=[
@@ -527,6 +535,7 @@ env.Library(
         "oplog_application_checks.cpp",
         "oplog_note.cpp",
         'read_write_concern_defaults_server_status.cpp',
+        'release_tcmalloc_command.cpp',
         "resize_oplog.cpp",
         "resize_oplog.idl",
         'rwc_defaults_commands.cpp',
@@ -620,6 +629,7 @@ env.Library(
     ],
 )
 
+
 env.Library(
     target='set_cluster_parameter_invocation',
     source=[
@@ -664,6 +674,7 @@ env.Library(
         'test_commands_enabled'
     ],
 )
+
 
 env.Library(
     target='profile_common',
