@@ -1,5 +1,5 @@
 {
-    "suites": ".*dds_base$",
+    "suites": "^(?!.*disk_wiredtiger).*dds_base$",
     "jobs": 8,
     "installDir": "/opt/sequoiadds/bin",
     "dbpathPrefix": "/data/db",
