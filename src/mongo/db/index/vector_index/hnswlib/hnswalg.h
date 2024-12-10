@@ -3,6 +3,7 @@
 #include "mongo/db/index/vector_index/hnswlib/visited_list_pool.h"
 #include "mongo/db/index/vector_index/hnswlib/hnswlib.h"
 #include "mongo/db/index/vector_index/util/vector.h"
+#include "mongo/db/index/vector_index/roaring/roaring.hh"
 #include <atomic>
 #include <cstddef>
 #include <ctime>
@@ -47,8 +48,6 @@ class HierarchicalNSW {
 
     double mult_{0.0}, revSize_{0.0};
     int maxlevel_{0};
-
-    std::unique_ptr<VisitedListPool> visited_list_pool_{nullptr};
 
     std::mutex global;
     std::vector<std::mutex> link_list_locks_;
@@ -126,8 +125,6 @@ class HierarchicalNSW {
         data_level0_memory_ = _allocLevel0(max_elements_, size_data_per_element_);
         cur_element_count_ = 0;
 
-        visited_list_pool_ = std::unique_ptr<VisitedListPool>(new VisitedListPool(1, max_elements));
-
         // initializations for special treatment of the first node
         enterpoint_node_ = -1;
         maxlevel_ = -1;
@@ -175,7 +172,6 @@ class HierarchicalNSW {
         }
         linkLists_ = nullptr;
         cur_element_count_ = 0;
-        visited_list_pool_.reset(nullptr);
         element_levels_.clear();
     }
 
@@ -280,9 +276,7 @@ class HierarchicalNSW {
         const mongo::vector_index::VectorView& vector,
         int layer
     ) {
-        VisitedList *vl = visited_list_pool_->getFreeVisitedList();
-        vl_type *visited_array = vl->mass;
-        vl_type visited_array_tag = vl->curV;
+        roaring::Roaring vistedSet;
 
         std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst> top_candidates;
         std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst> candidateSet;
@@ -300,7 +294,7 @@ class HierarchicalNSW {
             lowerBound = std::numeric_limits<float>::max();
             candidateSet.emplace(-lowerBound, ep_id);
         }
-        visited_array[ep_id] = visited_array_tag;
+        vistedSet.add(ep_id);
 
         while (!candidateSet.empty()) {
             std::pair<float, tableint> curr_el_pair = candidateSet.top();
@@ -325,7 +319,6 @@ class HierarchicalNSW {
 
 #ifdef USE_SSE
             for (size_t j = 0; j < size; ++j) {
-                _mm_prefetch((char *) (visited_array + *(datal + j)), _MM_HINT_T0);
                 _mm_prefetch(getDataByInternalId(*(datal + j)), _MM_HINT_T0);
             }
 #endif
@@ -333,8 +326,8 @@ class HierarchicalNSW {
             for (size_t j = 0; j < size; ++j) {
                 tableint candidate_id = *(datal + j);
 //                    if (candidate_id == 0) continue;
-                if (visited_array[candidate_id] == visited_array_tag) continue;
-                visited_array[candidate_id] = visited_array_tag;
+                if (vistedSet.contains(candidate_id)) continue;
+                vistedSet.add(candidate_id);
                 char *currObj1 = (getDataByInternalId(candidate_id));
 
                 float dist1 = space_->calcDist(
@@ -358,7 +351,6 @@ class HierarchicalNSW {
                 }
             }
         }
-        visited_list_pool_->releaseVisitedList(vl);
 
         return top_candidates;
     }
@@ -407,9 +399,7 @@ class HierarchicalNSW {
         timestamp trans_ts,
         BaseFilterFunctor* isIdAllowed = nullptr,
         BaseSearchStopCondition* stop_condition = nullptr) const {
-        VisitedList *vl = visited_list_pool_->getFreeVisitedList();
-        vl_type *visited_array = vl->mass;
-        vl_type visited_array_tag = vl->curV;
+        roaring::Roaring vistedSet;
 
         std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst> top_candidates;
         std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst> candidate_set;
@@ -435,7 +425,7 @@ class HierarchicalNSW {
             candidate_set.emplace(-lowerBound, ep_id);
         }
 
-        visited_array[ep_id] = visited_array_tag;
+        vistedSet.add(ep_id);
 
         while (!candidate_set.empty()) {
             std::pair<float, tableint> current_node_pair = candidate_set.top();
@@ -462,7 +452,6 @@ class HierarchicalNSW {
 
 #ifdef USE_SSE
             for (size_t j = 1; j <= size; j++) {
-                _mm_prefetch((char *) (visited_array + *(data + j)), _MM_HINT_T0);
                 _mm_prefetch(get_internal_data(*(data + j)) + offsetData_, _MM_HINT_T0);  ////////////
             }
 #endif
@@ -470,8 +459,8 @@ class HierarchicalNSW {
             for (size_t j = 1; j <= size; j++) {
                 int candidate_id = *(data + j);
 //                    if (candidate_id == 0) continue;
-                if (!(visited_array[candidate_id] == visited_array_tag)) {
-                    visited_array[candidate_id] = visited_array_tag;
+                if (!(vistedSet.contains(candidate_id))) {
+                    vistedSet.add(candidate_id);
 
                     const char *currObj1 = (getDataByInternalId(candidate_id));
                     float dist = space_->calcDist(
@@ -527,7 +516,6 @@ class HierarchicalNSW {
             }
         }
 
-        visited_list_pool_->releaseVisitedList(vl);
         return top_candidates;
     }
 
@@ -765,8 +753,6 @@ class HierarchicalNSW {
             throw std::runtime_error("Cannot resize, max element is less than the current number of elements");
         }
 
-        visited_list_pool_.reset(new VisitedListPool(1, new_max_elements));
-
         element_levels_.resize(new_max_elements);
 
         std::vector<std::mutex>(new_max_elements).swap(link_list_locks_);
@@ -823,7 +809,6 @@ class HierarchicalNSW {
         size_links_per_element_ = maxM_ * sizeof(tableint) + sizeof(linklistsizeint);
         size_links_level0_ = maxM0_ * sizeof(tableint) + sizeof(linklistsizeint);
         std::vector<std::mutex>(max_elements_).swap(link_list_locks_);
-        visited_list_pool_.reset(new VisitedListPool(1, max_elements_));
         linkLists_ = (char **) malloc(sizeof(void *) * max_elements_);
         if (linkLists_ == nullptr)
             throw std::runtime_error("Not enough memory: loadIndex failed to allocate linklists");
