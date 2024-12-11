@@ -770,8 +770,11 @@ let testCases = {
     waitForOngoingChunkSplits: {skip: "does not accept read or write concern"},
     whatsmysni: {skip: "does not accept read or write concern"},
     whatsmyuri: {skip: "internal command"},
+
+    // dds commands
     auditGetOptions: { skip: "does not return user data" },
-    createBackup: {skip: "does not return user data"}
+    createBackup: {skip: "does not return user data"},
+    releaseTcmalloc: {skip: "does not return user data"},
 };
 
 commandsRemovedFromMongodSinceLastLTS.forEach(function(cmd) {

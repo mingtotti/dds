@@ -710,6 +710,7 @@ let viewsCommandTests = {
     // DDS commands
     auditGetOptions: {skip: isUnrelated},
     createBackup: {skip: isUnrelated},
+    releaseTcmalloc: {skip: isUnrelated},
 };
 
 commandsRemovedFromMongodSinceLastLTS.forEach(function(cmd) {

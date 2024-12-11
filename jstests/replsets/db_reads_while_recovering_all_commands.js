@@ -111,7 +111,6 @@ const allCommands = {
     _vectorClockPersist: {skip: isPrimaryOnly},
     abortReshardCollection: {skip: isPrimaryOnly},
     abortTransaction: {skip: isPrimaryOnly},
-    auditGetOptions: {skip: isNotAUserDataRead},
     aggregate: {
         command: {aggregate: collName, pipeline: [{$match: {}}], cursor: {}},
         expectFailure: true,
@@ -161,7 +160,6 @@ const allCommands = {
     },
     cpuload: {skip: isNotAUserDataRead},
     create: {skip: isPrimaryOnly},
-    createBackup: {skip: isPrimaryOnly},
     createIndexes: {skip: isPrimaryOnly},
     createRole: {skip: isPrimaryOnly},
     createSearchIndexes: {skip: isNotAUserDataRead},
@@ -382,7 +380,12 @@ const allCommands = {
     waitForFailPoint: {skip: isNotAUserDataRead},
     waitForOngoingChunkSplits: {skip: isNotAUserDataRead},
     whatsmysni: {skip: isNotAUserDataRead},
-    whatsmyuri: {skip: isNotAUserDataRead}
+    whatsmyuri: {skip: isNotAUserDataRead},
+
+    // dds commands
+    auditGetOptions: {skip: isNotAUserDataRead},
+    createBackup: {skip: isPrimaryOnly},
+    releaseTcmalloc: {skip: isNotAUserDataRead},
 };
 
 /**

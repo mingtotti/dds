@@ -439,8 +439,11 @@ let testCases = {
     waitForFailPoint: {skip: "does not return user data"},
     waitForOngoingChunkSplits: {skip: "does not return user data"},
     whatsmyuri: {skip: "does not return user data"},
+
+    // dds commands
     auditGetOptions: {skip: "does not return user data"},
-    createBackup: {skip: "does not return user data"}
+    createBackup: {skip: "does not return user data"},
+    releaseTcmalloc: {skip: "does not return user data"},
 };
 
 commandsRemovedFromMongosSinceLastLTS.forEach(function(cmd) {
