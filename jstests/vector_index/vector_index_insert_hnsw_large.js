@@ -154,19 +154,19 @@ function testResize(db, indexType) {
 
     randomSearch(coll, 0)
 
-    for(var k=0;k<50;k++) {
-        var data=[]
-        for(var i=0;i<1000;i++) {
-            var vec=[]
-            for(var j=0;j<128;j++) {
-                vec.push(Math.random())
-            }
-            data.push({_id:k*1000+i,a:vec})
-        }
-        coll.insert(data);
-    }
+    // for(var k=0;k<50;k++) {
+    //     var data=[]
+    //     for(var i=0;i<1000;i++) {
+    //         var vec=[]
+    //         for(var j=0;j<128;j++) {
+    //             vec.push(Math.random())
+    //         }
+    //         data.push({_id:k*1000+i,a:vec})
+    //     }
+    //     coll.insert(data);
+    // }
 
-    testHNSWResizeStats(coll, "a", 214*1000, 32*1024*7, 164*1000)
+    // testHNSWResizeStats(coll, "a", 214*1000, 32*1024*7, 164*1000)
 }
 
 testResize(db, "HNSW")

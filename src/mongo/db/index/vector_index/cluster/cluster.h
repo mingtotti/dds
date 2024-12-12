@@ -56,6 +56,10 @@ struct ClusterVersionedStats {
     std::atomic<uint32_t> version = 0;
 };
 
+struct ClusterInitContext {
+    size_t initedCentroids = 0;
+};
+
 class Cluster {
 public:
     Cluster(

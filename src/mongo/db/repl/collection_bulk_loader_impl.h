@@ -66,7 +66,10 @@ public:
                              const BSONObj& idIndexSpec);
     virtual ~CollectionBulkLoaderImpl();
 
-    virtual Status init(const std::vector<BSONObj>& secondaryIndexSpecs) override;
+    virtual Status init(
+        const std::vector<BSONObj>& secondaryIndexSpecs,
+        DBClientConnection* remoteClient = nullptr
+    ) override;
 
     virtual Status insertDocuments(std::vector<BSONObj>::const_iterator begin,
                                    std::vector<BSONObj>::const_iterator end) override;
@@ -108,7 +111,6 @@ private:
     NamespaceString _nss;
     std::unique_ptr<MultiIndexBlock> _idIndexBlock;
     std::unique_ptr<MultiIndexBlock> _secondaryIndexesBlock;
-    std::unique_ptr<MultiIndexBlock> _postIndexesBlock;
     BSONObj _idIndexSpec;
     Stats _stats;
 };

@@ -154,7 +154,9 @@ public:
     Status insertAllDocumentsInCollection(
         OperationContext* opCtx,
         const CollectionPtr& collection,
-        boost::optional<RecordId> resumeAfterRecordId = boost::none);
+        boost::optional<RecordId> resumeAfterRecordId = boost::none,
+        bool isPost = false
+    );
 
     /**
      * Call this after init() for each document in the collection.
@@ -311,10 +313,13 @@ public:
         const CollectionPtr& collection
     );
 
-    Status prepareRebuildAsEmpty(
+    Status prepareRebuildFromRemote(
         OperationContext* opCtx,
-        const CollectionPtr& collection
+        const CollectionPtr& collection,
+        DBClientConnection* remoteClient
     );
+
+    bool hasPost() const;
 
 private:
     struct IndexToBuild {
@@ -325,6 +330,7 @@ private:
         std::unique_ptr<IndexAccessMethod::BulkBuilder> bulk;
 
         InsertDeleteOptions options;
+        bool postBuild = false;
     };
 
     void _writeStateToDisk(OperationContext* opCtx, const CollectionPtr& collection) const;
@@ -342,7 +348,8 @@ private:
                    const BSONObj& wholeDocument,
                    const RecordId& loc,
                    const std::function<void()>& saveCursorBeforeWrite,
-                   const std::function<void()>& restoreCursorAfterWrite);
+                   const std::function<void()>& restoreCursorAfterWrite,
+                   bool isPost = false);
 
     /**
      * Performs a collection scan on the given collection and inserts the relevant index keys into
@@ -351,7 +358,8 @@ private:
     void _doCollectionScan(OperationContext* opCtx,
                            const CollectionPtr& collection,
                            boost::optional<RecordId> resumeAfterRecordId,
-                           ProgressMeterHolder* progress);
+                           ProgressMeterHolder* progress,
+                           bool isPost = false);
 
     // Is set during init() and ensures subsequent function calls act on the same Collection.
     boost::optional<UUID> _collectionUUID;

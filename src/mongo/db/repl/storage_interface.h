@@ -37,6 +37,7 @@
 
 #include "mongo/base/string_data.h"
 #include "mongo/bson/timestamp.h"
+#include "mongo/client/dbclient_connection.h"
 #include "mongo/db/catalog/collection.h"
 #include "mongo/db/namespace_string.h"
 #include "mongo/db/query/index_bounds.h"
@@ -118,7 +119,9 @@ public:
         const NamespaceString& nss,
         const CollectionOptions& options,
         BSONObj idIndexSpec,
-        const std::vector<BSONObj>& secondaryIndexSpecs) = 0;
+        const std::vector<BSONObj>& secondaryIndexSpecs,
+        DBClientConnection* remoteClient = nullptr
+    ) = 0;
 
     /**
      * Inserts a document with a timestamp into a collection.

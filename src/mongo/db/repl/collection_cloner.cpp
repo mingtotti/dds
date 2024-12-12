@@ -255,7 +255,7 @@ BaseCloner::AfterStageBehavior CollectionCloner::listIndexesStage() {
 
 BaseCloner::AfterStageBehavior CollectionCloner::createCollectionStage() {
     auto collectionBulkLoader = getStorageInterface()->createCollectionForBulkLoading(
-        _sourceNss, _collectionOptions, _idIndexSpec, _readyIndexSpecs);
+        _sourceNss, _collectionOptions, _idIndexSpec, _readyIndexSpecs, getClient());
     uassertStatusOK(collectionBulkLoader.getStatus());
     _collLoader = std::move(collectionBulkLoader.getValue());
     return kContinueNormally;

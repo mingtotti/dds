@@ -210,6 +210,13 @@ public:
         const CollectionPtr& collection
     );
 
+    Status prepareFromRemote(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        const CollectionPtr& collection,
+        DBClientConnection* remoteClient
+    );
+
     virtual Timestamp getLoadedTimestamp() = 0;
 
     virtual bool needCacheConsist() const = 0;
@@ -218,6 +225,17 @@ public:
         OperationContext* opCtx,
         MutableDocument& res
     );
+
+    VectorIndexMetadata getIndexMetadata(
+        OperationContext* opCtx
+    );
+
+    boost::optional<VectorIndexCentroid> getCentroidMetadata(
+        OperationContext* opCtx,
+        VectorIndexClusterUsageEnum usage,
+        size_t index
+    );
+
     bool validateExtraKey(
         const KeyString::Value& keyString,
         IndexExtraValidateResult* result,
@@ -298,6 +316,23 @@ protected:
         const CollectionPtr& collection
     ) = 0;
 
+    virtual Status _prepareFromRemoteImpl(
+        OperationContext* opCtx,
+        const VectorIndexMetadata& metadata
+    ) = 0;
+
+    virtual Status _prepareFromRemoteImpl(
+        OperationContext* opCtx,
+        const VectorIndexCentroid& centroid,
+        vector_index::ClusterInitContext& context
+    ) = 0;
+
+    virtual Status _prepareFromRemoteImplDone(
+         OperationContext* opCtx,
+        const VectorIndexMetadata& metadata,
+        const vector_index::ClusterInitContext& context
+    ) = 0;
+
     Status _saveMetadata(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface>& interface,
@@ -314,6 +349,15 @@ protected:
     virtual void _getStatsImpl(
         OperationContext* opCtx,
         MutableDocument& res
+    ) = 0;
+
+    virtual boost::optional<VectorIndexClusterMetadata> _getIndexMetadataImpl(
+        OperationContext* opCtx
+    ) = 0;
+
+    virtual boost::optional<VectorIndexCentroid> _getIndexCentroidImpl(
+        OperationContext* opCtx,
+        size_t index
     ) = 0;
 
     virtual bool _validateExtraKeyImpl(

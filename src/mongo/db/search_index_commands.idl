@@ -54,6 +54,20 @@ enums:
             COSINE: "cosine"
             DOT_PRODUCT: "dotProduct"
 
+    VectorIndexClusterUsage:
+        description: "The usage of the clusetr"
+        type: string
+        values:
+            INDEX: "INDEX"
+            QUANTIZER: "QUANTIZER"
+
+    VectorIndexClusterType:
+        description: "The type of the cluster"
+        type: string
+        values:
+            IVF: "IVF"
+            PQ: "PQ"
+
 structs:
     HNSWOptions:
         description: "The definition of a hnsw index"
@@ -143,3 +157,76 @@ structs:
                 description: "Whether to normalize the vectors before indexing"
                 type: bool
                 optional: true
+
+    VectorIndexClusterMetadata:
+        description: "The metadata of a vector index cluster"
+        fields:
+            usage:
+                description: "The usage of the cluster"
+                type: VectorIndexClusterUsage
+                optional: false
+            type:
+                description: "The type of the cluster"
+                type: VectorIndexClusterType
+                optional: false
+            nlist:
+                description: "The number of centroids in the cluster"
+                type: int
+                optional: false
+            numDimensions:
+                description: "The dimension of the cluster centroid"
+                type: int
+                optional: false
+
+    VectorIndexMetadata:
+        description: "The metadata of a vector index"
+        fields:
+            isReady:
+                description: "Whether the index is ready"
+                type: bool
+                optional: false
+            indexMetadata:
+                description: "The metadata for index"
+                type: VectorIndexClusterMetadata
+                optional: true
+            quantizerMetadata:
+                description: "The metadata for quantizer"
+                type: VectorIndexClusterMetadata
+                optional: true
+
+    VectorIndexMetadataRecord:
+        description: "The metadata record of a vector index"
+        fields:
+            metadata:
+                description: "The metadata of the vector index"
+                type: VectorIndexMetadata
+                optional: false
+
+    VectorIndexCentroid:
+        description: "The metadata of a vector centroid"
+        fields:
+            id:
+                description: "The id of the centroid"
+                type: int
+                optional: false
+            usage:
+                description: "The usage of the centroid"
+                type: VectorIndexClusterUsage
+                optional: false
+            type:
+                description: "The type of the centroid"
+                type: VectorIndexClusterType
+                optional: false
+            vector:
+                description: "The vector of the centroid"
+                type:
+                    variant: [array<double>, array<int>]
+                optional: false
+
+    VectorIndexCentroidRecord:
+        description: "The metadata record of a vector centroid"
+        fields:
+            centroid:
+                description: "The metadata of the vector centroid"
+                type: VectorIndexCentroid
+                optional: false

@@ -610,6 +610,41 @@ Status VectorIndexHNSW::_prepareRebuildImpl(
     return Status::OK();
 }
 
+Status VectorIndexHNSW::_prepareFromRemoteImpl(
+    OperationContext* opCtx,
+    const VectorIndexMetadata& metadata
+) {
+    if (metadata.getIndexMetadata()) {
+        return Status(ErrorCodes::InternalError, "Index metadata is not empty");
+    }
+    return Status::OK();
+}
+
+Status VectorIndexHNSW::_prepareFromRemoteImpl(
+    OperationContext* opCtx,
+    const VectorIndexCentroid& centroid,
+    vector_index::ClusterInitContext& context
+) {
+    return Status(
+        ErrorCodes::InternalError,
+        "HNSW index does not support centroid data"
+    );
+}
+
+Status VectorIndexHNSW::_prepareFromRemoteImplDone(
+    OperationContext* opCtx,
+    const VectorIndexMetadata& metadata,
+    const vector_index::ClusterInitContext& context
+) {
+    if (context.initedCentroids > 0) {
+        return Status(
+            ErrorCodes::InternalError,
+            "HNSW index does not support centroid data"
+        );
+    }
+    return Status::OK();
+}
+
 Status VectorIndexHNSW::_saveMetadataImpl(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface>& interface,

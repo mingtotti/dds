@@ -123,6 +123,35 @@ public:
         return Status::OK();
     }
 
+    virtual Status initFromRemote(
+        const VectorIndexMetadata& metadata,
+        OperationContext* opCtx
+    ) {
+        if (metadata.getQuantizerMetadata()) {
+            return {ErrorCodes::InternalError, "Quantizer metadata is not empty"};
+        }
+        return Status::OK();
+    }
+
+    virtual Status initFromRemote(
+        const VectorIndexCentroid& centroid,
+        ClusterInitContext& context,
+        OperationContext* opCtx
+    ) {
+        return {ErrorCodes::InternalError, "Quantizer does not support centroid data"};
+    }
+
+    virtual Status initFromRemoteDone(
+        const VectorIndexMetadata& metadata,
+        const ClusterInitContext& context,
+        OperationContext* opCtx
+    ) {
+        if (context.initedCentroids > 0) {
+            return {ErrorCodes::InternalError, "Quantizer does not support centroid data"};
+        }
+        return Status::OK();
+    }
+
     virtual StatusWith<std::map<std::string, std::any>>
     saveMetadata(
         OperationContext* opCtx,
@@ -146,6 +175,19 @@ public:
     virtual void getStats(
         OperationContext* opCtx,
         MutableDocument& res) {
+    }
+
+    virtual boost::optional<VectorIndexClusterMetadata> getClusterMetadata(
+        OperationContext* opCtx
+    ) {
+        return boost::none;
+    }
+
+    virtual boost::optional<VectorIndexCentroid> getCentroidMetadata(
+        OperationContext* opCtx,
+        size_t index
+    ) {
+        return boost::none;
     }
 
     virtual bool validateExtraKey(

@@ -44,6 +44,7 @@
 #include "mongo/db/sorter/sorter.h"
 #include "mongo/db/storage/sorted_data_interface.h"
 #include "mongo/db/yieldable.h"
+#include "mongo/client/dbclient_connection.h"
 
 namespace mongo {
 
@@ -125,6 +126,18 @@ public:
     virtual Status prepareRebuild(
         OperationContext* opCtx,
         const CollectionPtr& collection
+    ) {
+        return Status::OK();
+    }
+
+    virtual bool needPrepareFromRemote() const {
+        return false;
+    }
+
+    virtual Status prepareFromRemote(
+        OperationContext* opCtx,
+        const CollectionPtr& collection,
+        DBClientConnection* remoteClient
     ) {
         return Status::OK();
     }

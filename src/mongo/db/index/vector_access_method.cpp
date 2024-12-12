@@ -323,6 +323,21 @@ Status VectorAccessMethod::prepareRebuild(
     return res;
 }
 
+bool VectorAccessMethod::needPrepareFromRemote() const {
+    return _definition.getType() == VectorIndexTypeEnum::HNSW_PQ8 ||
+           _definition.getType() == VectorIndexTypeEnum::IVF ||
+           _definition.getType() == VectorIndexTypeEnum::IVF_SQ8 ||
+           _definition.getType() == VectorIndexTypeEnum::IVF_PQ8;
+}
+
+Status VectorAccessMethod::prepareFromRemote(
+    OperationContext* opCtx,
+    const CollectionPtr& collection,
+    DBClientConnection* remoteClient
+) {
+    return _index->prepareFromRemote(opCtx, _newInterface, collection, remoteClient);
+}
+
 void VectorAccessMethod::doGetKeys(OperationContext* opCtx,
                                    const CollectionPtr& collection,
                                    SharedBufferFragmentBuilder& pooledBufferBuilder,

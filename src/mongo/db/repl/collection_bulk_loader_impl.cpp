@@ -64,7 +64,6 @@ CollectionBulkLoaderImpl::CollectionBulkLoaderImpl(ServiceContext::UniqueClient&
       _nss{_collection->getCollection()->ns()},
       _idIndexBlock(std::make_unique<MultiIndexBlock>()),
       _secondaryIndexesBlock(std::make_unique<MultiIndexBlock>()),
-      _postIndexesBlock(std::make_unique<MultiIndexBlock>()),
       _idIndexSpec(idIndexSpec.getOwned()) {
     invariant(_opCtx);
     invariant(_collection);
@@ -75,8 +74,11 @@ CollectionBulkLoaderImpl::~CollectionBulkLoaderImpl() {
     DESTRUCTOR_GUARD({ _releaseResources(); })
 }
 
-Status CollectionBulkLoaderImpl::init(const std::vector<BSONObj>& secondaryIndexSpecs) {
-    return _runTaskReleaseResourcesOnFailure([&secondaryIndexSpecs, this]() -> Status {
+Status CollectionBulkLoaderImpl::init(
+    const std::vector<BSONObj>& secondaryIndexSpecs,
+    DBClientConnection* remoteClient
+) {
+    return _runTaskReleaseResourcesOnFailure([&secondaryIndexSpecs, &remoteClient, this]() -> Status {
         // This method is called during initial sync of a replica set member, so we can safely tell
         // the index builders to build in the foreground instead of using the hybrid approach. The
         // member won't be available to be queried by anyone until it's caught up with the primary.
@@ -84,83 +86,64 @@ Status CollectionBulkLoaderImpl::init(const std::vector<BSONObj>& secondaryIndex
         // locks as yielding a MODE_X/MODE_S lock isn't allowed.
         _secondaryIndexesBlock->setIndexBuildMethod(IndexBuildMethod::kForeground);
         _idIndexBlock->setIndexBuildMethod(IndexBuildMethod::kForeground);
-        _postIndexesBlock->setIndexBuildMethod(IndexBuildMethod::kForeground);
-        return writeConflictRetry(_opCtx.get(),
-                                  "CollectionBulkLoader::init",
-                                  _collection->getNss().ns(),
-                                  [&secondaryIndexSpecs, this] {
-                                      WriteUnitOfWork wuow(_opCtx.get());
-                                      // All writes in CollectionBulkLoaderImpl should be
-                                      // unreplicated. The opCtx is accessed indirectly through
-                                      // _secondaryIndexesBlock.
-                                      UnreplicatedWritesBlock uwb(_opCtx.get());
-                                      // This enforces the buildIndexes setting in the replica set
-                                      // configuration.
-                                      CollectionWriter collWriter(_opCtx.get(), *_collection);
-                                      auto indexCatalog =
-                                          collWriter.getWritableCollection()->getIndexCatalog();
-                                      auto specs = indexCatalog->removeExistingIndexesNoChecks(
-                                          _opCtx.get(), collWriter.get(), secondaryIndexSpecs);
-                                      std::vector<BSONObj> secondaryIndexSpecs;
-                                      std::vector<BSONObj> postIndexSpecs;
-                                      for (const auto& spec : specs) {
-                                          if (index_key_validate::isIndexNeedTrainData(spec)) {
-                                              postIndexSpecs.push_back(spec);
-                                          } else {
-                                              secondaryIndexSpecs.push_back(spec);
-                                          }
-                                      }
-                                      if (secondaryIndexSpecs.size()) {
-                                          _secondaryIndexesBlock->ignoreUniqueConstraint();
-                                          auto status = _secondaryIndexesBlock
-                                                            ->init(_opCtx.get(),
-                                                                   collWriter,
-                                                                   secondaryIndexSpecs,
-                                                                   MultiIndexBlock::kNoopOnInitFn,
-                                                                   /*forRecovery=*/false)
-                                                            .getStatus();
-                                          if (!status.isOK()) {
-                                              return status;
-                                          }
-                                          status = _secondaryIndexesBlock->prepareRebuildAsEmpty(
-                                              _opCtx.get(), collWriter.getWritableCollection());
-                                          if (!status.isOK()) {
-                                              return status;
-                                          }
-                                      } else {
-                                          _secondaryIndexesBlock.reset();
-                                      }
-                                      if (postIndexSpecs.size()) {
-                                          auto status = _postIndexesBlock
-                                                            ->init(_opCtx.get(),
-                                                                   collWriter,
-                                                                   postIndexSpecs,
-                                                                   MultiIndexBlock::kNoopOnInitFn,
-                                                                   /*forRecovery=*/false)
-                                                            .getStatus();
-                                          if (!status.isOK()) {
-                                              return status;
-                                          }
-                                      } else {
-                                          _postIndexesBlock.reset();
-                                      }
-                                      if (!_idIndexSpec.isEmpty()) {
-                                          auto status = _idIndexBlock
-                                                            ->init(_opCtx.get(),
-                                                                   collWriter,
-                                                                   _idIndexSpec,
-                                                                   MultiIndexBlock::kNoopOnInitFn)
-                                                            .getStatus();
-                                          if (!status.isOK()) {
-                                              return status;
-                                          }
-                                      } else {
-                                          _idIndexBlock.reset();
-                                      }
+        return writeConflictRetry(
+            _opCtx.get(),
+            "CollectionBulkLoader::init",
+            _collection->getNss().ns(),
+            [&secondaryIndexSpecs, &remoteClient, this] {
+                WriteUnitOfWork wuow(_opCtx.get());
+                // All writes in CollectionBulkLoaderImpl should be
+                // unreplicated. The opCtx is accessed indirectly through
+                // _secondaryIndexesBlock.
+                UnreplicatedWritesBlock uwb(_opCtx.get());
+                // This enforces the buildIndexes setting in the replica set
+                // configuration.
+                CollectionWriter collWriter(_opCtx.get(), *_collection);
+                auto indexCatalog =
+                    collWriter.getWritableCollection()->getIndexCatalog();
+                auto specs = indexCatalog->removeExistingIndexesNoChecks(
+                    _opCtx.get(), collWriter.get(), secondaryIndexSpecs);
+                if (specs.size()) {
+                    _secondaryIndexesBlock->ignoreUniqueConstraint();
+                    auto status = _secondaryIndexesBlock
+                        ->init(_opCtx.get(),
+                               collWriter,
+                               specs,
+                               MultiIndexBlock::kNoopOnInitFn,
+                               /*forRecovery=*/false)
+                            .getStatus();
+                    if (!status.isOK()) {
+                        return status;
+                    }
+                    status = _secondaryIndexesBlock->prepareRebuildFromRemote(
+                        _opCtx.get(),
+                        collWriter.getWritableCollection(),
+                        remoteClient
+                    );
+                    if (!status.isOK()) {
+                        return status;
+                    }
+                } else {
+                    _secondaryIndexesBlock.reset();
+                }
+                if (!_idIndexSpec.isEmpty()) {
+                    auto status = _idIndexBlock
+                        ->init(_opCtx.get(),
+                               collWriter,
+                               _idIndexSpec,
+                               MultiIndexBlock::kNoopOnInitFn)
+                            .getStatus();
+                    if (!status.isOK()) {
+                        return status;
+                    }
+                } else {
+                    _idIndexBlock.reset();
+                }
 
-                                      wuow.commit();
-                                      return Status::OK();
-                                  });
+                wuow.commit();
+                return Status::OK();
+            }
+        );
     });
 }
 
@@ -274,6 +257,14 @@ Status CollectionBulkLoaderImpl::commit() {
         // Commit before deleting dups, so the dups will be removed from secondary indexes when
         // deleted.
         if (_secondaryIndexesBlock) {
+            if (_secondaryIndexesBlock->hasPost()) {
+                auto status = _secondaryIndexesBlock->insertAllDocumentsInCollection(
+                    _opCtx.get(), _collection->getCollection(), boost::none, true);
+                if (!status.isOK()) {
+                    return status;
+                }
+            }
+
             auto status = _secondaryIndexesBlock->dumpInsertsFromBulk(_opCtx.get(),
                                                                       _collection->getCollection());
             if (!status.isOK()) {
@@ -302,28 +293,6 @@ Status CollectionBulkLoaderImpl::commit() {
             if (!status.isOK()) {
                 return status;
             }
-        }
-
-        if (_postIndexesBlock) {
-            auto status = _postIndexesBlock->insertAllDocumentsInCollection(
-                _opCtx.get(), _collection->getCollection());
-            if (!status.isOK()) {
-                return status;
-            }
-            invariant(_postIndexesBlock->checkConstraints(
-                _opCtx.get(), _collection->getCollection()));
-            writeConflictRetry(_opCtx.get(), "CollectionBulkLoaderImpl::commit", _nss.ns(), [this] {
-                WriteUnitOfWork wunit(_opCtx.get());
-                uassertStatusOK(
-                    _postIndexesBlock->commit(
-                        _opCtx.get(),
-                        _collection->getWritableCollection(_opCtx.get()),
-                        MultiIndexBlock::kNoopOnCreateEachFn,
-                        MultiIndexBlock::kNoopOnCommitFn
-                    )
-                );
-                wunit.commit();
-            });
         }
 
         if (_idIndexBlock) {
@@ -413,7 +382,6 @@ Status CollectionBulkLoaderImpl::commit() {
         // _releaseResources.
         _idIndexBlock.reset();
         _secondaryIndexesBlock.reset();
-        _postIndexesBlock.reset();
         _collection.reset();
         return Status::OK();
     });
@@ -426,13 +394,6 @@ void CollectionBulkLoaderImpl::_releaseResources() {
         _secondaryIndexesBlock->abortIndexBuild(
             _opCtx.get(), collWriter, MultiIndexBlock::kNoopOnCleanUpFn);
         _secondaryIndexesBlock.reset();
-    }
-
-    if (_postIndexesBlock) {
-        CollectionWriter collWriter(_opCtx.get(), *_collection);
-        _postIndexesBlock->abortIndexBuild(
-            _opCtx.get(), collWriter, MultiIndexBlock::kNoopOnCleanUpFn);
-        _postIndexesBlock.reset();
     }
 
     if (_idIndexBlock) {

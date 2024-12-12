@@ -36,12 +36,18 @@
 #include "mongo/db/index/vector_index/space/space.h"
 #include "mongo/db/index/vector_index/quantizer/quantizer_sq.h"
 #include "mongo/db/index/vector_index/quantizer/quantizer_pq.h"
+#include "mongo/db/pipeline/aggregate_command_gen.h"
 #include "mongo/logv2/log.h"
 
 namespace mongo {
 
 namespace {
-    static const size_t kDefaultDimensionsInSegment = 16;
+
+MONGO_FAIL_POINT_DEFINE(vectorIndexMetadataNetFail);
+MONGO_FAIL_POINT_DEFINE(vectorIndexMetadataDstFail);
+
+static const size_t kDefaultDimensionsInSegment = 16;
+
 }
 
 vector_index::VectorHardwareSupport gExpectedVectorHardwareSupport{
@@ -247,6 +253,7 @@ Status VectorIndexInterface::prepareRebuild(
                 trainSize = _definition.getPqOptions()->getTrainSize();
             }
         }
+        _quantizer->reset();
         auto res = _quantizer->train(
             *this,
             collection,
@@ -266,6 +273,307 @@ Status VectorIndexInterface::prepareRebuild(
         return res;
     }
     _metadataReady = true;
+    return Status::OK();
+}
+
+Status VectorIndexInterface::prepareFromRemote(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    const CollectionPtr& collection,
+    DBClientConnection* remoteClient
+) {
+    _metadataReady = false;
+
+    ScopeGuard guard([&] {
+        if (_metadataReady) {
+            return;
+        }
+        truncate(opCtx, interface);
+    });
+
+    auto metadataStage = BSON(
+        "$_vectorIndexMetadata" << BSON("indexName" << _descriptor->indexName())
+    );
+    AggregateCommandRequest aggRequest(collection->ns(), {metadataStage});
+    aggRequest.setReadConcern(repl::ReadConcernArgs::kLocal);
+    aggRequest.setWriteConcern(
+        WriteConcernOptions(1, WriteConcernOptions::SyncMode::UNSET, Milliseconds(0))
+    );
+    auto res = DBClientCursor::fromAggregationRequest(remoteClient, std::move(aggRequest), true, true);
+    if (!res.isOK()) {
+        LOGV2_INFO(
+            7000121,
+            "Failed to get vector index metadata from remote",
+            "namespace"_attr = collection->ns(),
+            "index"_attr = _descriptor->indexName(),
+            "error"_attr = res.getStatus()
+        );
+        return res.getStatus();
+    }
+    bool gotMetadata = false;
+    vector_index::ClusterInitContext quantizerContext, indexContext;
+    VectorIndexMetadataRecord metadataRecord;
+    std::unique_ptr<DBClientCursor>& cursor = res.getValue();
+    try {
+        while (cursor->more()) {
+            if (MONGO_unlikely(vectorIndexMetadataNetFail.shouldFail())) {
+                LOGV2_INFO(
+                    7000141,
+                    "vectorIndexMetadataNetFail fail point",
+                    "namespace"_attr = collection->ns(),
+                    "index"_attr = _descriptor->indexName()
+                );
+                error_details::throwExceptionForStatus(Status(
+                    ErrorCodes::InternalError,
+                    "vectorIndexMetadataNetFail fail point"
+                ));
+            }
+            DBClientCursorBatchIterator iter(*cursor);
+            while (iter.moreInCurrentBatch()) {
+                if (MONGO_unlikely(vectorIndexMetadataDstFail.shouldFail())) {
+                    LOGV2_INFO(
+                        7000140,
+                        "vectorIndexMetadataDstFail fail point",
+                        "namespace"_attr = collection->ns(),
+                        "index"_attr = _descriptor->indexName()
+                    );
+                    return {
+                        ErrorCodes::InternalError,
+                        "vectorIndexMetadataDstFail fail point"
+                    };
+                }
+                BSONObj res = iter.nextSafe();
+                if (res.hasField(VectorIndexMetadataRecord::kMetadataFieldName)) {
+                    if (gotMetadata) {
+                        LOGV2_INFO(
+                            7000125,
+                            "Got duplicate metadata records",
+                            "namespace"_attr = collection->ns(),
+                            "index"_attr = _descriptor->indexName()
+                        );
+                        return {ErrorCodes::InternalError, "Multiple metadata records"};
+                    }
+                    LOGV2_INFO(
+                        7000122,
+                        "Get vector index metadata from remote",
+                        "namespace"_attr = collection->ns(),
+                        "index"_attr = _descriptor->indexName(),
+                        "metadata"_attr = res
+                    );
+                    metadataRecord = VectorIndexMetadataRecord::parse(
+                        IDLParserErrorContext("VectorIndexMetadataRecord"),
+                        res
+                    );
+                    gotMetadata = true;
+                    VectorIndexMetadata& metadata = metadataRecord.getMetadata();
+                    if (!metadata.getIsReady()) {
+                        LOGV2_INFO(
+                            7000126,
+                            "Metadata is not ready",
+                            "namespace"_attr = collection->ns(),
+                            "index"_attr = _descriptor->indexName(),
+                            "metadata"_attr = metadata
+                        );
+                        return {ErrorCodes::InternalError, "Metadata not ready"};
+                    }
+                    if (_quantizer) {
+                        Status status = _quantizer->initFromRemote(metadata, opCtx);
+                        if (!status.isOK()) {
+                            LOGV2_INFO(
+                                7000127,
+                                "Failed to initialize quantizer from remote",
+                                "namespace"_attr = collection->ns(),
+                                "index"_attr = _descriptor->indexName(),
+                                "metadata"_attr = metadata,
+                                "error"_attr = status
+                            );
+                            return status;
+                        }
+                    }
+                    Status status = _prepareFromRemoteImpl(opCtx, metadata);
+                    if (!status.isOK()) {
+                        LOGV2_INFO(
+                            7000128,
+                            "Failed to initialize vector index from remote",
+                            "namespace"_attr = collection->ns(),
+                            "index"_attr = _descriptor->indexName(),
+                            "metadata"_attr = metadata,
+                            "error"_attr = status
+                        );
+                        return status;
+                    }
+                } else if (res.hasField(VectorIndexCentroidRecord::kCentroidFieldName)) {
+                    if (!gotMetadata) {
+                        LOGV2_INFO(
+                            7000129,
+                            "Missing metadata record",
+                            "namespace"_attr = collection->ns(),
+                            "index"_attr = _descriptor->indexName()
+                        );
+                        return {ErrorCodes::InternalError, "Metadata not found"};
+                    }
+                    VectorIndexCentroidRecord centroidRecord = VectorIndexCentroidRecord::parse(
+                        IDLParserErrorContext("VectorIndexCentroidRecord"),
+                        res
+                    );
+                    VectorIndexCentroid& centroid = centroidRecord.getCentroid();
+                    switch (centroid.getUsage()) {
+                        case VectorIndexClusterUsageEnum::QUANTIZER: {
+                            if (_definition.getType() != VectorIndexTypeEnum::HNSW_PQ8 &&
+                                _definition.getType() != VectorIndexTypeEnum::IVF_PQ8) {
+                                LOGV2_INFO(
+                                    7000130,
+                                    "Invalid quantizer centroid type for index",
+                                    "namespace"_attr = collection->ns(),
+                                    "index"_attr = _descriptor->indexName(),
+                                    "type"_attr = VectorIndexType_serializer(_definition.getType()),
+                                    "centroid"_attr = centroid
+                                );
+                                return {ErrorCodes::InternalError, "Invalid centroid type"};
+                            } else if (!_quantizer) {
+                                LOGV2_INFO(
+                                    7000131,
+                                    "Invalid quantizer centroid type for index, quantizer not found",
+                                    "namespace"_attr = collection->ns(),
+                                    "index"_attr = _descriptor->indexName(),
+                                    "centroid"_attr = centroid
+                                );
+                                return {ErrorCodes::InternalError, "Quantizer not found"};
+                            }
+                            Status status = _quantizer->initFromRemote(
+                                centroid,
+                                quantizerContext,
+                                opCtx
+                            );
+                            if (!status.isOK()) {
+                                LOGV2_INFO(
+                                    7000132,
+                                    "Failed to initialize quantizer centroid from remote",
+                                    "namespace"_attr = collection->ns(),
+                                    "index"_attr = _descriptor->indexName(),
+                                    "centroid"_attr = centroid,
+                                    "error"_attr = status
+                                );
+                                return status;
+                            }
+                            break;
+                        }
+                        case VectorIndexClusterUsageEnum::INDEX: {
+                            if (_definition.getType() != VectorIndexTypeEnum::IVF &&
+                                _definition.getType() != VectorIndexTypeEnum::IVF_SQ8 &&
+                                _definition.getType() != VectorIndexTypeEnum::IVF_PQ8) {
+                                LOGV2_INFO(
+                                    7000133,
+                                    "Invalid index centroid type for index",
+                                    "namespace"_attr = collection->ns(),
+                                    "index"_attr = _descriptor->indexName(),
+                                    "type"_attr = VectorIndexType_serializer(_definition.getType()),
+                                    "centroid"_attr = centroid
+                                );
+                                return {ErrorCodes::InternalError, "Invalid centroid type"};
+                            }
+                            Status status = _prepareFromRemoteImpl(
+                                opCtx,
+                                centroidRecord.getCentroid(),
+                                indexContext
+                            );
+                            if (!status.isOK()) {
+                                LOGV2_INFO(
+                                    7000134,
+                                    "Failed to initialize index centroid from remote",
+                                    "namespace"_attr = collection->ns(),
+                                    "index"_attr = _descriptor->indexName(),
+                                    "centroid"_attr = centroid,
+                                    "error"_attr = status
+                                );
+                                return status;
+                            }
+                            break;
+                        }
+                        default:
+                            LOGV2_INFO(
+                                7000135,
+                                "Unknown centroid usage",
+                                "namespace"_attr = collection->ns(),
+                                "index"_attr = _descriptor->indexName(),
+                                "centroid"_attr = centroid
+                            );
+                            return {ErrorCodes::InternalError, "Unknown centroid usage"};
+                    }
+                } else {
+                    LOGV2_INFO(
+                        7000136,
+                        "Unknown metadata record",
+                        "namespace"_attr = collection->ns(),
+                        "index"_attr = _descriptor->indexName(),
+                        "record"_attr = res
+                    );
+                    return {ErrorCodes::InternalError, "Unknown metadata record"};
+                }
+            }
+        }
+    } catch (const DBException& e) {
+        LOGV2_INFO(
+            7000137,
+            "Failed to get vector index metadata from remote",
+            "namespace"_attr = collection->ns(),
+            "index"_attr = _descriptor->indexName(),
+            "error"_attr = e
+        );
+        remoteClient->shutdown();
+        return e.toStatus();
+    }
+    if (_quantizer) {
+        Status status = _quantizer->initFromRemoteDone(
+            metadataRecord.getMetadata(),
+            quantizerContext,
+            opCtx
+        );
+        if (!status.isOK()) {
+            LOGV2_INFO(
+                7000138,
+                "Failed to finalize quantizer initialization from remote",
+                "namespace"_attr = collection->ns(),
+                "index"_attr = _descriptor->indexName(),
+                "error"_attr = status
+            );
+            return status;
+        }
+    }
+    Status status = _prepareFromRemoteImplDone(
+        opCtx,
+        metadataRecord.getMetadata(),
+        indexContext
+    );
+    if (!status.isOK()) {
+        LOGV2_INFO(
+            7000139,
+            "Failed to finalize index initialization from remote",
+            "namespace"_attr = collection->ns(),
+            "index"_attr = _descriptor->indexName(),
+            "error"_attr = status
+        );
+        return status;
+    }
+    res = _saveMetadata(opCtx, interface, collection);
+    if (!res.isOK()) {
+        LOGV2_INFO(
+            7000139,
+            "Failed to save index metadata",
+            "namespace"_attr = collection->ns(),
+            "index"_attr = _descriptor->indexName(),
+            "error"_attr = status
+        );
+        return res.getStatus();
+    }
+    LOGV2_INFO(
+        7000123,
+        "Prepare vector index metadata from remote done",
+        "namespace"_attr = collection->ns(),
+        "index"_attr = _descriptor->indexName()
+    );
+    _metadataReady = true;
+    guard.dismiss();
     return Status::OK();
 }
 
@@ -298,6 +606,77 @@ void VectorIndexInterface::getStats(
     if (_quantizer) {
         _quantizer->getStats(opCtx, res);
     }
+}
+
+VectorIndexMetadata VectorIndexInterface::getIndexMetadata(
+    OperationContext* opCtx
+) {
+    std::deque<BSONObj> res;
+    VectorIndexMetadata metadata;
+    if (_metadataReady) {
+        auto metaRes = _getIndexMetadataImpl(opCtx);
+        if (metaRes) {
+            metadata.setIndexMetadata(metaRes);
+        }
+        if (_quantizer) {
+            auto metaRes = _quantizer->getClusterMetadata(opCtx);
+            if (metaRes) {
+                metadata.setQuantizerMetadata(metaRes);
+            }
+        }
+        metadata.setIsReady(true);
+    } else {
+        metadata.setIsReady(false);
+    }
+    LOGV2_INFO(
+        7000120,
+        "Get vector index metadata",
+        "index"_attr = _descriptor->indexName(),
+        "metadata"_attr = metadata
+    );
+    return metadata;
+}
+
+boost::optional<VectorIndexCentroid> VectorIndexInterface::getCentroidMetadata(
+    OperationContext* opCtx,
+    VectorIndexClusterUsageEnum usage,
+    size_t index
+) {
+    VectorIndexCentroid centroid;
+    switch (usage) {
+        case VectorIndexClusterUsageEnum::QUANTIZER: {
+            if (_quantizer) {
+                auto res = _quantizer->getCentroidMetadata(opCtx, index);
+                if (res) {
+                    centroid = res.get();
+                } else {
+                    return boost::none;
+                }
+            } else {
+                return boost::none;
+            }
+            break;
+        }
+        case VectorIndexClusterUsageEnum::INDEX: {
+            auto res = _getIndexCentroidImpl(opCtx, index);
+            if (res) {
+                centroid = res.get();
+            } else {
+                return boost::none;
+            }
+            break;
+        }
+        default:
+            return boost::none;
+    }
+    LOGV2_DEBUG(
+        7000124,
+        2,
+        "Get vector index centroid metadata",
+        "index"_attr = _descriptor->indexName(),
+        "metadata"_attr = centroid
+    );
+    return centroid;
 }
 
 bool VectorIndexInterface::validateExtraKey(

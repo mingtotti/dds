@@ -157,6 +157,23 @@ protected:
         const CollectionPtr& collection
     ) override;
 
+    virtual Status _prepareFromRemoteImpl(
+        OperationContext* opCtx,
+        const VectorIndexMetadata& metadata
+    ) override;
+
+    virtual Status _prepareFromRemoteImpl(
+        OperationContext* opCtx,
+        const VectorIndexCentroid& centroid,
+        vector_index::ClusterInitContext& context
+    ) override;
+
+    virtual Status _prepareFromRemoteImplDone(
+         OperationContext* opCtx,
+        const VectorIndexMetadata& metadata,
+        const vector_index::ClusterInitContext& context
+    ) override;
+
     virtual Status _saveMetadataImpl(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface>& interface,
@@ -167,6 +184,15 @@ protected:
     virtual void _getStatsImpl(
         OperationContext* opCtx,
         MutableDocument& res
+    ) override;
+
+    virtual boost::optional<VectorIndexClusterMetadata> _getIndexMetadataImpl(
+        OperationContext* opCtx
+    ) override;
+
+    virtual boost::optional<VectorIndexCentroid> _getIndexCentroidImpl(
+        OperationContext* opCtx,
+        size_t index
     ) override;
 
     virtual bool _validateExtraKeyImpl(

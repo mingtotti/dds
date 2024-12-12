@@ -35,6 +35,7 @@
 
 #include "mongo/base/status.h"
 #include "mongo/bson/bsonobj.h"
+#include "mongo/client/dbclient_connection.h"
 
 namespace mongo {
 
@@ -53,7 +54,11 @@ class CollectionBulkLoader {
 public:
     virtual ~CollectionBulkLoader() = default;
 
-    virtual Status init(const std::vector<BSONObj>& indexSpecs) = 0;
+    virtual Status init(
+        const std::vector<BSONObj>& indexSpecs,
+        DBClientConnection* remoteClient = nullptr
+    ) = 0;
+
     /**
      * Inserts the documents into the collection record store, and indexes them with the
      * MultiIndexBlock on the side.

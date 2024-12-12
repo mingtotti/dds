@@ -141,7 +141,9 @@ public:
         const NamespaceString& nss,
         const CollectionOptions& options,
         const BSONObj idIndexSpec,
-        const std::vector<BSONObj>& secondaryIndexSpecs) override {
+        const std::vector<BSONObj>& secondaryIndexSpecs,
+        DBClientConnection* remoteClient = nullptr
+    ) override {
         return createCollectionForBulkFn(nss, options, idIndexSpec, secondaryIndexSpecs);
     };
 

@@ -269,6 +269,7 @@ env.Library(
         'document_source_backup_cursor.cpp',
         'document_source_backup_cursor_extend.cpp',
         'document_source_backup_file.cpp',
+        'document_source_vector_index_metadata.cpp',
     ],
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/db/storage/backup_block',

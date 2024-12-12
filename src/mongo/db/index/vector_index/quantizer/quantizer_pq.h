@@ -174,6 +174,75 @@ public:
         return Status::OK();
     }
 
+    virtual Status initFromRemote(
+        const VectorIndexMetadata& metadata,
+        OperationContext* opCtx
+    ) override {
+        if (!metadata.getQuantizerMetadata()) {
+            return {ErrorCodes::InternalError, "Missing quantizer metadata"};
+        }
+        const VectorIndexClusterMetadata& pqMetadata = metadata.getQuantizerMetadata().get();
+        if (pqMetadata.getUsage() != VectorIndexClusterUsageEnum::QUANTIZER) {
+            return {ErrorCodes::InternalError, "Invalid quantizer metadata usage"};
+        }
+        if (pqMetadata.getType() != VectorIndexClusterTypeEnum::PQ) {
+            return {ErrorCodes::InternalError, "Invalid quantizer metadata type"};
+        }
+        int32_t nlist = pqMetadata.getNlist();
+        for (std::unique_ptr<Cluster>& cluster : _clusters) {
+            cluster->reset(nlist);
+        }
+        _setCentroids(nlist);
+        return Status::OK();
+    }
+
+    virtual Status initFromRemote(
+        const VectorIndexCentroid& centroid,
+        ClusterInitContext& context,
+        OperationContext* opCtx
+    ) override {
+        if (centroid.getType() != VectorIndexClusterTypeEnum::PQ) {
+            return {ErrorCodes::InternalError, "Invalid centroid type"};
+        }
+        int32_t id = centroid.getId();
+        if (id < 0 || id >= static_cast<int32_t>(_centroids)) {
+            return {ErrorCodes::InternalError, "Invalid centroid ID"};
+        }
+        const auto& centroidData = centroid.getVector();
+        if (centroidData.index() != 0) {
+            return {ErrorCodes::InternalError, "Invalid centroid data type"};
+        }
+        const std::vector<double>& data = stdx::get<std::vector<double>>(centroidData);
+        if (data.size() != _dim) {
+            return {ErrorCodes::InternalError, "Invalid centroid dimension"};
+        }
+        size_t i = 0;
+        for (std::unique_ptr<Cluster>& cluster : _clusters) {
+            VectorView centroid = cluster->getCentroid(id);
+            for (size_t j = 0; j < cluster->getDim(); ++j) {
+                centroid.setScalarAs(j, static_cast<float>(data[i++]));
+            }
+        }
+        ++context.initedCentroids;
+        return Status::OK();
+    }
+
+    virtual Status initFromRemoteDone(
+        const VectorIndexMetadata& metadata,
+        const ClusterInitContext& context,
+        OperationContext* opCtx
+    ) override {
+        if (context.initedCentroids != _centroids) {
+            return {ErrorCodes::InternalError, "Invalid number of centroids"};
+        }
+        for (std::unique_ptr<Cluster>& cluster : _clusters) {
+            cluster->setReady(true);
+        }
+        _fillDistCache(gExpectedVectorHardwareSupport);
+        _isReady = true;
+        return Status::OK();
+    }
+
     virtual StatusWith<std::map<std::string, std::any>>
     saveMetadata(
         OperationContext* opCtx,
@@ -296,6 +365,40 @@ public:
         builder.append("segments", static_cast<int>(getM()));
         builder.append("nlist", static_cast<int>(_centroids));
         res["pqStats"] = Value(builder.obj());
+    }
+
+    virtual boost::optional<VectorIndexClusterMetadata> getClusterMetadata(
+        OperationContext* opCtx
+    ) override {
+        VectorIndexClusterMetadata cluster;
+        cluster.setUsage(VectorIndexClusterUsageEnum::QUANTIZER);
+        cluster.setType(VectorIndexClusterTypeEnum::PQ);
+        cluster.setNlist(_centroids);
+        cluster.setNumDimensions(_dim);
+        return {cluster};
+    }
+
+    virtual boost::optional<VectorIndexCentroid> getCentroidMetadata(
+        OperationContext* opCtx,
+        size_t index
+    ) override {
+        if (index >= _centroids) {
+            return boost::none;
+        }
+        VectorIndexCentroid centroid;
+        centroid.setId(static_cast<int>(index));
+        centroid.setUsage(VectorIndexClusterUsageEnum::QUANTIZER);
+        centroid.setType(VectorIndexClusterTypeEnum::PQ);
+        std::vector<double> v(_dim);
+        size_t i = 0;
+        for (auto& clusterPtr : _clusters) {
+            auto centroidRaw = clusterPtr->getCentroid(index);
+            for (size_t j = 0; j < centroidRaw.getDim(); ++j) {
+                v[i++] = static_cast<double>(centroidRaw.getScalarAs<float>(j));
+            }
+        }
+        centroid.setVector(v);
+        return {centroid};
     }
 
     virtual bool validateExtraKey(

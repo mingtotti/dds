@@ -519,6 +519,89 @@ Status VectorIndexIVF::_prepareRebuildImpl(
     return Status::OK();
 }
 
+Status VectorIndexIVF::_prepareFromRemoteImpl(
+    OperationContext* opCtx,
+    const VectorIndexMetadata& metadata
+) {
+    if (!metadata.getIndexMetadata()) {
+        return Status(ErrorCodes::InternalError, "IVF metadata is missing");
+    }
+    const VectorIndexClusterMetadata& ivfMetadata = metadata.getIndexMetadata().get();
+    if (ivfMetadata.getUsage() != VectorIndexClusterUsageEnum::INDEX) {
+        return Status(ErrorCodes::InternalError, "Invalid IVF metadata usage");
+    }
+    if (ivfMetadata.getType() != VectorIndexClusterTypeEnum::IVF) {
+        return Status(ErrorCodes::InternalError, "Invalid IVF metadata type");
+    }
+    size_t nlist = ivfMetadata.getNlist();
+    _cluster->reset(nlist);
+    return Status::OK();
+}
+
+Status VectorIndexIVF::_prepareFromRemoteImpl(
+    OperationContext* opCtx,
+    const VectorIndexCentroid& centroid,
+    vector_index::ClusterInitContext& context
+) {
+    if (centroid.getType() != VectorIndexClusterTypeEnum::IVF) {
+        return {ErrorCodes::InternalError, "Invalid centroid type"};
+    }
+    int32_t id = centroid.getId();
+    if (id < 0 || id >= static_cast<int32_t>(_cluster->getNumClusters())) {
+        return {ErrorCodes::InternalError, "Invalid centroid ID"};
+    }
+    const auto& centroidData = centroid.getVector();
+    switch (_cluster->getType()) {
+        case vector_index::ScalarType::kFloat:
+        {
+            if (centroidData.index() != 0) {
+                return {ErrorCodes::InternalError, "Invalid centroid data type"};
+            }
+            const std::vector<double>& data = stdx::get<std::vector<double>>(centroidData);
+            if (data.size() != _cluster->getDim()) {
+                return {ErrorCodes::InternalError, "Invalid centroid dimension"};
+            }
+            vector_index::VectorView centroid = _cluster->getCentroid(id);
+            for (size_t i = 0; i < _cluster->getDim(); ++i) {
+                centroid.setScalarAs(i, static_cast<float>(data[i]));
+            }
+            break;
+        }
+        case vector_index::ScalarType::kInt8:
+        {
+            if (centroidData.index() != 1) {
+                return {ErrorCodes::InternalError, "Invalid centroid data type"};
+            }
+            const std::vector<int32_t>& data = stdx::get<std::vector<int32_t>>(centroidData);
+            if (data.size() != _cluster->getDim()) {
+                return {ErrorCodes::InternalError, "Invalid centroid dimension"};
+            }
+            vector_index::VectorView centroid = _cluster->getCentroid(id);
+            for (size_t i = 0; i < _cluster->getDim(); ++i) {
+                centroid.setScalarAs(i, static_cast<int8_t>(data[i]));
+            }
+            break;
+        }
+        default:
+            invariant(false, "Unsupported scalar type");
+            break;
+    }
+    ++context.initedCentroids;
+    return Status::OK();
+}
+
+Status VectorIndexIVF::_prepareFromRemoteImplDone(
+    OperationContext* opCtx,
+    const VectorIndexMetadata& metadata,
+    const vector_index::ClusterInitContext& context
+) {
+    if (context.initedCentroids != _cluster->getNumClusters()) {
+        return Status(ErrorCodes::InternalError, "Invalid number of centroids");
+    }
+    _cluster->setReady(true);
+    return Status::OK();
+}
+
 Status VectorIndexIVF::_saveMetadataImpl(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface>& interface,
@@ -550,6 +633,55 @@ void VectorIndexIVF::_getStatsImpl(
                     "Failed to get IVF index stats, unexpected error: {exception}",
                     "exception"_attr = e.what());
     }
+}
+
+boost::optional<VectorIndexClusterMetadata> VectorIndexIVF::_getIndexMetadataImpl(
+    OperationContext* opCtx
+) {
+    VectorIndexClusterMetadata cluster;
+    cluster.setUsage(VectorIndexClusterUsageEnum::INDEX);
+    cluster.setType(VectorIndexClusterTypeEnum::IVF);
+    cluster.setNlist(_cluster->getNumClusters());
+    cluster.setNumDimensions(_cluster->getDim());
+    return {cluster};
+}
+
+boost::optional<VectorIndexCentroid> VectorIndexIVF::_getIndexCentroidImpl(
+    OperationContext* opCtx,
+    size_t index
+) {
+    if (index >= _cluster->getNumClusters()) {
+        return boost::none;
+    }
+    VectorIndexCentroid centroid;
+    centroid.setId(static_cast<int>(index));
+    centroid.setUsage(VectorIndexClusterUsageEnum::INDEX);
+    centroid.setType(VectorIndexClusterTypeEnum::IVF);
+    auto vectorRaw = _cluster->getCentroid(index);
+    switch (_cluster->getType()) {
+        case vector_index::ScalarType::kFloat:
+        {
+            std::vector<double> v(vectorRaw.getDim());
+            for (size_t i = 0; i < vectorRaw.getDim(); ++i) {
+                v[i] = static_cast<double>(vectorRaw.getScalarAs<float>(i));
+            }
+            centroid.setVector(v);
+            break;
+        }
+        case vector_index::ScalarType::kInt8:
+        {
+            std::vector<int32_t> v(vectorRaw.getDim());
+            for (size_t i = 0; i < vectorRaw.getDim(); ++i) {
+                v[i] = static_cast<int32_t>(vectorRaw.getScalarAs<int8_t>(i));
+            }
+            centroid.setVector(v);
+            break;
+        }
+        default:
+            invariant(false, "Unsupported scalar type");
+            break;
+    }
+    return {centroid};
 }
 
 bool VectorIndexIVF::_validateExtraKeyImpl(

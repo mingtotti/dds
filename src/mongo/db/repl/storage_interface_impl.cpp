@@ -193,7 +193,9 @@ StorageInterfaceImpl::createCollectionForBulkLoading(
     const NamespaceString& nss,
     const CollectionOptions& options,
     const BSONObj idIndexSpec,
-    const std::vector<BSONObj>& secondaryIndexSpecs) {
+    const std::vector<BSONObj>& secondaryIndexSpecs,
+    DBClientConnection* remoteClient
+) {
 
     LOGV2_DEBUG(21753,
                 2,
@@ -297,7 +299,10 @@ StorageInterfaceImpl::createCollectionForBulkLoading(
                                                    std::move(autoColl),
                                                    options.capped ? BSONObj() : idIndexSpec);
 
-    status = loader->init(options.capped ? std::vector<BSONObj>() : secondaryIndexSpecs);
+    status = loader->init(
+        options.capped ? std::vector<BSONObj>() : secondaryIndexSpecs,
+        remoteClient
+    );
     if (!status.isOK()) {
         return status;
     }

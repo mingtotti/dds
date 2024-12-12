@@ -393,7 +393,9 @@ StatusWith<std::vector<BSONObj>> MultiIndexBlock::init(
 Status MultiIndexBlock::insertAllDocumentsInCollection(
     OperationContext* opCtx,
     const CollectionPtr& collection,
-    boost::optional<RecordId> resumeAfterRecordId) {
+    boost::optional<RecordId> resumeAfterRecordId,
+    bool isPost
+) {
     invariant(!_buildIsCleanedUp);
     invariant(opCtx->lockState()->isNoop() || !opCtx->lockState()->inAWriteUnitOfWork());
 
@@ -475,7 +477,8 @@ Status MultiIndexBlock::insertAllDocumentsInCollection(
             _doCollectionScan(opCtx,
                               collection,
                               numScanRestarts == 0 ? resumeAfterRecordId : boost::none,
-                              &progress);
+                              &progress,
+                              isPost);
 
             LOGV2(20391,
                   "Index build: collection scan done",
@@ -586,9 +589,11 @@ Status MultiIndexBlock::insertAllDocumentsInCollection(
 
     progress.finished();
 
-    Status ret = dumpInsertsFromBulk(opCtx, collection);
-    if (!ret.isOK())
-        return ret;
+    if (!isPost) {
+        Status ret = dumpInsertsFromBulk(opCtx, collection);
+        if (!ret.isOK())
+            return ret;
+    }
 
     return Status::OK();
 }
@@ -596,7 +601,8 @@ Status MultiIndexBlock::insertAllDocumentsInCollection(
 void MultiIndexBlock::_doCollectionScan(OperationContext* opCtx,
                                         const CollectionPtr& collection,
                                         boost::optional<RecordId> resumeAfterRecordId,
-                                        ProgressMeterHolder* progress) {
+                                        ProgressMeterHolder* progress,
+                                        bool isPost) {
     PlanYieldPolicy::YieldPolicy yieldPolicy;
     if (isBackgroundBuilding()) {
         yieldPolicy = PlanYieldPolicy::YieldPolicy::YIELD_AUTO;
@@ -658,7 +664,8 @@ void MultiIndexBlock::_doCollectionScan(OperationContext* opCtx,
                         objToIndex = objToIndex.getOwned();
                         exec->saveState();
                     },
-                    /*restoreCursorAfterWrite*/ [&] { exec->restoreState(&collection); }));
+                    /*restoreCursorAfterWrite*/ [&] { exec->restoreState(&collection); },
+                    isPost));
 
         _failPointHangDuringBuild(opCtx,
                                   &hangIndexBuildDuringCollectionScanPhaseAfterInsertion,
@@ -687,7 +694,8 @@ Status MultiIndexBlock::_insert(OperationContext* opCtx,
                                 const BSONObj& doc,
                                 const RecordId& loc,
                                 const std::function<void()>& saveCursorBeforeWrite,
-                                const std::function<void()>& restoreCursorAfterWrite) {
+                                const std::function<void()>& restoreCursorAfterWrite,
+                                bool isPost) {
     invariant(!_buildIsCleanedUp);
 
     // The detection of mixed-schema data needs to be done before applying the partial filter
@@ -722,6 +730,15 @@ Status MultiIndexBlock::_insert(OperationContext* opCtx,
 
     for (size_t i = 0; i < _indexes.size(); i++) {
         if (_indexes[i].filterExpression && !_indexes[i].filterExpression->matchesBSON(doc)) {
+            continue;
+        }
+        if (isPost && !_indexes[i].postBuild) {
+            continue;
+        }
+        if (!isPost && _indexes[i].postBuild) {
+            continue;
+        }
+        if (!_indexes[i].real->isMetadataReady()) {
             continue;
         }
 
@@ -1031,19 +1048,47 @@ Status MultiIndexBlock::prepareRebuild(
     return Status::OK();
 }
 
-Status MultiIndexBlock::prepareRebuildAsEmpty(
+Status MultiIndexBlock::prepareRebuildFromRemote(
     OperationContext* opCtx,
-    const CollectionPtr& collection
+    const CollectionPtr& collection,
+    DBClientConnection* remoteClient
 ) {
     for (size_t i = 0; i < _indexes.size(); ++i) {
         if (!_indexes[i].real->isMetadataReady()) {
-            auto res = _indexes[i].real->prepareAsEmpty(opCtx, collection);
-            if (!res.isOK()) {
-                return res;
+            if (_indexes[i].real->needPrepareFromRemote()) {
+                bool initialized = false;
+                if (remoteClient) {
+                    auto res = _indexes[i].real->prepareFromRemote(
+                        opCtx,
+                        collection,
+                        remoteClient
+                    );
+                    if (res.isOK()) {
+                        _indexes[i].postBuild = false;
+                        initialized = true;
+                    }
+                }
+                if (!initialized) {
+                    _indexes[i].postBuild = true;
+                }
+            } else {
+                auto res = _indexes[i].real->prepareRebuild(opCtx, collection);
+                if (!res.isOK()) {
+                    return res;
+                }
             }
         }
     }
     return Status::OK();
+}
+
+bool MultiIndexBlock::hasPost() const {
+    for (size_t i = 0; i < _indexes.size(); ++i) {
+        if (_indexes[i].postBuild) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void MultiIndexBlock::abortWithoutCleanup(OperationContext* opCtx,

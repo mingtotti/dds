@@ -63,7 +63,9 @@ public:
         const NamespaceString& nss,
         const CollectionOptions& options,
         BSONObj idIndexSpec,
-        const std::vector<BSONObj>& secondaryIndexSpecs) override;
+        const std::vector<BSONObj>& secondaryIndexSpecs,
+        DBClientConnection* remoteClient = nullptr
+    ) override;
 
     Status insertDocument(OperationContext* opCtx,
                           const NamespaceStringOrUUID& nsOrUUID,

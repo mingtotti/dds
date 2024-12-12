@@ -1,0 +1,10 @@
+{
+    "suites": ".*vector_index.*dds_base$",
+    "jobs": 5,
+    "installDir": "/opt/sequoiadds/bin",
+    "dbpathPrefix": "/data/db",
+    "alwaysUseLogFiles": false,
+    "continueOnFailure": true,
+    "suitesUseRegex": true,
+    "cleanData": true
+}

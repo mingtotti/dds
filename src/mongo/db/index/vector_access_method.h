@@ -128,6 +128,28 @@ public:
         const CollectionPtr& collection
     ) override;
 
+    virtual bool needPrepareFromRemote() const override;
+
+    virtual Status prepareFromRemote(
+        OperationContext* opCtx,
+        const CollectionPtr& collection,
+        DBClientConnection* remoteClient
+    ) override;
+
+    VectorIndexMetadata getIndexMetadata(
+        OperationContext* opCtx
+    ) {
+        return _index->getIndexMetadata(opCtx);
+    }
+
+    boost::optional<VectorIndexCentroid> getCentroidMetadata(
+        OperationContext* opCtx,
+        VectorIndexClusterUsageEnum usage,
+        size_t index
+    ) {
+        return _index->getCentroidMetadata(opCtx, usage, index);
+    }
+
 private:
     /**
      * Fills 'keys' with the keys that should be generated for 'obj' on this index.
