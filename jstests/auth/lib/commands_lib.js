@@ -3780,6 +3780,23 @@ var authCommandsLib = {
           ]
         },
         {
+          testname: "releaseTcmalloc",
+          command: {releaseTcmalloc : 1},
+          skipSharded: true,
+          testcases: [
+              {
+                  runOnDb: adminDbName,
+                  roles: {
+                    "clusterManager": 1,
+                    "root": 1,
+                  },
+                  privileges: [{resource: {cluster: true}, actions: ["releaseTcmalloc"]}],
+                  // This is expected to fail with InvalidOptions without cluster certificate.
+                  expectFail: true,
+              }
+          ]
+        },
+        {
           testname: "drop",
           command: {drop: "x"},
           setup: function(db) {
