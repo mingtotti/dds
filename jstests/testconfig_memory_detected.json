@@ -1,6 +1,6 @@
 {
     "suites": "^(?!.*disk_wiredtiger).*dds_base$",
-    "jobs": 8,
+    "jobs": 5,
     "installDir": "/opt/sequoiadds/bin",
     "dbpathPrefix": "/data/db",
     "alwaysUseLogFiles": false,
