@@ -247,7 +247,7 @@ class HierarchicalNSW {
         return num_deleted_;
     }
 
-    size_t getMaxLevel() {
+    int getMaxLevel() {
         return maxlevel_;
     }
 

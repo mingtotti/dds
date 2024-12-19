@@ -129,18 +129,20 @@ buildIndexStats(BSONObjBuilder& builder,
                    (long long) index->getMaxElements());
     builder.append("markedDeletedRecords",
                    (long long) index->getDeletedCount());
-    size_t maxLevel = index->getMaxLevel();
-    builder.append("maxLevel", (long long)maxLevel);
+    int maxLevel = index->getMaxLevel();
+    builder.append("maxLevel", (long long)(maxLevel > 0 ? maxLevel : 0));
     builder.append("recordSize", (long long)index->getElementMemorySize());
     builder.append("maxLevel0RecordsSize", (long long)index->getLevel0MemorySize());
-    BSONArrayBuilder levelBuilder(builder.subarrayStart("levels"));
-    for (size_t i = 0; i <= maxLevel; ++i) {
-        BSONObjBuilder levelObjBuilder(levelBuilder.subobjStart());
-        levelObjBuilder.append("level", (long long)i);
-        levelObjBuilder.append("records", (long long)index->getLevelCounts(i));
-        levelObjBuilder.doneFast();
+    if (maxLevel > 0) {
+        BSONArrayBuilder levelBuilder(builder.subarrayStart("levels"));
+        for (int i = 0; i <= maxLevel; ++i) {
+            BSONObjBuilder levelObjBuilder(levelBuilder.subobjStart());
+            levelObjBuilder.append("level", (long long)i);
+            levelObjBuilder.append("records", (long long)index->getLevelCounts(i));
+            levelObjBuilder.doneFast();
+        }
+        levelBuilder.doneFast();
     }
-    levelBuilder.doneFast();
 }
 
 } // namespace
