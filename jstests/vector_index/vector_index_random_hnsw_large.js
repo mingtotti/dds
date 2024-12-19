@@ -135,7 +135,7 @@ function testResize(db, indexType) {
         } else if (type == 2) {
             var id = 0
             while(true) {
-                id = Math.round(Math.random()*100000)
+                id = Math.floor(Math.random()*100000)
                 if (idSet.has(id)) {
                     continue
                 }
