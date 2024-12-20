@@ -100,6 +100,17 @@ coll.insertMany([
 res = createVectorIndex(collName);
 assert.eq(res.ok, 1);
 
+// $_vectorIndexMetadata
+assert.commandFailedWithCode(
+coll.runCommand(
+    "aggregate",
+    {
+        pipeline: [{$_vectorIndexMetadata: {}}],
+        cursor:{}
+    }
+),
+5491300);
+
 coll.deleteOne({_id:5});
 res = createVectorIndex(collName);
 assert.eq(res.ok, 1);
