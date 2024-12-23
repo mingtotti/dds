@@ -1795,6 +1795,10 @@ protected:
             for (size_t i = 0; i < seg; ++i) {
                 data_level0_memory[i] = (char*)malloc(kResizeStep * size_data_per_element);
                 if (data_level0_memory[i] == nullptr) {
+                    for (size_t j = 0; j < i; ++j) {
+                        free(data_level0_memory[j]);
+                    }
+                    free(data_level0_memory);
                     throw std::runtime_error("Not enough memory");
                 }
             }
@@ -1805,6 +1809,7 @@ protected:
             }
             data_level0_memory[0] = (char*)malloc(max_elements * size_data_per_element);
             if (data_level0_memory[0] == nullptr) {
+                free(data_level0_memory);
                 throw std::runtime_error("Not enough memory");
             }
         }
