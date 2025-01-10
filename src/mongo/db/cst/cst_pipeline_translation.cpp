@@ -530,10 +530,16 @@ boost::intrusive_ptr<Expression> translateFunctionObject(const CNode::ObjectChil
             return make_intrusive<ExpressionRadiansToDegrees>(expCtx, std::move(expressions));
         case KeyFieldname::cosineDistance:
             return make_intrusive<ExpressionCosineDistance>(expCtx, std::move(expressions));
+        case KeyFieldname::cosineDistanceSparseVec:
+            return make_intrusive<ExpressionCosineDistanceSparseVec>(expCtx, std::move(expressions));
         case KeyFieldname::innerProductDistance:
             return make_intrusive<ExpressionInnerProductDistance>(expCtx, std::move(expressions));
+        case KeyFieldname::innerProductDistanceSparseVec:
+            return make_intrusive<ExpressionInnerProductDistanceSparseVec>(expCtx, std::move(expressions));
         case KeyFieldname::euclideanDistance:
             return make_intrusive<ExpressionEuclideanDistance>(expCtx, std::move(expressions));
+        case KeyFieldname::euclideanDistanceSparseVec:
+            return make_intrusive<ExpressionEuclideanDistanceSparseVec>(expCtx, std::move(expressions));
         case KeyFieldname::normalizeVector:
             return make_intrusive<ExpressionNormalizeVector >(expCtx, std::move(expressions));
         case KeyFieldname::dateToParts:

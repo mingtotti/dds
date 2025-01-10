@@ -4539,6 +4539,32 @@ private:
     Value _cachedConstant;
 };
 
+class ExpressionCosineDistanceSparseVec final : public ExpressionFixedArity<ExpressionCosineDistanceSparseVec, 2>{
+public:
+    explicit ExpressionCosineDistanceSparseVec(ExpressionContext* const expCtx)
+        : ExpressionFixedArity<ExpressionCosineDistanceSparseVec, 2>(expCtx) {}
+
+    ExpressionCosineDistanceSparseVec(ExpressionContext* const expCtx,
+                             ExpressionVector&& children)
+        : ExpressionFixedArity<ExpressionCosineDistanceSparseVec, 2>(expCtx, std::move(children)) {}
+
+    Value evaluate(const Document& root, Variables* variables) const final;
+    const char* getOpName() const final;
+
+    void acceptVisitor(ExpressionMutableVisitor* visitor) final {
+        return visitor->visit(this);
+    }
+
+    void acceptVisitor(ExpressionConstVisitor* visitor) const final {
+        return visitor->visit(this);
+    }
+
+    boost::intrusive_ptr<Expression> optimize();
+private:
+    bool _lchild = false;
+    Value _cachedConstant;    
+};
+
 class ExpressionInnerProductDistance final : public ExpressionFixedArity<ExpressionInnerProductDistance, 2>{
 public:
     explicit ExpressionInnerProductDistance(ExpressionContext* const expCtx)
@@ -4561,6 +4587,32 @@ public:
     }
     boost::intrusive_ptr<Expression> optimize();
     Status checkInnerProductDistanceNumeric(Value l_val, Value r_val) const;
+private:
+    bool _lchild = false;
+    Value _cachedConstant;    
+};
+
+class ExpressionInnerProductDistanceSparseVec final : public ExpressionFixedArity<ExpressionInnerProductDistanceSparseVec, 2>{
+public:
+    explicit ExpressionInnerProductDistanceSparseVec(ExpressionContext* const expCtx)
+        : ExpressionFixedArity<ExpressionInnerProductDistanceSparseVec, 2>(expCtx) {}
+
+    ExpressionInnerProductDistanceSparseVec(ExpressionContext* const expCtx,
+                             ExpressionVector&& children)
+        : ExpressionFixedArity<ExpressionInnerProductDistanceSparseVec, 2>(expCtx, std::move(children)) {}
+
+    Value evaluate(const Document& root, Variables* variables) const final;
+    const char* getOpName() const final;
+
+    void acceptVisitor(ExpressionMutableVisitor* visitor) final {
+        return visitor->visit(this);
+    }
+
+    void acceptVisitor(ExpressionConstVisitor* visitor) const final {
+        return visitor->visit(this);
+    }
+
+    boost::intrusive_ptr<Expression> optimize();
 private:
     bool _lchild = false;
     Value _cachedConstant;    
@@ -4589,6 +4641,32 @@ public:
 
     boost::intrusive_ptr<Expression> optimize();
     Status checkEuclideanDistanceNumeric(Value l_val, Value r_val) const;
+private:
+    bool _lchild = false;
+    Value _cachedConstant;    
+};
+
+class ExpressionEuclideanDistanceSparseVec final : public ExpressionFixedArity<ExpressionEuclideanDistanceSparseVec, 2>{
+public:
+    explicit ExpressionEuclideanDistanceSparseVec(ExpressionContext* const expCtx)
+        : ExpressionFixedArity<ExpressionEuclideanDistanceSparseVec, 2>(expCtx) {}
+
+    ExpressionEuclideanDistanceSparseVec(ExpressionContext* const expCtx,
+                             ExpressionVector&& children)
+        : ExpressionFixedArity<ExpressionEuclideanDistanceSparseVec, 2>(expCtx, std::move(children)) {}
+
+    Value evaluate(const Document& root, Variables* variables) const final;
+    const char* getOpName() const final;
+
+    void acceptVisitor(ExpressionMutableVisitor* visitor) final {
+        return visitor->visit(this);
+    }
+
+    void acceptVisitor(ExpressionConstVisitor* visitor) const final {
+        return visitor->visit(this);
+    }
+
+    boost::intrusive_ptr<Expression> optimize();
 private:
     bool _lchild = false;
     Value _cachedConstant;    

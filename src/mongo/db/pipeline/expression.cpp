@@ -3578,6 +3578,239 @@ intrusive_ptr<Expression> ExpressionCosineDistance::optimize() {
     return this;
 }
 
+/* ----------------------- ExpressionCosineDistanceSparseVec ---------------------------- */
+Value ExpressionCosineDistanceSparseVec::evaluate(const Document& root, Variables* variables) const {
+    //check parameter type and length
+    Value lhs;
+    Value rhs;
+    if(!_cachedConstant.nullish()){
+        if(_lchild){
+            lhs = _cachedConstant;
+            rhs = _children[1]->evaluate(root, variables);
+        }else{
+            lhs = _children[0]->evaluate(root, variables);
+            rhs = _cachedConstant;
+        }
+    }else{
+        lhs = _children[0]->evaluate(root, variables);
+        rhs = _children[1]->evaluate(root, variables);
+    }
+
+    if(rhs.getType() != Array || lhs.getType() != Array ){
+        return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                      str::stream() << "$euclideanDistanceSparseVec only two arrays are supported."));
+    }
+
+
+    const vector<Value>& l_array = lhs.getArray();
+    const vector<Value>& r_array = rhs.getArray();
+    
+    bool llong = l_array.size() > r_array.size() ? true : false;
+    double res_val = 0;
+    double l_mode_len = 0;
+    double r_mode_len = 0;
+    
+    int l_ptr = 0 , r_ptr = 0;
+    int l_max_key = -1, r_max_key = -1;
+
+    while(l_ptr < (int)l_array.size() && r_ptr < (int)r_array.size()){
+
+      if(l_array[l_ptr].getType() != Array  || r_array[r_ptr].getType() != Array){
+          return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                      str::stream() << "cosineDistanceSparseVec only support [k,v] type"));
+      }
+
+      const vector<Value>& l_value = l_array[l_ptr].getArray();
+      const vector<Value>& r_value = r_array[r_ptr].getArray();
+
+      if(!_cachedConstant.nullish()){
+          if(_lchild){
+
+              if(r_value.size() != 2){
+                  return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                              str::stream() << "cosineDistanceSparseVec only support [k,v] type"));
+                }
+
+              if(!r_value[0].numeric() || !r_value[1].numeric()){
+                  return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                              str::stream() << "cosineDistanceSparseVec only support numeric type"));
+              }
+
+          }else{
+
+              if(l_value.size() != 2){
+                  return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                              str::stream() << "cosineDistanceSparseVec only support [k,v] type"));
+                }
+
+              if(!l_value[0].numeric() || !l_value[1].numeric()){
+                  return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                              str::stream() << "cosineDistanceSparseVec only support numeric type"));
+              }
+
+          }
+    }else{
+
+
+          if(l_value.size() != 2 || r_value.size() != 2){
+              return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                          str::stream() << "cosineDistanceSparseVec only support [k,v] type"));
+            }
+
+          if(!l_value[0].numeric() || !r_value[0].numeric() ||
+             !l_value[1].numeric() || !r_value[1].numeric()){
+              return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                          str::stream() << "cosineDistanceSparseVec only support numeric type"));
+            }
+          
+    }
+
+        if(l_max_key >= l_value[0].coerceToInt() || r_max_key >= r_value[0].coerceToInt()){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "cosineDistanceSparseVec elements support array [[k1,v1],...,[kn,vn].[kn+1,vn+1]] and requires kn < kn+1"));
+        }
+
+        if(l_value[0].coerceToInt() == r_value[0].coerceToInt()){
+            res_val += l_value[1].coerceToDouble() * r_value[1].coerceToDouble();
+            l_ptr++;
+            r_ptr++;
+            l_max_key = l_value[0].coerceToInt();
+            l_mode_len += std::pow(l_value[1].coerceToDouble(),2);
+            r_max_key = r_value[0].coerceToInt();
+            r_mode_len += std::pow(r_value[1].coerceToDouble(),2);
+
+        }else if(l_value[0].coerceToInt() < r_value[0].coerceToInt()){
+            l_mode_len += std::pow(l_value[1].coerceToDouble(),2);
+            l_ptr++;
+            l_max_key = l_value[0].coerceToInt();
+        }else{
+            r_mode_len += std::pow(r_value[1].coerceToDouble(),2);
+            r_ptr++;
+            r_max_key = r_value[0].coerceToInt();
+        }
+    }
+
+    while(l_ptr < (int)l_array.size()){
+        
+        if(l_array[l_ptr].getType() != Array){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "cosineDistanceSparseVec only support [k,v] type"));
+        }
+
+        const vector<Value>& value = l_array[l_ptr].getArray();
+
+        if(value.size() != 2){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "cosineDistanceSparseVec only support [k,v] type"));
+          }
+
+        if(!value[0].numeric() || !value[1].numeric()){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "cosineDistanceSparseVec only support numeric type"));
+          }
+
+        if( value[0].coerceToInt() <= l_max_key){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "cosineDistanceSparseVec elements support array [[k1,v1],...,[kn,vn].[kn+1,vn+1]] and requires kn < kn+1"));
+        }
+
+        l_max_key = value[0].coerceToInt();
+        l_ptr++;
+        l_mode_len += std::pow(value[1].coerceToDouble(),2);
+    }
+    
+    while(r_ptr < (int)r_array.size()){
+
+        if(r_array[r_ptr].getType() != Array){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "cosineDistanceSparseVec only support [k,v] type"));
+        }
+
+        const vector<Value>& value = r_array[r_ptr].getArray();
+
+        if(value.size() != 2){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "cosineDistanceSparseVec only support [k,v] type"));
+          }
+
+        if(!value[0].numeric() || !value[1].numeric()){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "cosineDistanceSparseVec only support numeric type"));
+          }
+
+        if( value[0].coerceToInt() <= r_max_key){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "cosineDistanceSparseVec elements support array [[k1,v1],...,[kn,vn].[kn+1,vn+1]] and requires kn < kn+1"));
+        }
+
+        r_max_key = value[0].coerceToInt();
+        r_ptr++;
+        r_mode_len += std::pow(value[1].coerceToDouble(),2);
+    }
+
+    if(l_mode_len == 0 || r_mode_len == 0){
+        return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                    str::stream() << "cosineDistanceSparseVec does not support modeLen to 0."));
+      }
+
+    
+    
+
+    return Value(static_cast<double>(1 - (res_val / sqrt(l_mode_len * r_mode_len))));
+
+}
+REGISTER_STABLE_EXPRESSION(cosineDistanceSparseVec, ExpressionCosineDistanceSparseVec::parse);
+const char* ExpressionCosineDistanceSparseVec::getOpName() const {
+    return "$cosineDistanceSparseVec";
+}
+
+intrusive_ptr<Expression> ExpressionCosineDistanceSparseVec::optimize() {
+    // This will optimize all arguments to this expression.
+    auto optimized = ExpressionNary::optimize();
+    if (optimized.get() != this) {
+        return optimized;
+    }
+
+    auto evaluateChild = [&](size_t index, ExpressionConstant* constant) {
+        const Value entry = constant->getValue();
+        uassert(686870,
+                str::stream() << "All operands of $cosineDistanceSparseVec must be arrays. " << (index + 1)
+                              << "-th argument is of type: " << typeName(entry.getType()),
+                entry.isArray());
+        
+        const vector<Value>& entry_arr = entry.getArray();
+
+        for(int i = 0; i < int(entry_arr.size()); i++){
+            uassert(686871,
+                    str::stream() << "$cosineDistanceSparseVec only support two array,not "
+                    << typeName(entry_arr[i].getType()),
+                    entry_arr[i].isArray());
+
+            const vector<Value>& kv_arr = entry_arr[i].getArray();
+
+            uassert(686812,
+                    str::stream() << "$cosineDistanceSparseVec only support [k,v] type array ",
+                    int(kv_arr.size()) == 2);
+
+            uassert(686873,
+                    str::stream() << "$cosineDistanceSparseVec only support numeric array." ,
+                    kv_arr[0].numeric() && kv_arr[1].numeric());
+            
+        }
+
+        _lchild = (index == 0 ? true : false);
+        _cachedConstant = Value(entry);
+    };
+
+    for (size_t i = 0; i < _children.size(); i++) {
+        if(ExpressionConstant* ec = dynamic_cast<ExpressionConstant*>(_children[i].get())){
+           evaluateChild(i, ec);
+        }
+    }
+    return this;
+}
+
+
 /* ----------------------- ExpressionInnerProductDistance ---------------------------- */
 Value ExpressionInnerProductDistance::evaluate(const Document& root, Variables* variables) const {
     //check parameter type and length
@@ -3698,6 +3931,222 @@ intrusive_ptr<Expression> ExpressionInnerProductDistance::optimize() {
     }
     return this;
 }
+
+/* ----------------------- ExpressionInnerProductDistanceSparseVec ---------------------------- */
+Value ExpressionInnerProductDistanceSparseVec::evaluate(const Document& root, Variables* variables) const {
+    //check parameter type and length
+    Value lhs;
+    Value rhs;
+    if(!_cachedConstant.nullish()){
+        if(_lchild){
+            lhs = _cachedConstant;
+            rhs = _children[1]->evaluate(root, variables);
+        }else{
+            lhs = _children[0]->evaluate(root, variables);
+            rhs = _cachedConstant;
+        }
+    }else{
+        lhs = _children[0]->evaluate(root, variables);
+        rhs = _children[1]->evaluate(root, variables);
+    }
+
+    if(rhs.getType() != Array || lhs.getType() != Array ){
+        return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                      str::stream() << "$innerProductDistanceSparseVec only two arrays are supported."));
+    }
+
+
+    const vector<Value>& l_array = lhs.getArray();
+    const vector<Value>& r_array = rhs.getArray();
+    
+    bool llong = l_array.size() > r_array.size() ? true : false;
+    double res_val = 0;
+    
+    int l_ptr = 0 , r_ptr = 0;
+    int l_max_key = -1, r_max_key = -1;
+
+    while(l_ptr < (int)l_array.size() && r_ptr < (int)r_array.size()){
+
+      if(l_array[l_ptr].getType() != Array  || r_array[r_ptr].getType() != Array){
+          return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                      str::stream() << "innerProductDistanceSparseVec only support [k,v] type"));
+      }
+
+      const vector<Value>& l_value = l_array[l_ptr].getArray();
+      const vector<Value>& r_value = r_array[r_ptr].getArray();
+
+      if(!_cachedConstant.nullish()){
+          if(_lchild){
+
+
+              if(r_value.size() != 2){
+                  return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                              str::stream() << "innerProductDistanceSparseVec only support [k,v] type"));
+                }
+
+              if(!r_value[0].numeric() || !r_value[1].numeric()){
+                  return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                              str::stream() << "innerProductDistanceSparseVec only support numeric type"));
+              }
+
+          }else{
+
+              if(l_value.size() != 2){
+                  return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                              str::stream() << "innerProductDistanceSparseVec only support [k,v] type"));
+                }
+
+              if(!l_value[0].numeric() || !l_value[1].numeric()){
+                  return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                              str::stream() << "innerProductDistanceSparseVec only support numeric type"));
+              }
+
+          }
+    }else{
+
+
+          if(l_value.size() != 2 || r_value.size() != 2){
+              return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                          str::stream() << "innerProductDistanceSparseVec only support [k,v] type"));
+            }
+
+          if(!l_value[0].numeric() || !r_value[0].numeric() ||
+             !l_value[1].numeric() || !r_value[1].numeric()){
+              return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                          str::stream() << "innerProductDistanceSparseVec only support numeric type"));
+            }
+          
+      }
+
+        if(l_max_key >= l_value[0].coerceToInt() || r_max_key >= r_value[0].coerceToInt()){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "innerProductDistanceSparseVec elements support array [[k1,v1],...,[kn,vn].[kn+1,vn+1]] and requires kn < kn+1"));
+        }
+
+        if(l_value[0].coerceToInt() == r_value[0].coerceToInt()){
+            res_val += (l_value[1].coerceToDouble() * r_value[1].coerceToDouble());
+            l_ptr++;
+            r_ptr++;
+            l_max_key = l_value[0].coerceToInt();
+            r_max_key = r_value[0].coerceToInt();
+        }else if(l_value[0].coerceToInt() < r_value[0].coerceToInt()){
+            l_ptr++;
+            l_max_key = l_value[0].coerceToInt();
+        }else{
+            r_ptr++;
+            r_max_key = r_value[0].coerceToInt();
+        }
+    }
+
+    while(l_ptr < (int)l_array.size()){
+
+        if(l_array[l_ptr].getType() != Array){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "innerProductDistanceSparseVec only support [k,v] type"));
+        }
+
+        const vector<Value>& value = l_array[l_ptr].getArray();
+
+        if(value.size() != 2){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "innerProductDistanceSparseVec only support [k,v] type"));
+          }
+
+        if(!value[0].numeric() || !value[1].numeric()){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "innerProductDistanceSparseVec only support numeric type"));
+          }
+
+        if( value[0].coerceToInt() <= l_max_key){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "innerProductDistanceSparseVec elements support array [[k1,v1],...,[kn,vn].[kn+1,vn+1]] and requires kn < kn+1"));
+        }
+
+        l_max_key = value[0].coerceToInt();
+        l_ptr++;
+    }
+    
+    while(r_ptr < (int)r_array.size()){
+
+        if(r_array[r_ptr].getType() != Array){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "innerProductDistanceSparseVec only support [k,v] type"));
+        }
+        const vector<Value>& value = r_array[r_ptr].getArray();
+
+        if(value.size() != 2){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "innerProductDistanceSparseVec only support [k,v] type"));
+          }
+
+        if(!value[0].numeric() || !value[1].numeric()){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "innerProductDistanceSparseVec only support numeric type"));
+          }
+
+        if( value[0].coerceToInt() <= r_max_key){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "innerProductDistanceSparseVec elements support array [[k1,v1],...,[kn,vn].[kn+1,vn+1]] and requires kn < kn+1"));
+        }
+
+        r_max_key = value[0].coerceToInt();
+        r_ptr++;
+    }
+
+    return Value(static_cast<double>(1 - res_val));
+
+}
+REGISTER_STABLE_EXPRESSION(innerProductDistanceSparseVec, ExpressionInnerProductDistanceSparseVec::parse);
+const char* ExpressionInnerProductDistanceSparseVec::getOpName() const {
+    return "$innerProductDistanceSparseVec";
+}
+
+intrusive_ptr<Expression> ExpressionInnerProductDistanceSparseVec::optimize() {
+    // This will optimize all arguments to this expression.
+    auto optimized = ExpressionNary::optimize();
+    if (optimized.get() != this) {
+        return optimized;
+    }
+
+    auto evaluateChild = [&](size_t index, ExpressionConstant* constant) {
+        const Value entry = constant->getValue();
+        uassert(686870,
+                str::stream() << "All operands of $innerProductDistanceSparseVec must be arrays. " << (index + 1)
+                              << "-th argument is of type: " << typeName(entry.getType()),
+                entry.isArray());
+        
+        const vector<Value>& entry_arr = entry.getArray();
+
+        for(int i = 0; i < int(entry_arr.size()); i++){
+            uassert(686871,
+                    str::stream() << "$innerProductDistanceSparseVec only support two array,not "
+                    << typeName(entry_arr[i].getType()),
+                    entry_arr[i].isArray());
+
+            const vector<Value>& kv_arr = entry_arr[i].getArray();
+
+            uassert(686812,
+                    str::stream() << "$innerProductDistanceSparseVec only support [k,v] type array ",
+                    int(kv_arr.size()) == 2);
+
+            uassert(686873,
+                    str::stream() << "$innerProductDistanceSparseVec only support numeric array." ,
+                    kv_arr[0].numeric() && kv_arr[1].numeric());
+            
+        }
+
+        _lchild = (index == 0 ? true : false);
+        _cachedConstant = Value(entry);
+    };
+
+    for (size_t i = 0; i < _children.size(); i++) {
+        if(ExpressionConstant* ec = dynamic_cast<ExpressionConstant*>(_children[i].get())){
+           evaluateChild(i, ec);
+        }
+    }
+    return this;
+}
+
 /* ----------------------- ExpressionEuclideanDistance ---------------------------- */
 Value ExpressionEuclideanDistance::evaluate(const Document& root, Variables* variables) const {
     //check parameter type and length
@@ -3803,6 +4252,225 @@ intrusive_ptr<Expression> ExpressionEuclideanDistance::optimize() {
                         << typeName(entry_arr[i].getType()),
                         entry_arr[i].numeric());
             }
+        }
+
+        _lchild = (index == 0 ? true : false);
+        _cachedConstant = Value(entry);
+    };
+
+    for (size_t i = 0; i < _children.size(); i++) {
+        if(ExpressionConstant* ec = dynamic_cast<ExpressionConstant*>(_children[i].get())){
+           evaluateChild(i, ec);
+        }
+    }
+    return this;
+}
+
+/* ----------------------- ExpressionEuclideanDistanceSparseVec ---------------------------- */
+Value ExpressionEuclideanDistanceSparseVec::evaluate(const Document& root, Variables* variables) const {
+    //check parameter type and length
+    Value lhs;
+    Value rhs;
+    if(!_cachedConstant.nullish()){
+        if(_lchild){
+            lhs = _cachedConstant;
+            rhs = _children[1]->evaluate(root, variables);
+        }else{
+            lhs = _children[0]->evaluate(root, variables);
+            rhs = _cachedConstant;
+        }
+    }else{
+        lhs = _children[0]->evaluate(root, variables);
+        rhs = _children[1]->evaluate(root, variables);
+    }
+
+    if(rhs.getType() != Array || lhs.getType() != Array ){
+        return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                      str::stream() << "$euclideanDistanceSparseVec only two arrays are supported."));
+    }
+
+
+    const vector<Value>& l_array = lhs.getArray();
+    const vector<Value>& r_array = rhs.getArray();
+    
+    bool llong = l_array.size() > r_array.size() ? true : false;
+    double res_val = 0;
+    
+    int l_ptr = 0 , r_ptr = 0;
+    int l_max_key = -1, r_max_key = -1;
+
+    while(l_ptr < (int)l_array.size() && r_ptr < (int)r_array.size()){
+
+      if(l_array[l_ptr].getType() != Array  || r_array[r_ptr].getType() != Array){
+          return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                      str::stream() << "euclideanDistanceSparseVec only support [k,v] type"));
+      }
+
+      const vector<Value>& l_value = l_array[l_ptr].getArray();
+      const vector<Value>& r_value = r_array[r_ptr].getArray();
+
+      if(!_cachedConstant.nullish()){
+          if(_lchild){
+
+
+              if(r_value.size() != 2){
+                  return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                              str::stream() << "euclideanDistanceSparseVec only support [k,v] type"));
+                }
+
+              if(!r_value[0].numeric() || !r_value[1].numeric()){
+                  return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                              str::stream() << "euclideanDistanceSparseVec only support numeric type"));
+              }
+
+          }else{
+
+              if(l_value.size() != 2){
+                  return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                              str::stream() << "euclideanDistanceSparseVec only support [k,v] type"));
+                }
+
+              if(!l_value[0].numeric() || !l_value[1].numeric()){
+                  return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                              str::stream() << "euclideanDistanceSparseVec only support numeric type"));
+              }
+
+          }
+    }else{
+
+
+          if(l_value.size() != 2 || r_value.size() != 2){
+              return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                          str::stream() << "euclideanDistanceSparseVec only support [k,v] type"));
+            }
+
+          if(!l_value[0].numeric() || !r_value[0].numeric() ||
+             !l_value[1].numeric() || !r_value[1].numeric()){
+              return uassertStatusOK(StatusWith<Value>(ErrorCodes::TypeMismatch,
+                          str::stream() << "euclideanDistanceSparseVec only support numeric type"));
+            }
+          
+      }
+
+        if(l_max_key >= l_value[0].coerceToInt() || r_max_key >= r_value[0].coerceToInt()){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "euclideanDistanceSparseVec elements support array [[k1,v1],...,[kn,vn].[kn+1,vn+1]] and requires kn < kn+1"));
+        }
+
+        if(l_value[0].coerceToInt() == r_value[0].coerceToInt()){
+            res_val += std::pow(l_value[1].coerceToDouble() - r_value[1].coerceToDouble(),2);
+            l_ptr++;
+            r_ptr++;
+            l_max_key = l_value[0].coerceToInt();
+            r_max_key = r_value[0].coerceToInt();
+        }else if(l_value[0].coerceToInt() < r_value[0].coerceToInt()){
+            res_val += std::pow(l_value[1].coerceToDouble(),2);
+            l_ptr++;
+            l_max_key = l_value[0].coerceToInt();
+        }else{
+            res_val += std::pow(r_value[1].coerceToDouble(),2);
+            r_ptr++;
+            r_max_key = r_value[0].coerceToInt();
+        }
+    }
+
+    while(l_ptr < (int)l_array.size()){
+
+        if(l_array[l_ptr].getType() != Array){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "euclideanDistanceSparseVec only support [k,v] type"));
+        }
+
+        const vector<Value>& value = l_array[l_ptr].getArray();
+
+        if(value.size() != 2){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "euclideanDistanceSparseVec only support [k,v] type"));
+          }
+
+        if(!value[0].numeric() || !value[1].numeric()){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "euclideanDistanceSparseVec only support numeric type"));
+          }
+
+        if( value[0].coerceToInt() <= l_max_key){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "euclideanDistanceSparseVec elements support array [[k1,v1],...,[kn,vn].[kn+1,vn+1]] and requires kn < kn+1"));
+        }
+
+        l_max_key = value[0].coerceToInt();
+        l_ptr++;
+        res_val += std::pow(value[1].coerceToDouble(),2);
+    }
+    
+    while(r_ptr < (int)r_array.size()){
+
+        if(r_array[r_ptr].getType() != Array){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "euclideanDistanceSparseVec only support [k,v] type"));
+        }
+        const vector<Value>& value = r_array[r_ptr].getArray();
+
+        if(value.size() != 2){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "euclideanDistanceSparseVec only support [k,v] type"));
+          }
+
+        if(!value[0].numeric() || !value[1].numeric()){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "euclideanDistanceSparseVec only support numeric type"));
+          }
+
+        if( value[0].coerceToInt() <= r_max_key){
+            return uassertStatusOK(StatusWith<Value>(ErrorCodes::BadValue,
+                        str::stream() << "euclideanDistanceSparseVec elements support array [[k1,v1],...,[kn,vn].[kn+1,vn+1]] and requires kn < kn+1"));
+        }
+
+        r_max_key = value[0].coerceToInt();
+        r_ptr++;
+        res_val += std::pow(value[1].coerceToDouble(),2);
+    }
+
+    return Value(static_cast<double>(std::sqrt(res_val)));
+
+}
+REGISTER_STABLE_EXPRESSION(euclideanDistanceSparseVec, ExpressionEuclideanDistanceSparseVec::parse);
+const char* ExpressionEuclideanDistanceSparseVec::getOpName() const {
+    return "$euclideanDistanceSparseVec";
+}
+
+intrusive_ptr<Expression> ExpressionEuclideanDistanceSparseVec::optimize() {
+    // This will optimize all arguments to this expression.
+    auto optimized = ExpressionNary::optimize();
+    if (optimized.get() != this) {
+        return optimized;
+    }
+
+    auto evaluateChild = [&](size_t index, ExpressionConstant* constant) {
+        const Value entry = constant->getValue();
+        uassert(686870,
+                str::stream() << "All operands of $euclideanDistanceSparseVec must be arrays. " << (index + 1)
+                              << "-th argument is of type: " << typeName(entry.getType()),
+                entry.isArray());
+        
+        const vector<Value>& entry_arr = entry.getArray();
+
+        for(int i = 0; i < int(entry_arr.size()); i++){
+            uassert(686871,
+                    str::stream() << "$euclideanDistanceSparseVec only support two array,not "
+                    << typeName(entry_arr[i].getType()),
+                    entry_arr[i].isArray());
+
+            const vector<Value>& kv_arr = entry_arr[i].getArray();
+
+            uassert(686812,
+                    str::stream() << "$euclideanDistanceSparseVec only support [k,v] type array ",
+                    int(kv_arr.size()) == 2);
+
+            uassert(686873,
+                    str::stream() << "$euclideanDistanceSparseVec only support numeric array." ,
+                    kv_arr[0].numeric() && kv_arr[1].numeric());
+            
         }
 
         _lchild = (index == 0 ? true : false);

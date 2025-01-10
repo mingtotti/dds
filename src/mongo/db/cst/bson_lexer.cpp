@@ -216,8 +216,11 @@ const StringMap<ParserGen::token_type> reservedKeyFieldnameLookup = {
     {"$indexOfArray", ParserGen::token::INDEX_OF_ARRAY},
     {"$isArray", ParserGen::token::IS_ARRAY},
     {"$cosineDistance", ParserGen::token::COSINE_DISTANCE},
+    {"$cosineDistanceSparseVec", ParserGen::token::COSINE_DISTANCE_SPARSE_VEC},
     {"$innerProductDistance", ParserGen::token::INNERPRODUCT_DISTANCE},
+    {"$innerProductDistanceSparseVec", ParserGen::token::INNERPRODUCT_DISTANCE},
     {"$euclideanDistance", ParserGen::token::EUCLIDEAN_DISTANCE},
+    {"$euclideanDistanceSparseVec", ParserGen::token::EUCLIDEAN_DISTANCE_SPARSE_VEC},
     {"$normalizeVector", ParserGen::token::NORMALIZE_VECTOR},
     {"as", ParserGen::token::ARG_AS},
     {"cond", ParserGen::token::ARG_COND}};

@@ -743,12 +743,24 @@ public:
         pushSingleArgFunctionFromTop("cosineDistance");
     }
 
+    void visit(const ExpressionCosineDistanceSparseVec* expr) override final {
+        pushSingleArgFunctionFromTop("cosineDistanceSparseVec");
+    }
+
     void visit(const ExpressionInnerProductDistance* expr) override final {
         pushSingleArgFunctionFromTop("innerProductDistance");
     }
 
+    void visit(const ExpressionInnerProductDistanceSparseVec* expr) override final {
+        pushSingleArgFunctionFromTop("innerProductDistanceSparseVec");
+    }
+
     void visit(const ExpressionEuclideanDistance * expr) override final {
         pushSingleArgFunctionFromTop("euclideanDistance");
+    }
+
+    void visit(const ExpressionEuclideanDistanceSparseVec * expr) override final {
+        pushSingleArgFunctionFromTop("euclideanDistanceSparseVec");
     }
 
     void visit(const ExpressionNormalizeVector* expr) override final {

@@ -478,8 +478,11 @@ public:
     void visit(const ExpressionTsSecond* expr) final {}
     void visit(const ExpressionTsIncrement* expr) final {}
     void visit(const ExpressionCosineDistance* expr) final {}
+    void visit(const ExpressionCosineDistanceSparseVec* expr) final {}
     void visit(const ExpressionInnerProductDistance* expr) final {}
+    void visit(const ExpressionInnerProductDistanceSparseVec* expr) final {}
     void visit(const ExpressionEuclideanDistance* expr) final {}
+    void visit(const ExpressionEuclideanDistanceSparseVec* expr) final {}
     void visit(const ExpressionNormalizeVector* expr) final {}
     void visit(const ExpressionInternalKeyStringValue* expr) final {}
 
@@ -716,8 +719,11 @@ public:
     void visit(const ExpressionTsSecond* expr) final {}
     void visit(const ExpressionTsIncrement* expr) final {}
     void visit(const ExpressionCosineDistance* expr) final {}
+    void visit(const ExpressionCosineDistanceSparseVec* expr) final {}
     void visit(const ExpressionInnerProductDistance* expr) final {}
+    void visit(const ExpressionInnerProductDistanceSparseVec* expr) final {}
     void visit(const ExpressionEuclideanDistance* expr) final {}
+    void visit(const ExpressionEuclideanDistanceSparseVec* expr) final {}
     void visit(const ExpressionNormalizeVector* expr) final {}
     void visit(const ExpressionInternalKeyStringValue* expr) final {}
 
@@ -3088,11 +3094,23 @@ public:
         unsupportedExpression(expr->getOpName());
     }
 
+    void visit(const ExpressionCosineDistanceSparseVec* expr) final {
+        unsupportedExpression(expr->getOpName());
+    }
+
     void visit(const ExpressionInnerProductDistance* expr) final {
         unsupportedExpression(expr->getOpName());
     }
 
+    void visit(const ExpressionInnerProductDistanceSparseVec* expr) final {
+        unsupportedExpression(expr->getOpName());
+    }
+
     void visit(const ExpressionEuclideanDistance* expr) final {
+        unsupportedExpression(expr->getOpName());
+    }
+
+    void visit(const ExpressionEuclideanDistanceSparseVec* expr) final {
         unsupportedExpression(expr->getOpName());
     }
 

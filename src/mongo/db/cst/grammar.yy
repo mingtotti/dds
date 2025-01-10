@@ -179,6 +179,7 @@
     COS
     COSH
     COSINE_DISTANCE
+    COSINE_DISTANCE_SPARSE_VEC
     DATE_FROM_PARTS
     DATE_FROM_STRING
     DATE_TO_PARTS
@@ -199,6 +200,7 @@
     END_OBJECT "end of object"
     EQ
     EUCLIDEAN_DISTANCE
+    EUCLIDEAN_DISTANCE_SPARSE_VEC
     EXISTS
     EXPONENT
     EXPR
@@ -372,7 +374,7 @@
 %nterm <CNode> isoDayOfWeek isoWeek isoWeekYear millisecond minute month second week year
 %nterm <CNode> typeExpression convert toBool toDate toDecimal toDouble toInt toLong
 %nterm <CNode> toObjectId toString type
-%nterm <CNode> abs ceil divide exponent floor ln log logten mod multiply pow round sqrt subtract trunc cosineDistance innerProductDistance euclideanDistance normalizeVector
+%nterm <CNode> abs ceil divide exponent floor ln log logten mod multiply pow round sqrt subtract trunc cosineDistance cosineDistanceSparseVec innerProductDistance innerProductDistanceSparseVec euclideanDistance euclideanDistanceSparseVec normalizeVector
 %nterm <CNode> arrayExps arrayElemAt arrayToObject concatArrays filter first in indexOfArray isArray
 %nterm <std::pair<CNode::Fieldname, CNode>> onErrorArg onNullArg
 %nterm <std::pair<CNode::Fieldname, CNode>> asArg
@@ -1394,11 +1396,20 @@ aggExprAsUserFieldname:
     | COSINE_DISTANCE {
         $$ = UserFieldname{"$cosineDistance"};
     }
+    | COSINE_DISTANCE_SPARSE_VEC {
+        $$ = UserFieldname{"$cosineDistanceSparseVec"};
+    }
     | INNERPRODUCT_DISTANCE {
         $$ = UserFieldname{"$innerProductDistance"};
     }
+    | INNERPRODUCT_DISTANCE_SPARSE_VEC {
+        $$ = UserFieldname{"$innerProductDistanceSparseVec"};
+    } 
     | EUCLIDEAN_DISTANCE {
         $$ = UserFieldname{"$euclideanDistance"};
+    }
+    | EUCLIDEAN_DISTANCE_SPARSE_VEC {
+        $$ = UserFieldname{"$euclideanDistanceSparseVec"};
     }
     | NORMALIZE_VECTOR {
         $$ = UserFieldname{"$normalizeVector"};
@@ -1767,7 +1778,7 @@ idAsProjectionPath:
 
 maths:
     add | abs | ceil | divide | exponent | floor | ln | log | logten | mod | multiply | pow | round 
-    | sqrt | subtract | trunc | cosineDistance | innerProductDistance | euclideanDistance | normalizeVector
+    | sqrt | subtract | trunc | cosineDistance | cosineDistanceSparseVec | innerProductDistance | innerProductDistanceSparseVec | euclideanDistance | normalizeVector | euclideanDistanceSparseVec
 ;
 
 meta:
@@ -1880,15 +1891,33 @@ cosineDistance:
                                           CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
     }
 ;
+cosineDistanceSparseVec:
+    START_OBJECT COSINE_DISTANCE_SPARSE_VEC START_ARRAY expression[expr1] expression[expr2] END_ARRAY END_OBJECT {
+        $$ = CNode{CNode::ObjectChildren{{KeyFieldname::cosineDistanceSparseVec,
+                                          CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
+    }
+;
 innerProductDistance:
     START_OBJECT INNERPRODUCT_DISTANCE START_ARRAY expression[expr1] expression[expr2] END_ARRAY END_OBJECT {
         $$ = CNode{CNode::ObjectChildren{{KeyFieldname::innerProductDistance,
                                           CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
     }
 ;
+innerProductDistance:
+    START_OBJECT INNERPRODUCT_DISTANCE_SPARSE_VEC START_ARRAY expression[expr1] expression[expr2] END_ARRAY END_OBJECT {
+        $$ = CNode{CNode::ObjectChildren{{KeyFieldname::innerProductDistanceSparseVec,
+                                          CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
+    }
+;
 euclideanDistance:
     START_OBJECT EUCLIDEAN_DISTANCE START_ARRAY expression[expr1] expression[expr2] END_ARRAY END_OBJECT {
         $$ = CNode{CNode::ObjectChildren{{KeyFieldname::euclideanDistance,
+                                          CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
+    }
+;
+euclideanDistanceSparseVec:
+    START_OBJECT EUCLIDEAN_DISTANCE_SPARSE_VEC START_ARRAY expression[expr1] expression[expr2] END_ARRAY END_OBJECT {
+        $$ = CNode{CNode::ObjectChildren{{KeyFieldname::euclideanDistanceSparseVec,
                                           CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
     }
 ;
