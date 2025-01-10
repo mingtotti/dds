@@ -239,7 +239,7 @@ def pack_dds(opt_mgr):
 
     # copy the specified files to the script directory
     script_path = os.path.join(dds_path, 'script')
-    script_files_need_copy = ['compatible.sh', 'service_control.sh', 'version.conf', 'set_env.sh']
+    script_files_need_copy = ['compatible.sh', 'service_control.sh', 'version.conf', 'set_env.sh', 'openssl_version_check.sh']
     src_srcipt_path = os.path.join(ROOT_PATH, "script")
     files_in_directory = os.listdir(src_srcipt_path)
     for file in files_in_directory:

@@ -1580,6 +1580,33 @@
                 <logMessage text="finish deleting the dict environment variable" />
             </actionList>
         </actionDefinition>
+        <actionDefinition name="checkOpenSSLVersion">
+        <!--Check OpenSSL version, if it does not match, rename the lib directory.-->
+            <actionList>
+                <logMessage text="check openssl version" />
+                <runProgram>
+                    <program>${installdir}/script/openssl_version_check.sh</program>
+                    <abortOnError>0</abortOnError>
+                    <showMessageOnError>0</showMessageOnError>
+                </runProgram>
+                <if>
+                    <conditionRuleList>
+                        <compareValues>
+                            <logic>equals</logic>
+                            <value1>${program_exit_code}</value1>
+                            <value2>1</value2>
+                        </compareValues>
+                    </conditionRuleList>
+                    <actionList>
+                        <logMessage text="rename lib dir" />
+                        <runProgram>
+                            <program>mv</program>
+                            <programArguments>${installdir}/lib ${installdir}/lib.bk</programArguments>
+                        </runProgram>
+                    </actionList>
+                </if>
+            </actionList>
+        </actionDefinition>
     </functionDefinitionList>
     <preInitializationActionList>
         <logMessage text="enter main preInitializationActionList" />
@@ -2436,6 +2463,7 @@
             <binPath>${installdir}/bin</binPath>
             <libPath>${installdir}/lib</libPath>
         </addDirToPath>
+        <checkOpenSSLVersion/>
         <procBackup />
         <addFilesToUninstaller files="${sys_conf_file}" />
         <addFilesToUninstaller files="${installdir}/rollback" />
@@ -2493,6 +2521,10 @@
         <deleteDictEnv />
         <deleteFile>
             <path>${installdir}/bin.*</path>
+        </deleteFile>
+        <!--If the openssl version does not match, the lib directory will be renamed to 'lib.bk', so delete it directly-->
+        <deleteFile>
+            <path>${installdir}/lib.bk</path>
         </deleteFile>
         <logMessage text="leave main postUninstallationActionList" />
     </postUninstallationActionList>
