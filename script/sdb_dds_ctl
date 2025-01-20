@@ -406,7 +406,7 @@ function start(){
                 break
             elif [ `ps -ef | grep -w "${JOB_PIDS[0]}" | grep -v "grep" | grep -E "mongos|mongod" | wc -l` -gt 1 ]; then
                 # exit with code 7 if time is greater or equal then 30
-                test $time -ge 30 && echo "[WARNING] \"${PORT}\" may be an waiting node" && exit 7
+                test $time -ge 120 && echo "[WARNING] \"${PORT}\" may be an waiting node" && exit 7
                 sleep 1
                 time=$((time + 1))
             else
