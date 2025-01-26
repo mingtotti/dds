@@ -37,9 +37,9 @@ vectorEnv.Library(
     target='vector_index',
     source=[
         'vector_index.idl',
-        'vector_index_ivf.cpp',
         'vector_index_hnsw.cpp',
         'vector_index_interface.cpp',
+        'vector_index_ivf.cpp',
         'vector_index/cluster/cluster_kmeans_trainer.cpp',
         'vector_index/cluster/sliced_cluster_kmeans_trainer.cpp',
         'vector_index/roaring/roaring.c',
@@ -91,6 +91,7 @@ serveronlyEnv.Library(
         '$BUILD_DIR/mongo/db/catalog/collection',
         '$BUILD_DIR/mongo/db/catalog/index_catalog',
         '$BUILD_DIR/mongo/db/catalog/index_catalog_entry',
+        '$BUILD_DIR/mongo/db/commands/fsync_locked',
         '$BUILD_DIR/mongo/db/concurrency/exception_util',
         '$BUILD_DIR/mongo/db/dbdirectclient',
         '$BUILD_DIR/mongo/db/exec/projection_executor',
@@ -125,6 +126,17 @@ serveronlyEnv.Library(
         '$BUILD_DIR/third_party/s2/s2',
         '$BUILD_DIR/third_party/shim_snappy',
         'expression_params',
+        'vector_index',
+    ],
+)
+
+serveronlyEnv.Library(
+    target="vector_index_d",
+    source=[
+        'vector_index_monitor.cpp',
+    ],
+    LIBDEPS_PRIVATE=[
+        'index_access_method',
         'vector_index',
     ],
 )

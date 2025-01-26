@@ -80,7 +80,8 @@ void IndexCacheManager::onFlush(OperationContext* opCtx) {
     std::shared_lock<std::shared_mutex> lock(_mutex);
     for (auto& [uuid, entry] : _indexMap) {
         if (entry && entry->accessMethod()) {
-            entry->accessMethod()->onFlush(opCtx);
+            IndexCacheFlushStats stats;
+            entry->accessMethod()->onFlush(opCtx, false, stats);
         }
     }
 }
@@ -111,6 +112,43 @@ void IndexCacheManager::registerIndex(std::shared_ptr<const IndexCatalogEntry> i
 void IndexCacheManager::unregisterIndex(const std::string& ident) {
     std::unique_lock<std::shared_mutex> lock(_mutex);
     _indexMap.erase(ident);
+}
+
+void IndexCacheManager::backgroundFlush(
+    OperationContext* opCtx,
+    Counter64& subPassCounter,
+    IndexCacheFlushStats& flushStats
+) {
+    std::set<std::string> ongoing;
+    {
+        std::shared_lock<std::shared_mutex> lock(_mutex);
+        for (auto& [uuid, _] : _indexMap) {
+            ongoing.insert(uuid);
+        }
+    }
+    do {
+        ON_BLOCK_EXIT([&] { subPassCounter.increment(); });
+        auto iter = ongoing.begin();
+        while (iter != ongoing.end()) {
+            std::shared_lock<std::shared_mutex> lock(_mutex);
+            auto entryIter = _indexMap.find(*iter);
+            if (entryIter == _indexMap.end()) {
+                iter = ongoing.erase(iter);
+            } else {
+                auto entry = entryIter->second;
+                if (entry && entry->accessMethod()) {
+                    bool finished = entry->accessMethod()->onFlush(opCtx, true, flushStats);
+                    if (finished) {
+                        iter = ongoing.erase(iter);
+                    } else {
+                        ++iter;
+                    }
+                } else {
+                    iter = ongoing.erase(iter);
+                }
+            }
+        }
+    } while (!ongoing.empty());
 }
 
 }  // namespace mongo

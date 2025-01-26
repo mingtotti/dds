@@ -154,6 +154,8 @@ function testResize(db, indexType) {
     randomSearch(coll, 0)
 }
 
+db.adminCommand({setParameter:1, gVectorIndexMonitorSleepSecs:10});
+
 testResize(db, "HNSW")
 testResize(db, "HNSW_SQ8")
 testResize(db, "HNSW_PQ8")

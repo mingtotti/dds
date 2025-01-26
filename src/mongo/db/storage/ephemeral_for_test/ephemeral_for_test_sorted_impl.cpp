@@ -1316,7 +1316,7 @@ SortedDataInterfaceBase::SortedDataInterfaceBase(const Ordering& ordering, Strin
       _isPartial(false) {}
 
 std::unique_ptr<SortedDataBuilderInterface> SortedDataInterfaceUnique::makeBulkBuilder(
-    OperationContext* opCtx, bool dupsAllowed) {
+    OperationContext* opCtx, bool dupsAllowed, bool bulkMode) {
     return std::make_unique<SortedDataBuilderUnique>(opCtx,
                                                      dupsAllowed,
                                                      _ordering,
@@ -1548,7 +1548,7 @@ Status SortedDataBuilderStandard::addKey(const KeyString::Value& keyString) {
 }
 
 std::unique_ptr<SortedDataBuilderInterface> SortedDataInterfaceStandard::makeBulkBuilder(
-    OperationContext* opCtx, bool dupsAllowed) {
+    OperationContext* opCtx, bool dupsAllowed, bool bulkMode) {
     return std::make_unique<SortedDataBuilderStandard>(opCtx,
                                                        dupsAllowed,
                                                        _ordering,

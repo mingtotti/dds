@@ -38,7 +38,6 @@ protected:
 
 public:
     using HNSWIndex = hnswlib::HierarchicalNSW;
-    using HNSWLabelManager = hnswlib::HNSWLabelManager;
     using HNSWNodeIDSet = std::set<hnswlib::tableint>;
     using HNSWNodeIDMap = std::map<hnswlib::labeltype, hnswlib::tableint>;
     class VectorIndexHNSWChange;
@@ -52,27 +51,35 @@ public:
         const CollectionPtr& collection,
         const vector_index::Vector &vec,
         const RecordId& loc,
-        const InsertDeleteOptions& options
+        const InsertDeleteOptions& options,
+        const std::unique_ptr<SortedDataInterface> &interface
     ) override;
     virtual Status insertForRebuild(
         OperationContext* opCtx,
         const vector_index::Vector &vec,
         const RecordId& loc,
-        bool replaceOnDuplicated
+        bool replaceOnDuplicated,
+        const std::unique_ptr<SortedDataInterface> &interface
     ) override;
     virtual Status optimizeForRebuild(OperationContext* opCtx) override;
+    virtual Status commitRebuild(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) override;
     virtual void remove(
         OperationContext* opCtx,
         const CollectionPtr& collection,
         const RecordId& loc,
-        const InsertDeleteOptions& options
+        const InsertDeleteOptions& options,
+        const std::unique_ptr<SortedDataInterface> &interface
     ) override;
     virtual Status update(
         OperationContext* opCtx,
         const CollectionPtr& collection,
         const vector_index::Vector &vec,
         const RecordId& loc,
-        const InsertDeleteOptions& options
+        const InsertDeleteOptions& options,
+        const std::unique_ptr<SortedDataInterface> &interface
     ) override;
 
     virtual std::unique_ptr<VectorSearchContext>
@@ -100,9 +107,12 @@ public:
         boost::optional<RecordId> id
     ) override {}
 
-    virtual void flushCache(
+    virtual bool flushCache(
         OperationContext* opCtx,
-        const std::unique_ptr<SortedDataInterface> &interface
+        const std::unique_ptr<SortedDataInterface> &interface,
+        bool isMonitorClient,
+        size_t batchSize,
+        IndexCacheFlushStats& flushStats
     ) override;
     virtual void flushStats(
         OperationContext* opCtx,
@@ -131,10 +141,17 @@ public:
         return true;
     }
 
+    virtual void close(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) override;
+
     void commitForCreatedIDSet(const HNSWNodeIDSet& createdIDSet,
                                const Timestamp& ts);
     void commitForDeletedIDSet(const HNSWNodeIDSet& deletedIDSet,
                                const Timestamp& ts);
+    void rollbackForCreatedIDSet(const HNSWNodeIDSet& createdIDSet);
+    void rollbackForDeletedIDSet(const HNSWNodeIDSet& deletedIDSet);
     void rollbackForUpdatedIDMap(const HNSWNodeIDMap& updatedIDMap);
 
 protected:
@@ -143,7 +160,7 @@ protected:
         const std::unique_ptr<SortedDataInterface> &interface
     ) override;
 
-    virtual Status _loadMetadataImpl(
+    virtual StatusWith<VectorIndexMetadataDigest> _loadMetadataImpl(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface,
         std::map<std::string, std::any>& quantizerInfo
@@ -209,14 +226,254 @@ protected:
         bool firstPass
     ) const override;
 
+    bool _validateExtraKeyV0(
+        const KeyString::Value& keyString,
+        IndexExtraValidateResult* result,
+        bool firstPass
+    ) const;
+
+    bool _validateExtraKeyV1(
+        const KeyString::Value& keyString,
+        IndexExtraValidateResult* result,
+        bool firstPass
+    ) const;
+
+    bool _validateExtraKeyVectorV1(
+        const KeyString::Value& keyString,
+        hnswlib::tableint nodeID,
+        IndexExtraValidateResult* result,
+        bool firstPass
+    ) const;
+
+    bool _validateExtraKeyLinksV1(
+        const KeyString::Value& keyString,
+        hnswlib::tableint nodeID,
+        IndexExtraValidateResult* result,
+        bool firstPass
+    ) const;
+
     std::unique_ptr<HNSWIndex> _createIndex(const VectorSearchDefinition& definition);
-    void _saveIndexMetadata(OperationContext* opCtx);
-    Status _loadMetadata(OperationContext* opCtx);
+    void _saveIndexMetadata(
+        OperationContext* opCtx,
+        uint64_t innerVersion,
+        hnswlib::tableint durationVersion,
+        hnswlib::tableint durationCount
+    );
+    void _buildStorageInfoV0(
+        OperationContext* opCtx,
+        std::map<std::string, std::any>& extraInfoMap,
+        uint64_t innerVersion
+    );
+    void _buildStorageInfoV1(
+        OperationContext* opCtx,
+        std::map<std::string, std::any>& extraInfoMap,
+        uint64_t innerVersion,
+        hnswlib::tableint durationVersion,
+        hnswlib::tableint durationCount
+    );
+    Timestamp _acquireOplogTimestamp(OperationContext* opCtx);
+    StatusWith<VectorIndexMetadataDigest> _loadMetadata(OperationContext* opCtx);
     Status _loadIndexMetadata(
         const std::map<std::string, std::any>& hnswExtraInfo,
         std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index
     );
-    Status _loadData(const KeyString::Value& keyString, BufBuilder &keyBuffer);
+    Status _loadStorageInfoV0(
+        std::map<std::string, std::any>& extraInfoMap
+    );
+    Status _loadStorageInfoV1(
+        std::map<std::string, std::any>& extraInfoMap
+    );
+
+    enum class DurationStage {
+        kRBVector = 0,
+        kIncrementalLinks = 1,
+        kFinished = 2
+    };
+
+    class DurationContext {
+    public:
+        hnswlib::tableint _targetCount = 0;
+        hnswlib::tableint _lastCount = 0;
+        hnswlib::tableint _targetVersion = 0;
+        hnswlib::tableint _lastVersion = 0;
+        uint64_t _savedVersion = 0;
+        uint64_t _innerVersion = 0;
+        hnswlib::tableint _pausedCount = 0;
+        uint64_t _pausedTime = 0;
+
+        DurationStage _stage = DurationStage::kRBVector;
+
+        bool hasChanges() const {
+            return _savedVersion != _innerVersion;
+        }
+
+        bool isFinished() const {
+            return _stage == DurationStage::kFinished;
+        }
+
+        void setFinished() {
+            _stage = DurationStage::kFinished;
+        }
+    };
+
+    DurationContext _getOrCreateDurationContext(bool restart = false, bool forceChange = false);
+    void _commitDurationContext(
+        OperationContext* opCtx,
+        const DurationContext& durationContext
+    );
+    void _pauseDurationContext(const DurationContext& durationContext);
+
+    typedef std::function<
+        Status(
+            const KeyString::Value&,
+            const RecordId&,
+            const BSONObj&
+        )
+    > LoadDataFunc;
+
+    static StatusWith<size_t> _loadDataRoutine(
+        const IndexDescriptor* descriptor,
+        std::unique_ptr<HNSWIndex>& index,
+        const StringData& routineName,
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface,
+        LoadDataFunc loadFunc,
+        const BSONObj& startPosition,
+        boost::optional<BSONObj> endPosition = boost::none
+    );
+
+    typedef std::function<void(KeyString::PooledBuilder&, hnswlib::tableint)> SaveDataFunc;
+    typedef std::function<bool(hnswlib::tableint)> FilterDataFunc;
+
+    struct SaveResult {
+        size_t scannedCount = 0;
+        size_t savedCount = 0;
+        size_t skippedCount = 0;
+        hnswlib::tableint scannedNodeID = 0;
+        bool isFinished = false;
+    };
+
+    static StatusWith<SaveResult> _saveDataRoutine(
+        const IndexDescriptor* descriptor,
+        std::unique_ptr<HNSWIndex>& index,
+        const StringData& routineName,
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface,
+        IndexCacheFlushStats& flushStats,
+        SaveDataFunc saveFunc,
+        size_t startNodeID = 0,
+        boost::optional<size_t> optionalEndNodeID = boost::none,
+        boost::optional<int32_t> keyPrefix = boost::none,
+        boost::optional<FilterDataFunc> filterFunc = boost::none,
+        bool useUpdate = false,
+        size_t batchSize = 0
+    );
+
+    Status _loadDataV0(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    );
+
+    Status _loadDataV1(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    );
+
+    Status _loadVectorV1(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface,
+        hnswlib::tableint durationCount,
+        std::unordered_set<hnswlib::tableint>& markDeletedSet
+    );
+
+    Status _loadLinksV1(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface,
+        hnswlib::tableint durationCount,
+        std::unordered_set<hnswlib::tableint>& markDeletedSet
+    );
+
+    Status _loadIncrementalV1(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface,
+        hnswlib::tableint durationCount,
+        const std::unordered_set<hnswlib::tableint>& markDeletedSet
+    );
+
+    Status _loadIncrementalDelVectorV1(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface,
+        const std::unordered_set<hnswlib::tableint>& markDeletedSet
+    );
+
+    Status _loadIncrementalVectorV1(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface,
+        hnswlib::tableint durationCount
+    );
+
+    StatusWith<hnswlib::tableint> _parseNodeID(
+        const BSONObj& key,
+        boost::optional<int32_t> expectedPrefix = boost::none
+    ) const;
+
+    Status _saveDataV0(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        std::unique_ptr<HNSWIndex>& index,
+        IndexCacheFlushStats& flushStats
+    );
+
+    Status _saveIncrementalV1(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        std::unique_ptr<HNSWIndex>& index,
+        DurationContext& durationContext,
+        size_t batchSize,
+        IndexCacheFlushStats& flushStats
+    );
+
+    StatusWith<SaveResult> _saveIncrementalRBVectorV1(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        std::unique_ptr<HNSWIndex>& index,
+        const DurationContext& durationContext,
+        IndexCacheFlushStats& flushStats
+    );
+
+    StatusWith<SaveResult> _saveIncrementalLinksV1(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        std::unique_ptr<HNSWIndex>& index,
+        const DurationContext& durationContext,
+        size_t batchSize,
+        IndexCacheFlushStats& flushStats
+    );
+
+    StatusWith<SaveResult> _saveVectorV1Routine(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        std::unique_ptr<HNSWIndex>& index,
+        const StringData& routineName,
+        IndexCacheFlushStats& flushStats,
+        size_t startNodeID = 0,
+        boost::optional<size_t> optionalEndNodeID = boost::none,
+        boost::optional<FilterDataFunc> filterFunc = boost::none,
+        bool useUpdate = false
+    );
+
+    StatusWith<SaveResult> _saveLinksV1Routine(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        std::unique_ptr<HNSWIndex>& index,
+        const StringData& routineName,
+        IndexCacheFlushStats& flushStats,
+        size_t startNodeID = 0,
+        boost::optional<size_t> optionalEndNodeID = boost::none,
+        boost::optional<FilterDataFunc> filterFunc = boost::none,
+        bool useUpdate = false,
+        size_t batchSize = 0
+    );
 
     std::string _dumpData(const void* data, size_t size);
 
@@ -224,22 +481,81 @@ protected:
         const vector_index::Vector &vec,
         const RecordId& loc,
         std::shared_lock<std::shared_mutex>& lock,
-        bool replaceOnDuplicated
+        bool replaceOnDuplicated,
+        hnswlib::timestamp createdTS
     );
+
+    Status _insertVectorToDisk(
+        OperationContext* opCtx,
+        const RecordId& loc,
+        hnswlib::tableint nodeID,
+        const std::unique_ptr<SortedDataInterface> &interface
+    );
+
+    Status _insertVectorToDiskV0(
+        OperationContext* opCtx,
+        const RecordId& loc,
+        hnswlib::tableint nodeID,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) {
+        return Status::OK();
+    }
+
+    Status _insertVectorToDiskV1(
+        OperationContext* opCtx,
+        const RecordId& loc,
+        hnswlib::tableint nodeID,
+        const std::unique_ptr<SortedDataInterface> &interface
+    );
+
+    Status _updateVectorToDisk(
+        OperationContext* opCtx,
+        const RecordId& loc,
+        hnswlib::tableint nodeID,
+        const std::unique_ptr<SortedDataInterface> &interface
+    );
+
+    Status _updateVectorToDiskV0(
+        OperationContext* opCtx,
+        const RecordId& loc,
+        hnswlib::tableint nodeID,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) {
+        return Status::OK();
+    }
+
+    Status _updateVectorToDiskV1(
+        OperationContext* opCtx,
+        const RecordId& loc,
+        hnswlib::tableint nodeID,
+        const std::unique_ptr<SortedDataInterface> &interface
+    );
+
     void _resize(size_t lastMaxElements);
 
     // created node ID, deleted node ID
     std::tuple<const HNSWNodeIDSet&, const HNSWNodeIDSet&> _getChangedNodeIDSet(OperationContext* opCtx);
 
+    boost::optional<DurationContext> _getDurationContextSnapshot();
+
+    void _buildIndexStats(
+        BSONObjBuilder& builder,
+        std::unique_ptr<HNSWIndex>& index,
+        boost::optional<DurationContext>& durationContextSnapshot
+    );
+
 protected:
     uint64_t _savedVersion = 0;
     std::atomic<uint64_t> _innerVersion{0};
+    std::shared_mutex _durationContextLock;
+    boost::optional<DurationContext> _durationContext = boost::none;
+
+    bool _serviceActived = false;
     Timestamp _oplogTimestamp;
-    HNSWLabelManager _labelManager;
     std::unique_ptr<HNSWIndex> _index;
 
     // to protect resize session
-    std::mutex _resizeLock;
+    std::timed_mutex _metadataLock;
 
     std::shared_mutex _writeLock;
     mutable std::shared_mutex _readLock;

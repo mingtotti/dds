@@ -193,7 +193,8 @@ public:
     virtual ~DevNullSortedDataInterface() {}
 
     virtual std::unique_ptr<SortedDataBuilderInterface> makeBulkBuilder(OperationContext* opCtx,
-                                                                        bool dupsAllowed) {
+                                                                        bool dupsAllowed,
+                                                                        bool bulkMode = true) {
         return {};
     }
 

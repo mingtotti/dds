@@ -203,7 +203,8 @@ Status VectorIndexIVF::insert(
     const CollectionPtr& collection,
     const vector_index::Vector &vec,
     const RecordId& loc,
-    const InsertDeleteOptions& options
+    const InsertDeleteOptions& options,
+    const std::unique_ptr<SortedDataInterface> &interface
 ) {
     MONGO_UNIMPLEMENTED
 }
@@ -212,7 +213,8 @@ Status VectorIndexIVF::insertForRebuild(
     OperationContext* opCtx,
     const vector_index::Vector &vec,
     const RecordId& loc,
-    bool replaceOnDuplicated
+    bool replaceOnDuplicated,
+    const std::unique_ptr<SortedDataInterface> &interface
 ) {
     MONGO_UNIMPLEMENTED
 }
@@ -221,11 +223,19 @@ Status VectorIndexIVF::optimizeForRebuild(OperationContext* opCtx) {
     MONGO_UNIMPLEMENTED
 }
 
+Status VectorIndexIVF::commitRebuild(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
+    MONGO_UNIMPLEMENTED
+}
+
 void VectorIndexIVF::remove(
     OperationContext* opCtx,
     const CollectionPtr& collection,
     const RecordId& loc,
-    const InsertDeleteOptions& options
+    const InsertDeleteOptions& options,
+    const std::unique_ptr<SortedDataInterface> &interface
 ) {
     MONGO_UNIMPLEMENTED
 }
@@ -235,7 +245,8 @@ Status VectorIndexIVF::update(
     const CollectionPtr& collection,
     const vector_index::Vector &vec,
     const RecordId& loc,
-    const InsertDeleteOptions& options
+    const InsertDeleteOptions& options,
+    const std::unique_ptr<SortedDataInterface> &interface
 ) {
     MONGO_UNIMPLEMENTED
 }
@@ -404,21 +415,27 @@ void VectorIndexIVF::doGetKeys(
     }
 }
 
-void VectorIndexIVF::flushCache(
+bool VectorIndexIVF::flushCache(
     OperationContext* opCtx,
-    const std::unique_ptr<SortedDataInterface> &interface
+    const std::unique_ptr<SortedDataInterface> &interface,
+    bool isMonitorClient,
+    size_t batchSize,
+    IndexCacheFlushStats& flushStats
 ) {
-    (void)_updateCentroids(opCtx, interface);
+    (void)_updateCentroids(opCtx, interface, flushStats);
+    return true;
 }
 
 void VectorIndexIVF::flushStats(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface
 ) {
-    (void)_updateCentroids(opCtx, interface);
+    IndexCacheFlushStats flushStats;
+    (void)_updateCentroids(opCtx, interface, flushStats);
 }
 
-Status VectorIndexIVF::_loadMetadataImpl(
+StatusWith<VectorIndexInterface::VectorIndexMetadataDigest>
+VectorIndexIVF::_loadMetadataImpl(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface,
     std::map<std::string, std::any>& quantizerInfo
@@ -462,7 +479,9 @@ Status VectorIndexIVF::_loadMetadataImpl(
                "Finished to load IVF index metadata",
                "index"_attr = _entry->descriptor()->indexName(),
                "nlist"_attr = nlist);
-    return Status::OK();
+    VectorIndexMetadataDigest digest;
+    digest._hasDurability = true;
+    return {digest};
 }
 
 Status VectorIndexIVF::loadCache(
@@ -758,14 +777,14 @@ Status VectorIndexIVF::_saveCentroids(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface
 ) {
-    auto bulkBuilder = interface->makeBulkBuilder(opCtx, true);
-    SharedBufferFragmentBuilder pooledBuilder(KeyString::HeapBuilder::kHeapAllocatorDefaultBytes);
+    WriteUnitOfWork wuow(opCtx);
+    WriteContext writeContext(opCtx, interface);
     for (size_t i = 0; i < _cluster->getNumClusters(); ++i) {
         if (MONGO_unlikely(crashDuringSaveIVFCentroids.shouldFail())) {
             invariant(false, "crashDuringSaveIVFCentroids fail point");
         }
         KeyString::PooledBuilder keyString(
-            pooledBuilder,
+            writeContext._pooledBuilder,
             KeyString::Version::kLatestVersion,
             Ordering::allAscending()
         );
@@ -778,11 +797,12 @@ Status VectorIndexIVF::_saveCentroids(
         );
         uint64_t numPoints = _cluster->getStats(i).numPoints.load();
         keyString.appendExtraInfo(&numPoints, sizeof(numPoints));
-        Status status = bulkBuilder->addKey(keyString.release());
+        Status status = writeContext._bulkBuilder->addKey(keyString.release());
         if (!status.isOK()) {
             return status;
         }
     }
+    wuow.commit();
     LOGV2_INFO(7000087,
                "Saved IVF index centroids",
                "index"_attr = _entry->descriptor()->indexName(),
@@ -796,7 +816,8 @@ Status VectorIndexIVF::_saveCentroids(
 
 Status VectorIndexIVF::_updateCentroids(
     OperationContext* opCtx,
-    const std::unique_ptr<SortedDataInterface> &interface
+    const std::unique_ptr<SortedDataInterface> &interface,
+    IndexCacheFlushStats& flushStats
 ) {
     if (!(_cluster->isReady())) {
         return Status::OK();
@@ -821,8 +842,8 @@ Status VectorIndexIVF::_updateCentroids(
                     "version"_attr = savingVersion);
         return Status::OK();
     }
-    auto bulkBuilder = interface->makeBulkBuilder(opCtx, true);
-    SharedBufferFragmentBuilder pooledBuilder(KeyString::HeapBuilder::kHeapAllocatorDefaultBytes);
+    WriteUnitOfWork wunit(opCtx);
+    WriteContext writeContext(opCtx, interface);
     size_t saved = 0;
     for (size_t i = 0; i < _cluster->getNumClusters(); ++i) {
         vector_index::ClusterVersionedStats& stats = _cluster->getStats(i);
@@ -831,7 +852,7 @@ Status VectorIndexIVF::_updateCentroids(
             continue;
         }
         KeyString::PooledBuilder keyString(
-            pooledBuilder,
+            writeContext._pooledBuilder,
             KeyString::Version::kLatestVersion,
             Ordering::allAscending()
         );
@@ -845,13 +866,15 @@ Status VectorIndexIVF::_updateCentroids(
         uint64_t numPoints = stats.numPoints.load();
         keyString.appendExtraInfo(&numPoints, sizeof(numPoints));
 
-        Status status = bulkBuilder->updateKey(keyString.release());
+        Status status = writeContext._bulkBuilder->updateKey(keyString.release());
         if (!status.isOK()) {
             return status;
         }
         stats.savedVersion = saving;
         ++saved;
+        flushStats._flushedCounter.increment();
     }
+    wunit.commit();
     LOGV2_DEBUG(7000089,
                 2,
                 "Updated IVF index centroids stats",

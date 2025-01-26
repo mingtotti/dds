@@ -47,27 +47,35 @@ public:
         const CollectionPtr& collection,
         const vector_index::Vector &vec,
         const RecordId& loc,
-        const InsertDeleteOptions& options
+        const InsertDeleteOptions& options,
+        const std::unique_ptr<SortedDataInterface> &interface
     ) override;
     virtual Status insertForRebuild(
         OperationContext* opCtx,
         const vector_index::Vector &vec,
         const RecordId& loc,
-        bool replaceOnDuplicated
+        bool replaceOnDuplicated,
+        const std::unique_ptr<SortedDataInterface> &interface
     ) override;
     virtual Status optimizeForRebuild(OperationContext* opCtx) override;
+    virtual Status commitRebuild(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) override;
     virtual void remove(
         OperationContext* opCtx,
         const CollectionPtr& collection,
         const RecordId& loc,
-        const InsertDeleteOptions& options
+        const InsertDeleteOptions& options,
+        const std::unique_ptr<SortedDataInterface> &interface
     ) override;
     virtual Status update(
         OperationContext* opCtx,
         const CollectionPtr& collection,
         const vector_index::Vector &vec,
         const RecordId& loc,
-        const InsertDeleteOptions& options
+        const InsertDeleteOptions& options,
+        const std::unique_ptr<SortedDataInterface> &interface
     ) override;
 
     virtual std::unique_ptr<VectorSearchContext>
@@ -95,9 +103,12 @@ public:
         boost::optional<RecordId> id
     ) override;
 
-    virtual void flushCache(
+    virtual bool flushCache(
         OperationContext* opCtx,
-        const std::unique_ptr<SortedDataInterface> &interface
+        const std::unique_ptr<SortedDataInterface> &interface,
+        bool isMonitorClient,
+        size_t batchSize,
+        IndexCacheFlushStats& flushStats
     ) override;
     virtual void flushStats(
         OperationContext* opCtx,
@@ -133,13 +144,19 @@ public:
     virtual std::unique_ptr<IndexExtraValidateResult>
     createExtraValidateResult() const override;
 
+    virtual void close(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) override {
+    }
+
 protected:
     virtual void _truncateImpl(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
     ) override;
 
-    virtual Status _loadMetadataImpl(
+    virtual StatusWith<VectorIndexMetadataDigest> _loadMetadataImpl(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface,
         std::map<std::string, std::any>& quantizerInfo
@@ -215,7 +232,8 @@ protected:
     );
     Status _updateCentroids(
         OperationContext* opCtx,
-        const std::unique_ptr<SortedDataInterface>& interface
+        const std::unique_ptr<SortedDataInterface>& interface,
+        IndexCacheFlushStats& flushStats
     );
 
     typedef std::pair<int32_t, const void*> CentroidVector;

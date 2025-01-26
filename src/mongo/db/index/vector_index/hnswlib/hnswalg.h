@@ -22,21 +22,22 @@ typedef unsigned int linklistsizeint;
 
 class HierarchicalNSW {
  public:
-    static const tableint MAX_LABEL_OPERATION_LOCKS = 65536;
     static const unsigned char DELETE_MARK = 0x01;
+    static const unsigned char ROLLBACK_MARK = 0x02;
+
+    static const uint32_t kStorageV0 = 0;
+    static const uint32_t kStorageV1 = 1;
+    static const uint32_t kStorageCurVer = kStorageV1;
 
     // resize step 32*1024
     static const size_t kResizeStepLog2 = 15;
     static const size_t kResizeStep = 1 << kResizeStepLog2;
 
-    HNSWLabelManager& label_manager_;
-    // Locks operations with element by label value
-    std::vector<std::mutex>& label_op_locks_;
-    std::mutex& label_lookup_lock_;  // lock for label_lookup_
-    std::unordered_map<labeltype, tableint>& label_lookup_;
+    HNSWLabelManager label_manager_;
 
     size_t max_elements_{0};
     mutable std::atomic<size_t> cur_element_count_{0};  // current number of elements
+    size_t size_vector_per_element_{0};
     size_t size_data_per_element_{0};
     size_t size_links_per_element_{0};
     mutable std::atomic<size_t> num_deleted_{0};  // number of deleted elements
@@ -49,18 +50,24 @@ class HierarchicalNSW {
     double mult_{0.0}, revSize_{0.0};
     int maxlevel_{0};
 
-    std::mutex global;
+    std::mutex global_lock_;
     std::vector<std::mutex> link_list_locks_;
 
     tableint enterpoint_node_{0};
 
     size_t size_links_level0_{0};
-    size_t offsetData_{0}, offsetLevel0_{0}, label_offset_{ 0 };
+    size_t data_offset_{0}, level0_offset_{0}, label_offset_{ 0 };
     size_t create_ts_offset_{0}, deleted_ts_offset_{0};
+    size_t version_offset_{0};
+    size_t level_offset_{0};
+    size_t flag_offset_{0};
+
+    size_t links_level0_with_version_size_{0};
+    size_t links_level0_with_version_offset_{0};
 
     char **data_level0_memory_{nullptr};
     char **linkLists_{nullptr};
-    std::vector<int> element_levels_;  // keeps level of each element
+    std::vector<uint16_t> element_levels_;  // keeps level of each element
     std::vector<size_t> level_counts_;
 
     size_t data_size_{0};
@@ -78,22 +85,23 @@ class HierarchicalNSW {
     std::mutex deleted_elements_lock_;  // lock for deleted_elements
     std::unordered_set<tableint> deleted_elements_;  // contains internal ids of deleted elements
 
+    uint32_t storage_format_{0};
+    tableint duration_version_{0};
+    tableint duration_count_{0};
+    tableint current_version_{0};
 
     HierarchicalNSW(
-        HNSWLabelManager& labelManager,
         mongo::vector_index::SpaceInterface *space,
         size_t max_elements,
         size_t M = 16,
         size_t ef_construction = 200,
+        uint32_t storageFormat = kStorageCurVer,
         size_t random_seed = 100,
-        bool allow_replace_deleted = false)
-        : label_manager_(labelManager),
-          label_op_locks_(label_manager_.getLabelOpLocks()),
-          label_lookup_lock_(label_manager_.getLabelLookupLock()),
-          label_lookup_(label_manager_.getLabelLookup()),
-          link_list_locks_(max_elements),
-          element_levels_(max_elements),
-          allow_replace_deleted_(allow_replace_deleted) {
+        bool allow_replace_deleted = false
+    )
+    : label_manager_(),
+      link_list_locks_(max_elements),
+      allow_replace_deleted_(allow_replace_deleted) {
         space_ = space;
         max_elements_ = max_elements;
         num_deleted_ = 0;
@@ -105,22 +113,18 @@ class HierarchicalNSW {
             HNSWERR << "         Cap to 10000 will be applied for the rest of the processing." << std::endl;
             M_ = 10000;
         }
-        maxM_ = M_;
-        maxM0_ = M_ * 2;
         ef_construction_ = std::max(ef_construction, M_);
         ef_ = 10;
 
+        storage_format_ = storageFormat;
+        duration_version_ = 0;
+        duration_count_ = 0;
+        current_version_ = 1;
+
+        prepareMetadata();
+
         level_generator_.seed(random_seed);
         update_probability_generator_.seed(random_seed + 1);
-
-        size_links_level0_ = maxM0_ * sizeof(tableint) + sizeof(linklistsizeint);
-        // Add create_ts, deleted_ts, previous nodeID into each node
-        size_data_per_element_ = size_links_level0_ + data_size_ + sizeof(labeltype) + 2 * sizeof(timestamp);
-        offsetData_ = size_links_level0_;
-        label_offset_ = size_links_level0_ + data_size_;
-        create_ts_offset_ = label_offset_ + sizeof(labeltype);
-        deleted_ts_offset_ = create_ts_offset_ + sizeof(timestamp);
-        offsetLevel0_ = 0;
 
         data_level0_memory_ = _allocLevel0(max_elements_, size_data_per_element_);
         cur_element_count_ = 0;
@@ -132,9 +136,6 @@ class HierarchicalNSW {
         linkLists_ = (char **) malloc(sizeof(void *) * max_elements_);
         if (linkLists_ == nullptr)
             throw std::runtime_error("Not enough memory: HierarchicalNSW failed to allocate linklists");
-        size_links_per_element_ = maxM_ * sizeof(tableint) + sizeof(linklistsizeint);
-        mult_ = 1 / log(1.0 * M_);
-        revSize_ = 1.0 / mult_;
     }
 
 
@@ -143,6 +144,18 @@ class HierarchicalNSW {
     }
 
     void clear() {
+        if (linkLists_) {
+            for (tableint i = 0; i < cur_element_count_; i++) {
+                if (getLevel(i) > 0) {
+                    if (linkLists_[i]) {
+                        free(linkLists_[i]);
+                    }
+                }
+            }
+            free(linkLists_);
+        }
+        linkLists_ = nullptr;
+        element_levels_.clear();
         if (data_level0_memory_) {
             if (max_elements_ > kResizeStep) {
                 size_t seg = max_elements_ >> kResizeStepLog2;
@@ -160,19 +173,8 @@ class HierarchicalNSW {
             }
             data_level0_memory_ = nullptr;
         }
-        if (linkLists_) {
-            for (tableint i = 0; i < cur_element_count_; i++) {
-                if (element_levels_[i] > 0) {
-                    if (linkLists_[i]) {
-                        free(linkLists_[i]);
-                    }
-                }
-            }
-            free(linkLists_);
-        }
-        linkLists_ = nullptr;
         cur_element_count_ = 0;
-        element_levels_.clear();
+        current_version_ = 1;
     }
 
 
@@ -189,10 +191,33 @@ class HierarchicalNSW {
     }
 
 
+    inline HNSWLabelManager& getLabelManager() {
+        return label_manager_;
+    }
+
+
+    inline const HNSWLabelManager& getLabelManager() const {
+        return label_manager_;
+    }
+
+
     inline std::mutex& getLabelOpMutex(labeltype label) const {
-        // calculate hash
-        size_t lock_id = label & (MAX_LABEL_OPERATION_LOCKS - 1);
-        return label_op_locks_[lock_id];
+        return label_manager_.getLabelOpMutex(label);
+    }
+
+
+    inline std::mutex& getLabelLookupLock() const {
+        return label_manager_.getLabelLookupLock();
+    }
+
+
+    inline std::unordered_map<labeltype, tableint>& getLabelLookup() {
+        return label_manager_.getLabelLookup();
+    }
+
+
+    inline const std::unordered_map<labeltype, tableint>& getLabelLookup() const {
+        return label_manager_.getLabelLookup();
     }
 
 
@@ -221,12 +246,48 @@ class HierarchicalNSW {
         return (timestamp *) (get_internal_data(internal_id) + deleted_ts_offset_);
     }
 
+    inline uint8_t getFlag(tableint internal_id) const {
+        return *(uint8_t*)(get_internal_data(internal_id) + flag_offset_);
+    }
+
+    inline void resetFlag(tableint internal_id, uint8_t flag) {
+        *(uint8_t*)(get_internal_data(internal_id) + flag_offset_) = flag;
+    }
+
+    inline void setFlag(tableint internal_id, uint8_t flag) {
+        *(uint8_t*)(get_internal_data(internal_id) + flag_offset_) |= flag;
+    }
+
+    inline void unsetFlag(tableint internal_id, uint8_t flag) {
+        *(uint8_t*)(get_internal_data(internal_id) + flag_offset_) &= ~flag;
+    }
+
+    inline bool testFlag(tableint internal_id, uint8_t flag) const {
+        return (*(uint8_t*)(get_internal_data(internal_id) + flag_offset_) & flag) != 0;
+    }
+
+    inline tableint getLinkVersion(tableint internal_id) const {
+        return get_link_ver_func_(this, internal_id);
+    }
+
+    inline void setLinkVersion(tableint internal_id, tableint version) {
+        set_link_ver_func_(this, internal_id, version);
+    }
+
+    inline uint16_t getLevel(tableint internal_id) const {
+        return get_level_func_(this, internal_id);
+    }
+
+    inline void setLevel(tableint internal_id, uint16_t level) {
+        set_level_func_(this, internal_id, level);
+    }
+
     inline char *getDataByInternalId(tableint internal_id) {
-        return (get_internal_data(internal_id) + offsetData_);
+        return (get_internal_data(internal_id) + data_offset_);
     }
 
     inline const char *getDataByInternalId(tableint internal_id) const {
-        return (get_internal_data(internal_id) + offsetData_);
+        return (get_internal_data(internal_id) + data_offset_);
     }
 
     int getRandomLevel(double reverse_size) {
@@ -260,7 +321,7 @@ class HierarchicalNSW {
     }
 
     size_t getLevelCounts(size_t level) {
-        std::unique_lock<std::mutex> lock(global);
+        std::unique_lock<std::mutex> lock(global_lock_);
         if (level_counts_.empty())
             return 0;
         size_t res = 0;
@@ -268,6 +329,31 @@ class HierarchicalNSW {
             res += level_counts_[i];
         }
         return res;
+    }
+
+
+    tableint getDurationVersion() const {
+        return duration_version_;
+    }
+
+    void setDurationVersion(tableint version) {
+        duration_version_ = version;
+    }
+
+    tableint getDurationCount() const {
+        return duration_count_;
+    }
+
+    void setDurationCount(tableint count) {
+        duration_count_ = count;
+    }
+
+    tableint getCurrentVersion() const {
+        return current_version_;
+    }
+
+    void setCurrentVersion(tableint version) {
+        current_version_ = version;
     }
 
     std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst>
@@ -452,7 +538,7 @@ class HierarchicalNSW {
 
 #ifdef USE_SSE
             for (size_t j = 1; j <= size; j++) {
-                _mm_prefetch(get_internal_data(*(data + j)) + offsetData_, _MM_HINT_T0);  ////////////
+                _mm_prefetch(get_internal_data(*(data + j)) + data_offset_, _MM_HINT_T0);  ////////////
             }
 #endif
 
@@ -479,7 +565,7 @@ class HierarchicalNSW {
                         candidate_set.emplace(-dist, candidate_id);
 #ifdef USE_SSE
                         _mm_prefetch(get_internal_data(candidate_set.top().second) +
-                                        offsetLevel0_,  ///////////
+                                        level0_offset_,  ///////////
                                         _MM_HINT_T0);  ////////////////////////
 #endif
                         if (((bare_bone_search) ||
@@ -565,7 +651,7 @@ class HierarchicalNSW {
 
 
     linklistsizeint *get_linklist0(tableint internal_id) const {
-        return (linklistsizeint *) (get_internal_data(internal_id) + offsetLevel0_);
+        return (linklistsizeint *) (get_internal_data(internal_id) + level0_offset_);
     }
 
 
@@ -593,8 +679,8 @@ class HierarchicalNSW {
 
 
     inline unsigned int get_internal_links_size(tableint internal_id) const {
-        return element_levels_[internal_id] > 0 ?
-                size_links_per_element_ * element_levels_[internal_id] : 0;
+        return getLevel(internal_id) > 0 ?
+                size_links_per_element_ * getLevel(internal_id) : 0;
     }
 
 
@@ -641,31 +727,34 @@ class HierarchicalNSW {
             setListCount(ll_cur, selectedNeighbors.size());
             tableint *data = (tableint *) (ll_cur + 1);
             for (size_t idx = 0; idx < selectedNeighbors.size(); idx++) {
+                tableint selectedNeighbor = selectedNeighbors[idx];
                 if (data[idx] && !isUpdate)
                     throw std::runtime_error("Possible memory corruption");
-                if (level > element_levels_[selectedNeighbors[idx]])
+                if (level > getLevel(selectedNeighbor))
                     throw std::runtime_error("Trying to make a link on a non-existent level");
 
-                data[idx] = selectedNeighbors[idx];
+                data[idx] = selectedNeighbor;
             }
+            setLinkVersion(cur_c, current_version_);
         }
 
         for (size_t idx = 0; idx < selectedNeighbors.size(); idx++) {
-            std::unique_lock <std::mutex> lock(link_list_locks_[selectedNeighbors[idx]]);
+            tableint selectedNeighbor = selectedNeighbors[idx];
+            std::unique_lock <std::mutex> lock(link_list_locks_[selectedNeighbor]);
 
             linklistsizeint *ll_other;
             if (level == 0)
-                ll_other = get_linklist0(selectedNeighbors[idx]);
+                ll_other = get_linklist0(selectedNeighbor);
             else
-                ll_other = get_linklist(selectedNeighbors[idx], level);
+                ll_other = get_linklist(selectedNeighbor, level);
 
             size_t sz_link_list_other = getListCount(ll_other);
 
             if (sz_link_list_other > Mcurmax)
                 throw std::runtime_error("Bad value of sz_link_list_other");
-            if (selectedNeighbors[idx] == cur_c)
+            if (selectedNeighbor == cur_c)
                 throw std::runtime_error("Trying to connect an element to itself");
-            if (level > element_levels_[selectedNeighbors[idx]])
+            if (level > getLevel(selectedNeighbor))
                 throw std::runtime_error("Trying to make a link on a non-existent level");
 
             tableint *data = (tableint *) (ll_other + 1);
@@ -680,7 +769,7 @@ class HierarchicalNSW {
                 }
             }
 
-            // If cur_c is already present in the neighboring connections of `selectedNeighbors[idx]` then no need to modify any connections or run the heuristics.
+            // If cur_c is already present in the neighboring connections of `selectedNeighbor` then no need to modify any connections or run the heuristics.
             if (!is_cur_c_present) {
                 if (sz_link_list_other < Mcurmax) {
                     data[sz_link_list_other] = cur_c;
@@ -689,7 +778,7 @@ class HierarchicalNSW {
                     // finding the "weakest" element to replace it with the new one
                     float d_max = space_->calcDist(
                         vector.getRawData(),
-                        getDataByInternalId(selectedNeighbors[idx])
+                        getDataByInternalId(selectedNeighbor)
                     );
                     // Heuristic:
                     std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst> candidates;
@@ -699,7 +788,7 @@ class HierarchicalNSW {
                         candidates.emplace(
                             space_->calcDist(
                                 getDataByInternalId(data[j]),
-                                getDataByInternalId(selectedNeighbors[idx])
+                                getDataByInternalId(selectedNeighbor)
                             ),
                             data[j]
                         );
@@ -731,6 +820,7 @@ class HierarchicalNSW {
                         data[indx] = cur_c;
                     } */
                 }
+                setLinkVersion(selectedNeighbor, current_version_);
             }
         }
 
@@ -753,7 +843,9 @@ class HierarchicalNSW {
             throw std::runtime_error("Cannot resize, max element is less than the current number of elements");
         }
 
-        element_levels_.resize(new_max_elements);
+        if (storage_format_ == kStorageV0) {
+            element_levels_.resize(new_max_elements);
+        }
 
         std::vector<std::mutex>(new_max_elements).swap(link_list_locks_);
 
@@ -804,19 +896,79 @@ class HierarchicalNSW {
     }
 
 
+    void prepareMetadata() {
+        maxM_ = M_;
+        maxM0_ = M_ * 2;
+        mult_ = 1 / log(1.0 * M_);
+        revSize_ = 1.0 / mult_;
+        size_links_level0_ = maxM0_ * sizeof(tableint) + sizeof(linklistsizeint);
+        size_links_per_element_ = maxM_ * sizeof(tableint) + sizeof(linklistsizeint);
+        if (0 == storage_format_) {
+            size_vector_per_element_ =
+                data_size_ +
+                sizeof(labeltype) +
+                2 * sizeof(timestamp);
+            links_level0_with_version_size_ = size_links_level0_;
+            size_data_per_element_ =
+                links_level0_with_version_size_ +
+                size_vector_per_element_;
+            level0_offset_ = 0;
+            flag_offset_ = level0_offset_ + 2;
+            data_offset_ = size_links_level0_;
+            label_offset_ = size_links_level0_ + data_size_;
+            create_ts_offset_ = label_offset_ + sizeof(labeltype);
+            deleted_ts_offset_ = create_ts_offset_ + sizeof(timestamp);
+            version_offset_ = 0;
+            links_level0_with_version_offset_ = level0_offset_;
+            get_link_ver_func_ = getLinkVersionV0;
+            set_link_ver_func_ = setLinkVersionV0;
+            get_level_func_ = getLevelV0;
+            set_level_func_ = setLevelV0;
+            element_levels_.resize(max_elements_);
+        } else {
+            size_vector_per_element_ =
+                sizeof(uint32_t) +
+                sizeof(labeltype) +
+                data_size_;
+            links_level0_with_version_size_ =
+                sizeof(tableint) +
+                2 * sizeof(timestamp) +
+                size_links_level0_;
+            size_data_per_element_ =
+                size_vector_per_element_ +
+                links_level0_with_version_size_;
+            level_offset_ = 0;
+            flag_offset_ = level_offset_ + 2;
+            label_offset_ = level_offset_ + sizeof(uint32_t);
+            data_offset_ = label_offset_ + sizeof(labeltype);
+            version_offset_ = data_offset_ + data_size_;
+            create_ts_offset_ = version_offset_ + sizeof(tableint);
+            deleted_ts_offset_ = create_ts_offset_ + sizeof(timestamp);
+            level0_offset_ = deleted_ts_offset_ + sizeof(timestamp);
+            links_level0_with_version_offset_ = version_offset_;
+            get_link_ver_func_ = getLinkVersionV1;
+            set_link_ver_func_ = setLinkVersionV1;
+            get_level_func_ = getLevelV1;
+            set_level_func_ = setLevelV1;
+            element_levels_.clear();
+            element_levels_.shrink_to_fit();
+            current_version_ = duration_version_ + 1;
+        }
+    }
+
+
+    // post process after loading index metadata
+    void postLoadMetadata() {
+        prepareMetadata();
+    }
+
+
     void prepareLoadData() {
         data_level0_memory_ = _allocLevel0(max_elements_, size_data_per_element_);
-        size_links_per_element_ = maxM_ * sizeof(tableint) + sizeof(linklistsizeint);
-        size_links_level0_ = maxM0_ * sizeof(tableint) + sizeof(linklistsizeint);
         std::vector<std::mutex>(max_elements_).swap(link_list_locks_);
         linkLists_ = (char **) malloc(sizeof(void *) * max_elements_);
         if (linkLists_ == nullptr)
             throw std::runtime_error("Not enough memory: loadIndex failed to allocate linklists");
-        element_levels_ = std::vector<int>(max_elements_);
-        // re-calculate mult
-        mult_ = 1 / log(1.0 * M_);
-        revSize_ = 1.0 / mult_;
-        ef_ = 10;
     }
 
 
@@ -826,28 +978,28 @@ class HierarchicalNSW {
                 num_deleted_ += 1;
                 if (allow_replace_deleted_) deleted_elements_.insert(i);
             } else {
-                label_lookup_[getExternalLabel(i)] = i;
+                getLabelLookup()[getExternalLabel(i)] = i;
             }
         }
     }
 
 
-    void loadDataLevel0(tableint i, const void *data) {
+    void loadDataWithLevel0V0(tableint i, const void *data) {
         memcpy(get_internal_data(i), data, size_data_per_element_);
     }
 
 
-    void loadLinkList(tableint i, const void *data, unsigned int size) {
+    void loadLevelLinksV0(tableint i, const void *data, unsigned int size) {
         if (0 == size) {
-            element_levels_[i] = 0;
+            setLevel(i, 0);
             linkLists_[i] = nullptr;
             if (level_counts_.empty()) {
                 level_counts_.emplace_back(0);
             }
-            level_counts_[0]++;
+            ++level_counts_[0];
         } else {
             size_t curlevel = size / size_links_per_element_;
-            element_levels_[i] = curlevel;
+            setLevel(i, curlevel);
             linkLists_[i] = (char *) malloc(size);
             if (linkLists_[i] == nullptr) {
                 throw std::runtime_error("Not enough memory: loadIndex failed to allocate linklist");
@@ -856,7 +1008,43 @@ class HierarchicalNSW {
             while (level_counts_.size() <= curlevel) {
                 level_counts_.emplace_back(0);
             }
-            level_counts_[curlevel] ++;
+            ++level_counts_[curlevel];
+        }
+    }
+
+
+    void loadDataV1(tableint i, const void* data) {
+        memcpy(get_internal_data(i), data, size_vector_per_element_);
+    }
+
+
+    void loadLinkL0V1(tableint i, const void* data) {
+        memcpy(
+            get_internal_data(i) + links_level0_with_version_offset_,
+            data,
+            links_level0_with_version_size_
+        );
+    }
+
+    void loadLevelLinksV1(tableint i, const void* data) {
+        uint16_t level = getLevel(i);
+        if (0 == level) {
+            linkLists_[i] = nullptr;
+            if (level_counts_.empty()) {
+                level_counts_.emplace_back(0);
+            }
+            ++level_counts_[0];
+        } else {
+            size_t size = size_links_per_element_ * level;
+            linkLists_[i] = (char *) malloc(size);
+            if (linkLists_[i] == nullptr) {
+                throw std::runtime_error("Not enough memory: loadIndex failed to allocate linklist");
+            }
+            memcpy(linkLists_[i], data, size);
+            while (level_counts_.size() <= level) {
+                level_counts_.emplace_back(0);
+            }
+            ++level_counts_[level];
         }
     }
 
@@ -866,9 +1054,9 @@ class HierarchicalNSW {
         // lock all operations with element by label
         std::unique_lock <std::mutex> lock_label(getLabelOpMutex(label));
 
-        std::unique_lock <std::mutex> lock_table(label_lookup_lock_);
-        auto search = label_lookup_.find(label);
-        if (search == label_lookup_.end()) {
+        std::unique_lock <std::mutex> lock_table(getLabelLookupLock());
+        auto search = getLabelLookup().find(label);
+        if (search == getLabelLookup().end()) {
         // We use deleted_ts to check visibility instead of deleted mark
         // if (search == label_lookup_.end() || isDeletedTSSet(search->second)) {
             throw std::runtime_error("Label not found");
@@ -886,24 +1074,14 @@ class HierarchicalNSW {
         return data;
     }
 
-    /*
-    * Update deleted_ts to specified, does NOT really change the current graph.
-    */
+
     void setDeletedTS(tableint internalId, timestamp deleted_ts) {
         assert(internalId < cur_element_count_);
-        timestamp *ts = getDeletedTS(internalId);
-        if (0 == (*ts)) {
-            // Update deleted timestamp
-            *ts = deleted_ts;
-            num_deleted_ += 1;
-            if (allow_replace_deleted_) {
-                std::unique_lock <std::mutex> lock_deleted_elements(deleted_elements_lock_);
-                deleted_elements_.insert(internalId);
-            }
-        } else {
-            throw std::runtime_error("The requested to delete element is already deleted");
-        }
+        std::unique_lock <std::mutex> lock(link_list_locks_[internalId]);
+        _setDeletedTS(internalId, deleted_ts);
+        setLinkVersion(internalId, current_version_);
     }
+
 
     bool isDeletedTSSet(tableint internalId) const {
         timestamp *ts = getDeletedTS(internalId);
@@ -912,44 +1090,19 @@ class HierarchicalNSW {
 
     void setCreatedTS(tableint internalId, timestamp created_ts) {
         assert(internalId < cur_element_count_);
-        timestamp *ts = getCreateTS(internalId);
-        *ts = created_ts;
+        std::unique_lock <std::mutex> lock(link_list_locks_[internalId]);
+        _setCreatedTS(internalId, created_ts);
+        setLinkVersion(internalId, current_version_);
     }
-
-
-    /*
-    * Marks an element with the given label deleted, does NOT really change the current graph.
-    */
-    void markDelete(labeltype label) {
-        // lock all operations with element by label
-        std::unique_lock <std::mutex> lock_label(getLabelOpMutex(label));
-
-        std::unique_lock <std::mutex> lock_table(label_lookup_lock_);
-        auto search = label_lookup_.find(label);
-        if (search == label_lookup_.end()) {
-            throw std::runtime_error("Label not found");
-        }
-        tableint internalId = search->second;
-        lock_table.unlock();
-
-        markDeletedInternal(internalId);
-    }
-
 
     /*
     * Uses the last 16 bits of the memory for the linked list size to store the mark,
     * whereas maxM0_ has to be limited to the lower 16 bits, however, still large enough in almost all cases.
     */
-    void markDeletedInternal(tableint internalId) {
+    void markDeleted(tableint internalId) {
         assert(internalId < cur_element_count_);
         if (!isMarkedDeleted(internalId)) {
-            unsigned char *ll_cur = ((unsigned char *)get_linklist0(internalId))+2;
-            *ll_cur |= DELETE_MARK;
-            num_deleted_ += 1;
-            if (allow_replace_deleted_) {
-                std::unique_lock <std::mutex> lock_deleted_elements(deleted_elements_lock_);
-                deleted_elements_.insert(internalId);
-            }
+            setFlag(internalId, DELETE_MARK);
         } else {
             throw std::runtime_error("The requested to delete element is already deleted");
         }
@@ -957,41 +1110,12 @@ class HierarchicalNSW {
 
 
     /*
-    * Removes the deleted mark of the node, does NOT really change the current graph.
-    * 
-    * Note: the method is not safe to use when replacement of deleted elements is enabled,
-    *  because elements marked as deleted can be completely removed by addPoint
-    */
-    void unmarkDelete(labeltype label) {
-        // lock all operations with element by label
-        std::unique_lock <std::mutex> lock_label(getLabelOpMutex(label));
-
-        std::unique_lock <std::mutex> lock_table(label_lookup_lock_);
-        auto search = label_lookup_.find(label);
-        if (search == label_lookup_.end()) {
-            throw std::runtime_error("Label not found");
-        }
-        tableint internalId = search->second;
-        lock_table.unlock();
-
-        unmarkDeletedInternal(internalId);
-    }
-
-
-
-    /*
     * Remove the deleted mark of the node.
     */
-    void unmarkDeletedInternal(tableint internalId) {
+    void unmarkDeleted(tableint internalId) {
         assert(internalId < cur_element_count_);
         if (isMarkedDeleted(internalId)) {
-            unsigned char *ll_cur = ((unsigned char *)get_linklist0(internalId)) + 2;
-            *ll_cur &= ~DELETE_MARK;
-            num_deleted_ -= 1;
-            if (allow_replace_deleted_) {
-                std::unique_lock <std::mutex> lock_deleted_elements(deleted_elements_lock_);
-                deleted_elements_.erase(internalId);
-            }
+            unsetFlag(internalId, DELETE_MARK);
         } else {
             throw std::runtime_error("The requested to undelete element is not deleted");
         }
@@ -1002,8 +1126,32 @@ class HierarchicalNSW {
     * Checks the first 16 bits of the memory to see if the element is marked deleted.
     */
     bool isMarkedDeleted(tableint internalId) const {
-        unsigned char *ll_cur = ((unsigned char*)get_linklist0(internalId)) + 2;
-        return *ll_cur & DELETE_MARK;
+        return testFlag(internalId, DELETE_MARK);
+    }
+
+
+    void markRolledback(tableint internalId) {
+        assert(internalId < cur_element_count_);
+        if (!isMarkedRolledback(internalId)) {
+            setFlag(internalId, ROLLBACK_MARK);
+        } else {
+            throw std::runtime_error("The requested to rollback element is already rolledback");
+        }
+    }
+
+
+    void unmarkRolledback(tableint internalId) {
+        assert(internalId < cur_element_count_);
+        if (isMarkedRolledback(internalId)) {
+            unsetFlag(internalId, ROLLBACK_MARK);
+        } else {
+            throw std::runtime_error("The requested to unrollback element is not rolledback");
+        }
+    }
+
+
+    bool isMarkedRolledback(tableint internalId) const {
+        return testFlag(internalId, ROLLBACK_MARK);
     }
 
 
@@ -1025,16 +1173,18 @@ class HierarchicalNSW {
         const mongo::vector_index::VectorView& vector,
         labeltype label,
         bool replace_deleted = false,
-        bool replace_on_duplicated = false
+        bool replace_on_duplicated = false,
+        timestamp created_ts = kInvalidTimestamp
     ) {
-        return _addPoint(vector, label, replace_deleted, replace_on_duplicated);
+        return _addPoint(vector, label, replace_deleted, replace_on_duplicated, created_ts);
     }
 
     tableint _addPoint(
         const mongo::vector_index::VectorView& vector,
         labeltype label,
         bool replace_deleted = false,
-        bool replace_on_duplicated = false
+        bool replace_on_duplicated = false,
+        timestamp created_ts = kInvalidTimestamp
     ) {
         if ((allow_replace_deleted_ == false) && (replace_deleted == true)) {
             throw std::runtime_error("Replacement of deleted elements is disabled in constructor");
@@ -1043,7 +1193,7 @@ class HierarchicalNSW {
         // lock all operations with element by label
         std::unique_lock <std::mutex> lock_label(getLabelOpMutex(label));
         if (!replace_deleted) {
-            return addPointToLevel(vector, label, -1, replace_on_duplicated);
+            return addPointToLevel(vector, label, -1, replace_on_duplicated, created_ts);
         }
         // check if there is vacant place
         tableint internal_id_replaced;
@@ -1058,38 +1208,32 @@ class HierarchicalNSW {
         // if there is no vacant place then add or update point
         // else add point to vacant place
         if (!is_vacant_place) {
-            internal_id_replaced = addPointToLevel(vector, label, -1, replace_on_duplicated);
+            internal_id_replaced = addPointToLevel(vector, label, -1, replace_on_duplicated, created_ts);
         } else {
             // we assume that there are no concurrent operations on deleted element
             labeltype label_replaced = getExternalLabel(internal_id_replaced);
             setExternalLabel(internal_id_replaced, label);
 
-            std::unique_lock <std::mutex> lock_table(label_lookup_lock_);
-            label_lookup_.erase(label_replaced);
-            label_lookup_[label] = internal_id_replaced;
+            std::unique_lock <std::mutex> lock_table(getLabelLookupLock());
+            getLabelLookup().erase(label_replaced);
+            getLabelLookup()[label] = internal_id_replaced;
             lock_table.unlock();
-
-            // unmarkDeletedInternal(internal_id_replaced);
-            setDeletedTS(internal_id_replaced, 0);
-            updatePoint(vector, internal_id_replaced, 1.0);
+            updatePoint(vector, internal_id_replaced, 1.0, created_ts);
         }
         return internal_id_replaced;
     }
 
-    bool replacePoint(const mongo::vector_index::VectorView& vector, labeltype label) {
+    bool replacePoint(const mongo::vector_index::VectorView& vector, labeltype label, timestamp created_ts = kInvalidTimestamp) {
         // lock all operations with element by label
         std::unique_lock <std::mutex> lock_label(getLabelOpMutex(label));
 
-        std::unique_lock <std::mutex> lock_table(label_lookup_lock_);
-        auto search = label_lookup_.find(label);
-        if (search != label_lookup_.end()) {
+        std::unique_lock <std::mutex> lock_table(getLabelLookupLock());
+        auto search = getLabelLookup().find(label);
+        if (search != getLabelLookup().end()) {
             tableint existingInternalId = search->second;
             lock_table.unlock();
 
-            if (isMarkedDeleted(existingInternalId)) {
-                unmarkDeletedInternal(existingInternalId);
-            }
-            updatePoint(vector, existingInternalId, 1.0);
+            updatePoint(vector, existingInternalId, 1.0, created_ts);
             return true;
         }
 
@@ -1099,14 +1243,23 @@ class HierarchicalNSW {
     void updatePoint(
         const mongo::vector_index::VectorView& vector,
         tableint internalId,
-        float updateNeighborProbability
+        float updateNeighborProbability,
+        timestamp created_ts,
+        timestamp deleted_ts = kInvalidTimestamp,
+        uint8_t flag = 0
     ) {
         // update the feature vector associated with existing point with new vector
-        memcpy(
-            getDataByInternalId(internalId),
-            vector.getRawData(),
-            data_size_
-        );
+        {
+            std::unique_lock <std::mutex> lock(link_list_locks_[internalId]);
+            _setDeletedTS(internalId, deleted_ts);
+            _setCreatedTS(internalId, created_ts);
+            resetFlag(internalId, flag);
+            memcpy(
+                getDataByInternalId(internalId),
+                vector.getRawData(),
+                data_size_
+            );
+        }
 
         int maxLevelCopy = maxlevel_;
         tableint entryPointCopy = enterpoint_node_;
@@ -1114,7 +1267,7 @@ class HierarchicalNSW {
         if (entryPointCopy == internalId && cur_element_count_ == 1)
             return;
 
-        int elemLevel = element_levels_[internalId];
+        int elemLevel = getLevel(internalId);
         std::uniform_real_distribution<float> distribution(0.0, 1.0);
         for (int layer = 0; layer <= elemLevel; layer++) {
             std::unordered_set<tableint> sCand;
@@ -1266,6 +1419,16 @@ class HierarchicalNSW {
     }
 
 
+    void removePoint(tableint nodeID, timestamp deleted_ts) {
+        std::unique_lock <std::mutex> lock(link_list_locks_[nodeID]);
+        markDeleted(nodeID);
+        if (deleted_ts != kInvalidTimestamp) {
+            _setDeletedTS(nodeID, deleted_ts);
+            setLinkVersion(nodeID, current_version_);
+        }
+    }
+
+
     std::vector<tableint> getConnectionsWithLock(tableint internalId, int level) {
         std::unique_lock <std::mutex> lock(link_list_locks_[internalId]);
         unsigned int *data = get_linklist_at_level(internalId, level);
@@ -1290,16 +1453,19 @@ class HierarchicalNSW {
         const mongo::vector_index::VectorView& vector,
         labeltype label,
         int level,
-        bool replace_on_duplicated
+        bool replace_on_duplicated,
+        timestamp created_ts,
+        timestamp deleted_ts = kInvalidTimestamp,
+        uint8_t flag = 0
     ) {
         tableint cur_c = 0;
         {
             // Checking if the element with the same label already exists
             // if so, updating it *instead* of creating a new element.
-            std::unique_lock <std::mutex> lock_table(label_lookup_lock_);
+            std::unique_lock <std::mutex> lock_table(getLabelLookupLock());
             if (replace_on_duplicated) {
-                auto search = label_lookup_.find(label);
-                if (search != label_lookup_.end()) {
+                auto search = getLabelLookup().find(label);
+                if (search != getLabelLookup().end()) {
                     tableint existingInternalId = search->second;
                     bool needUpdate = 0 != memcmp(
                         getDataByInternalId(existingInternalId),
@@ -1308,7 +1474,7 @@ class HierarchicalNSW {
                     );
                     lock_table.unlock();
                     if (needUpdate) {
-                        updatePoint(vector, existingInternalId, 1.0);
+                        updatePoint(vector, existingInternalId, 1.0, created_ts);
                     }
                     return existingInternalId;
                 }
@@ -1320,17 +1486,18 @@ class HierarchicalNSW {
 
             cur_c = cur_element_count_;
             cur_element_count_++;
-            label_lookup_[label] = cur_c;
+            getLabelLookup()[label] = cur_c;
         }
 
         std::unique_lock <std::mutex> lock_el(link_list_locks_[cur_c]);
-        int curlevel = getRandomLevel(mult_);
-        if (level > 0)
+        int curlevel = 0;
+        if (level >= 0) {
             curlevel = level;
+        } else {
+            curlevel = getRandomLevel(mult_);
+        }
 
-        element_levels_[cur_c] = curlevel;
-
-        std::unique_lock <std::mutex> templock(global);
+        std::unique_lock <std::mutex> templock(global_lock_);
         int maxlevelcopy = maxlevel_;
         while (level_counts_.size() <= (size_t)curlevel) {
             level_counts_.emplace_back(0);
@@ -1342,17 +1509,20 @@ class HierarchicalNSW {
         tableint currObj = enterpoint_node_;
         tableint enterpoint_copy = enterpoint_node_;
 
-        memset(get_internal_data(cur_c) + offsetLevel0_, 0, size_data_per_element_);
+        setLevel(cur_c, curlevel);
+        resetFlag(cur_c, flag);
 
         // Initialisation of the data and label
         memcpy(getExternalLabeLp(cur_c), &label, sizeof(labeltype));
         memcpy(getDataByInternalId(cur_c), vector.getRawData(), data_size_);
 
         // Initialisation of the create_ts and deleted_ts
-        timestamp create_ts{0}, deleted_ts{0};
-        memcpy(getCreateTS(cur_c), &create_ts, sizeof(timestamp));
+        memcpy(getCreateTS(cur_c), &created_ts, sizeof(timestamp));
         memcpy(getDeletedTS(cur_c), &deleted_ts, sizeof(timestamp));
+        // Initialization of the version
+        setLinkVersion(cur_c, 0);
 
+        memset(get_linklist0(cur_c), 0, size_links_level0_);
         if (curlevel) {
             linkLists_[cur_c] = (char *) malloc(size_links_per_element_ * curlevel + 1);
             if (linkLists_[cur_c] == nullptr)
@@ -1425,6 +1595,46 @@ class HierarchicalNSW {
             enterpoint_node_ = cur_c;
             maxlevel_ = curlevel;
         }
+
+        return cur_c;
+    }
+
+
+    tableint reservePoint(uint8_t flag) {
+        tableint cur_c = 0;
+        {
+            std::unique_lock <std::mutex> lock_table(getLabelLookupLock());
+            if (cur_element_count_ >= max_elements_) {
+                throw resize_error(max_elements_);
+            }
+            cur_c = cur_element_count_;
+            cur_element_count_++;
+        }
+
+        std::unique_lock <std::mutex> lock_el(link_list_locks_[cur_c]);
+        int curlevel = 0;
+        {
+            std::unique_lock <std::mutex> templock(global_lock_);
+            while (level_counts_.size() <= (size_t)curlevel) {
+                level_counts_.emplace_back(0);
+            }
+            level_counts_[curlevel] ++;
+        }
+
+        setLevel(cur_c, curlevel);
+        resetFlag(cur_c, flag);
+
+        // Initialisation of the data and label
+        memset(getExternalLabeLp(cur_c), 0, sizeof(labeltype));
+        memset(getDataByInternalId(cur_c), 0, data_size_);
+
+        // Initialisation of the create_ts and deleted_ts
+        memset(getCreateTS(cur_c), 0, sizeof(timestamp));
+        memset(getDeletedTS(cur_c), 0, sizeof(timestamp));
+        // Initialization of the version
+        setLinkVersion(cur_c, current_version_);
+
+        memset(get_linklist0(cur_c), 0, size_links_level0_);
 
         return cur_c;
     }
@@ -1608,7 +1818,8 @@ class HierarchicalNSW {
         int connections_checked = 0;
         std::vector <int > inbound_connections_num(cur_element_count_, 0);
         for (size_t i = 0; i < cur_element_count_; i++) {
-            for (int l = 0; l <= element_levels_[i]; l++) {
+            uint16_t level = getLevel(i);
+            for (int l = 0; l <= level; l++) {
                 linklistsizeint *ll_cur = get_linklist_at_level(i, l);
                 int size = getListCount(ll_cur);
                 tableint *data = (tableint *) (ll_cur + 1);
@@ -1677,7 +1888,7 @@ class HierarchicalNSW {
             start_points = touched;
 
             for (tableint i = 0; i < cur_element_count_; ++i) {
-                if (element_levels_[i] >= level) {
+                if (getLevel(i) >= level) {
                     if (!visited[i]) {
                         if (level > 0) {
                             // for upper level, directly add edges since nodes num is usually small and
@@ -1816,5 +2027,78 @@ protected:
         return data_level0_memory;
     }
 
+    typedef tableint getLinkVersionFunc(const HierarchicalNSW*, tableint);
+
+    static inline tableint getLinkVersionV0(const HierarchicalNSW*, tableint) {
+        static tableint s_version = 0;
+        return s_version;
+    }
+
+    static inline tableint getLinkVersionV1(const HierarchicalNSW* index, tableint internal_id) {
+        return  *(tableint*)(index->get_internal_data(internal_id) + index->version_offset_);
+    }
+
+    getLinkVersionFunc* get_link_ver_func_ = getLinkVersionV1;
+
+    typedef void setLinkVersionFunc(HierarchicalNSW*, tableint, tableint);
+
+    static inline void setLinkVersionV0(HierarchicalNSW*, tableint, tableint) {
+    }
+
+    static inline void setLinkVersionV1(HierarchicalNSW* index, tableint internal_id, tableint version) {
+        *(tableint*)(index->get_internal_data(internal_id) + index->version_offset_) = version;
+    }
+
+    setLinkVersionFunc* set_link_ver_func_ = setLinkVersionV1;
+
+    typedef uint16_t getLevelFunc(const HierarchicalNSW*, tableint);
+
+    static inline uint16_t getLevelV0(const HierarchicalNSW* index, tableint internal_id) {
+        return index->element_levels_[internal_id];
+    }
+
+    static inline uint16_t getLevelV1(const HierarchicalNSW* index, tableint internal_id) {
+        return  *(uint16_t*)(index->get_internal_data(internal_id) + index->level_offset_);
+    }
+
+    getLevelFunc* get_level_func_ = getLevelV1;
+
+    typedef void setLevelFunc(HierarchicalNSW*, tableint, uint16_t);
+
+    static inline void setLevelV0(HierarchicalNSW* index, tableint internal_id, uint16_t level) {
+        index->element_levels_[internal_id] = level;
+    }
+
+    static inline void setLevelV1(HierarchicalNSW* index, tableint internal_id, uint16_t level) {
+        *(uint16_t*)(index->get_internal_data(internal_id) + index->level_offset_) = level;
+    }
+
+    setLevelFunc* set_level_func_ = setLevelV1;
+
+    /*
+    * Update deleted_ts to specified, does NOT really change the current graph.
+    */
+    void _setDeletedTS(tableint internalId, timestamp deleted_ts) {
+        assert(internalId < cur_element_count_);
+        timestamp *ts = getDeletedTS(internalId);
+        if (0 == (*ts)) {
+            // Update deleted timestamp
+            *ts = deleted_ts;
+            num_deleted_ += 1;
+            if (allow_replace_deleted_) {
+                std::unique_lock <std::mutex> lock_deleted_elements(deleted_elements_lock_);
+                deleted_elements_.insert(internalId);
+            }
+        } else {
+            throw std::runtime_error("The requested to delete element is already deleted");
+        }
+    }
+
+
+    void _setCreatedTS(tableint internalId, timestamp created_ts) {
+        assert(internalId < cur_element_count_);
+        timestamp *ts = getCreateTS(internalId);
+        *ts = created_ts;
+    }
 };
 }  // namespace hnswlib

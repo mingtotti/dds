@@ -55,6 +55,12 @@ public:
     void registerIndex(std::shared_ptr<const IndexCatalogEntry> index);
     void unregisterIndex(const std::string& ident);
 
+    void backgroundFlush(
+        OperationContext* opCtx,
+        Counter64& subPassCounter,
+        IndexCacheFlushStats& flushStats
+    );
+
 protected:
     std::shared_mutex _mutex;
     // ident -> catalog entry

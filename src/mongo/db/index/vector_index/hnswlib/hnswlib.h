@@ -105,15 +105,15 @@ public:
         return search->second;
     }
 
-    inline std::mutex& getLabelLookupLock() {
+    inline std::mutex& getLabelLookupLock() const {
         return label_lookup_lock;
     }
 
-    inline std::vector<std::mutex>& getLabelOpLocks() {
-        return label_op_locks_;
+    inline std::unordered_map<labeltype, tableint>& getLabelLookup() {
+        return label_lookup_;
     }
 
-    inline std::unordered_map<labeltype, tableint>& getLabelLookup() {
+    inline const std::unordered_map<labeltype, tableint>& getLabelLookup() const {
         return label_lookup_;
     }
 

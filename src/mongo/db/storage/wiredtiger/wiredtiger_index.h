@@ -277,7 +277,8 @@ public:
                                                            bool forward) const override;
 
     std::unique_ptr<SortedDataBuilderInterface> makeBulkBuilder(OperationContext* opCtx,
-                                                                bool dupsAllowed) override;
+                                                                bool dupsAllowed,
+                                                                bool bulkMode = true) override;
 
     bool unique() const override {
         return true;
@@ -329,7 +330,8 @@ public:
                                       bool isForward = true) const override;
 
     std::unique_ptr<SortedDataBuilderInterface> makeBulkBuilder(OperationContext* opCtx,
-                                                                bool dupsAllowed) override;
+                                                                bool dupsAllowed,
+                                                                bool bulkMode = true) override;
 
     bool unique() const override {
         return true;
@@ -381,7 +383,8 @@ public:
                                                            bool forward) const override;
 
     std::unique_ptr<SortedDataBuilderInterface> makeBulkBuilder(OperationContext* opCtx,
-                                                                bool dupsAllowed) override;
+                                                                bool dupsAllowed,
+                                                                bool bulkMode = true) override;
 
     bool unique() const override {
         return false;
@@ -423,7 +426,8 @@ public:
                                                            bool forward) const override;
 
     std::unique_ptr<SortedDataBuilderInterface> makeBulkBuilder(OperationContext* opCtx,
-                                                                bool dupsAllowed) override;
+                                                                bool dupsAllowed,
+                                                                bool bulkMode = true) override;
 
     virtual Status insert(OperationContext* opCtx,
                           const KeyString::Value& keyString,

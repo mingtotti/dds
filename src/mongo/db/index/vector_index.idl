@@ -49,6 +49,31 @@ server_parameters:
     description: 'The buffer size for vector index training'
     set_at: [ startup, runtime ]
 
+  vectorIndexMonitorEnabled:
+    description: "Enable the vector index monitor."
+    set_at: [ startup, runtime ]
+    cpp_vartype: AtomicWord<bool>
+    cpp_varname: gVectorIndexMonitorEnabled
+    default: true
+
+  vectorIndexMonitorSleepSecs:
+    description: "Period of vector index monitor thread."
+    set_at: [ startup, runtime ]
+    cpp_vartype: AtomicWord<int>
+    cpp_varname: gVectorIndexMonitorSleepSecs
+    default: 60
+    validator:
+      gt: 0
+
+  vectorIndexMonitorBatchSize:
+    description: "Batch size for vector index monitor thread."
+    set_at: [ startup, runtime ]
+    cpp_vartype: AtomicWord<int>
+    cpp_varname: gVectorIndexMonitorBatchSize
+    default: 10000
+    validator:
+      gte: 0
+
   internalVectorHardwareSupport:
     description: 'The expected hardware support for vector index'
     set_at: startup

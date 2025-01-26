@@ -84,8 +84,11 @@ public:
      * @param dupsAllowed true if duplicate keys are allowed, and false
      *        otherwise
      */
-    virtual std::unique_ptr<SortedDataBuilderInterface> makeBulkBuilder(OperationContext* opCtx,
-                                                                        bool dupsAllowed) = 0;
+    virtual std::unique_ptr<SortedDataBuilderInterface> makeBulkBuilder(
+        OperationContext* opCtx,
+        bool dupsAllowed,
+        bool bulkMode = true
+    ) = 0;
 
     /**
      * Inserts the given key into the index, which must have a RecordId appended to the end. Returns

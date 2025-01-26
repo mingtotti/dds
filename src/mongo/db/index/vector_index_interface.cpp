@@ -175,24 +175,25 @@ VectorIndexInterface::VectorIndexInterface(const IndexCatalogEntry* entry,
     uassert(ErrorCodes::InternalError, "Failed to create similarity space", _space);
 }
 
-Status VectorIndexInterface::loadMetadata(
+StatusWith<VectorIndexInterface::VectorIndexMetadataDigest>
+VectorIndexInterface::loadMetadata(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface>& interface
 ) {
     _metadataReady = false;
     std::map<std::string, std::any> quantizerInfo;
-    auto res = _loadMetadataImpl(opCtx, interface, quantizerInfo);
-    if (!res.isOK()) {
-        return res;
+    auto indexRes = _loadMetadataImpl(opCtx, interface, quantizerInfo);
+    if (!indexRes.isOK()) {
+        return indexRes.getStatus();
     }
     if (_quantizer) {
-        res = _quantizer->loadMetadata(opCtx, interface, quantizerInfo);
-        if (!res.isOK()) {
-            return res;
+        auto quantizerRes = _quantizer->loadMetadata(opCtx, interface, quantizerInfo);
+        if (!quantizerRes.isOK()) {
+            return quantizerRes;
         }
     }
     _metadataReady = true;
-    return Status::OK();
+    return indexRes;
 }
 
 void VectorIndexInterface::truncate(

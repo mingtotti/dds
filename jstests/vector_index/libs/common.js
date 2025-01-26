@@ -359,6 +359,39 @@ function waitBuildDone(coll, indexName, timeout) {
     }
 }
 
+function waitHNSWBuildStart(coll, indexName, expectedRecords, timeout) {
+    var waitTime = timeout;
+    while (waitTime > 0 || timeout < 0) {
+        var res = coll.aggregate([
+            {
+                $indexStats: {}
+            },
+            {
+                $match: {
+                    name: indexName
+                }
+            }
+        ]).toArray();
+        if (res.length == 0) {
+            sleep(1000);
+            if (timeout > 0) {
+                waitTime -= 1;
+                assert(waitTime > 0, "Index build starting timeout");
+            }
+            continue;
+        }
+        if (res[0]["hnswStats"]["totalRecords"] < expectedRecords) {
+            sleep(1000);
+            if (timeout > 0) {
+                waitTime -= 1;
+                assert(waitTime > 0, "Index build started with expected records timeout");
+            }
+            continue;
+        }
+        break;
+    }
+}
+
 function testIVFStats(coll, indexName, expectedRecords, expectedNlist) {
     var res = coll.aggregate([
         {
@@ -384,7 +417,7 @@ function testIVFStats(coll, indexName, expectedRecords, expectedNlist) {
     );
 }
 
-function testHNSWStats(coll, indexName, expectedRecords) {
+function testHNSWStats(coll, indexName, expectedRecords, ohterExepected, storageFormat) {
     var res = coll.aggregate([
         {
             $indexStats: {}
@@ -403,6 +436,21 @@ function testHNSWStats(coll, indexName, expectedRecords) {
         res[0]["hnswStats"]["totalRecords"] == expectedRecords,
         "collection: " + coll.getName() + " index: " + indexName + " totalRecords: " + res[0]["hnswStats"]["totalRecords"] + " result: " + tojson(res)
     );
+    if (ohterExepected != null) {
+        // for each key in otherExpected, check if the value is equal to the value in the stats
+        for (var key in ohterExepected) {
+            assert(
+                res[0]["hnswStats"][key] == ohterExepected[key],
+                "collection: " + coll.getName() + " index: " + indexName + " " + key + ": " + res[0]["hnswStats"][key] + " result: " + tojson(res)
+            );
+        }
+    }
+    if (storageFormat != null) {
+        assert(
+            res[0]["hnswStats"]["storageInfo"]["storageFormat"] == storageFormat,
+            "collection: " + coll.getName() + " index: " + indexName + " storageFormat: " + res[0]["hnswStats"]["storageInfo"]["storageFormat"] + " result: " + tojson(res)
+        );
+    }
 }
 
 function testHNSWResizeStats(coll, indexName, expectedRecords, expectedCapacity, expectedDeleted) {
@@ -459,7 +507,10 @@ function testPQStats(coll, indexName, segments, clusters) {
     );
 }
 
-function testForNode(node, testName, vecTypes, records, clusters, pqSegments, pqClusters) {
+function testForNode(
+    node, testName, vecTypes, records, clusters, pqSegments, pqClusters,
+    hnswOtherExpected, hnswStorageFormat
+) {
     var db = node.getDB(testName)
     var coll = []
     for (let vecType of vecTypes) {
@@ -487,10 +538,10 @@ function testForNode(node, testName, vecTypes, records, clusters, pqSegments, pq
                 limit: 10
             }
         }])
-        assert(res.toArray().length == 10);
+        assert(res.toArray().length == 10, c.getName() + " length " + res.toArray().length);
         // test stats
         if (c.getName().includes("hnsw")) {
-            testHNSWStats(c, "a", records);
+            testHNSWStats(c, "a", records, hnswOtherExpected, hnswStorageFormat);
         }
         if (c.getName().includes("ivf")) {
             testIVFStats(c, "a", records, clusters);

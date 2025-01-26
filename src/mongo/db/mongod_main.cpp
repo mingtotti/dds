@@ -90,6 +90,7 @@
 #include "mongo/db/global_settings.h"
 #include "mongo/db/index_builds_coordinator_mongod.h"
 #include "mongo/db/index_names.h"
+#include "mongo/db/index/vector_index_monitor.h"
 #include "mongo/db/initialize_server_global_state.h"
 #include "mongo/db/initialize_snmp.h"
 #include "mongo/db/internal_transactions_reap_service.h"
@@ -859,6 +860,7 @@ ExitCode _initAndListen(ServiceContext* serviceContext, int listenPort) {
         } else {
             startTTLMonitor(serviceContext);
         }
+        startVectorIndexMonitor(serviceContext);
 
         if (replSettings.usingReplSets() || !gInternalValidateFeaturesAsPrimary) {
             serverGlobalParams.validateFeaturesAsPrimary.store(false);
@@ -1697,6 +1699,16 @@ void shutdownTask(const ShutdownTaskArgs& shutdownArgs) {
                                                   &shutdownTimeElapsedBuilder);
         LOGV2(4784927, "Shutting down the HealthLog");
         healthLog->shutdown();
+    }
+
+    {
+        TimeElapsedBuilderScopedTimer scopedTimer(
+            serviceContext->getFastClockSource(),
+            "Shut down the vector index monitor",
+            &shutdownTimeElapsedBuilder
+        );
+        LOGV2(7000317, "Shutting down the vector index monitor");
+        shutdownVectorIndexMonitor(serviceContext);
     }
 
     {

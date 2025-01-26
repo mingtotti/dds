@@ -835,18 +835,32 @@ RecordId WiredTigerIndex::_decodeRecordIdAtEnd(const void* buffer, size_t size) 
  */
 class WiredTigerIndex::BulkBuilder : public SortedDataBuilderInterface {
 public:
-    BulkBuilder(WiredTigerIndex* idx, OperationContext* opCtx)
+    BulkBuilder(WiredTigerIndex* idx, OperationContext* opCtx, bool bulkMode = true)
         : _ordering(idx->_ordering),
           _opCtx(opCtx),
           _session(WiredTigerRecoveryUnit::get(_opCtx)->getSessionCache()->getSession()),
-          _cursor(openBulkCursor(idx)) {}
+          _cursor(openBulkCursor(idx, bulkMode)) {}
 
     ~BulkBuilder() {
         _cursor->close(_cursor);
     }
 
 protected:
-    WT_CURSOR* openBulkCursor(WiredTigerIndex* idx) {
+    WT_CURSOR* openBulkCursor(WiredTigerIndex* idx, bool bulkMode) {
+        if (!bulkMode) {
+            WT_CURSOR* cursor;
+            WT_SESSION* session;
+            if (_opCtx->recoveryUnit()->isActive()) {
+                session = WiredTigerRecoveryUnit::get(_opCtx)->getSession()->getSession();
+            } else {
+                session = _session->getSession();
+            }
+            invariantWTOK(
+                session->open_cursor(session, idx->uri().c_str(), nullptr, nullptr, &cursor),
+                session
+            );
+            return cursor;
+        }
         // Open cursors can cause bulk open_cursor to fail with EBUSY.
         // TODO any other cases that could cause EBUSY?
         WiredTigerSession* outerSession = WiredTigerRecoveryUnit::get(_opCtx)->getSession();
@@ -892,8 +906,8 @@ protected:
  */
 class WiredTigerIndex::StandardBulkBuilder : public BulkBuilder {
 public:
-    StandardBulkBuilder(WiredTigerIndex* idx, OperationContext* opCtx)
-        : BulkBuilder(idx, opCtx), _idx(idx) {}
+    StandardBulkBuilder(WiredTigerIndex* idx, OperationContext* opCtx, bool bulkMode = true)
+        : BulkBuilder(idx, opCtx, bulkMode), _idx(idx) {}
 
     Status addKey(const KeyString::Value& keyString) override {
         dassertRecordIdAtEnd(keyString, _idx->rsKeyFormat());
@@ -1044,7 +1058,7 @@ private:
 };
 
 std::unique_ptr<SortedDataBuilderInterface> WiredTigerIdIndex::makeBulkBuilder(
-    OperationContext* opCtx, bool dupsAllowed) {
+    OperationContext* opCtx, bool dupsAllowed, bool bulkMode) {
     // Duplicates are not actually allowed on the _id index, however we accept the parameter
     // regardless.
     return std::make_unique<IdBulkBuilder>(this, opCtx);
@@ -1666,7 +1680,7 @@ std::unique_ptr<SortedDataInterface::Cursor> WiredTigerIndexUnique::newCursor(
 }
 
 std::unique_ptr<SortedDataBuilderInterface> WiredTigerIndexUnique::makeBulkBuilder(
-    OperationContext* opCtx, bool dupsAllowed) {
+    OperationContext* opCtx, bool dupsAllowed, bool bulkMode) {
     return std::make_unique<UniqueBulkBuilder>(this, opCtx, dupsAllowed);
 }
 
@@ -2053,7 +2067,7 @@ std::unique_ptr<SortedDataInterface::Cursor> WiredTigerIndexStandard::newCursor(
 }
 
 std::unique_ptr<SortedDataBuilderInterface> WiredTigerIndexStandard::makeBulkBuilder(
-    OperationContext* opCtx, bool dupsAllowed) {
+    OperationContext* opCtx, bool dupsAllowed, bool bulkMode) {
     // We aren't unique so dups better be allowed.
     invariant(dupsAllowed);
     return std::make_unique<StandardBulkBuilder>(this, opCtx);
@@ -2121,8 +2135,8 @@ void WiredTigerIndexStandard::_unindex(OperationContext* opCtx,
 
 class WiredTigerIndex::VectorBulkBuilder : public WiredTigerIndex::StandardBulkBuilder {
 public:
-    VectorBulkBuilder(WiredTigerIndex* idx, OperationContext* opCtx)
-        : StandardBulkBuilder(idx, opCtx) {}
+    VectorBulkBuilder(WiredTigerIndex* idx, OperationContext* opCtx, bool bulkMode)
+        : StandardBulkBuilder(idx, opCtx, bulkMode) {}
 
     Status addKey(const KeyString::Value& keyString) override {
         // Can't use WiredTigerCursor since we aren't using the cache.
@@ -2225,10 +2239,10 @@ std::unique_ptr<SortedDataInterface::Cursor> WiredTigerIndexVector::newCursor(
 }
 
 std::unique_ptr<SortedDataBuilderInterface> WiredTigerIndexVector::makeBulkBuilder(
-    OperationContext* opCtx, bool dupsAllowed) {
+    OperationContext* opCtx, bool dupsAllowed, bool bulkMode) {
     // We aren't unique so dups better be allowed.
     invariant(dupsAllowed);
-    return std::make_unique<VectorBulkBuilder>(this, opCtx);
+    return std::make_unique<VectorBulkBuilder>(this, opCtx, bulkMode);
 }
 
 Status WiredTigerIndexVector::_insert(OperationContext* opCtx,

@@ -248,11 +248,11 @@ public:
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface>& interface
     ) const override {
-        auto bulkBuilder = interface->makeBulkBuilder(opCtx, true);
-        SharedBufferFragmentBuilder pooledBuilder(KeyString::HeapBuilder::kHeapAllocatorDefaultBytes);
+        WriteUnitOfWork wunit(opCtx);
+        VectorIndexInterface::WriteContext writeContext(opCtx, interface);
         for (size_t i = 0; i < _centroids; ++i) {
             KeyString::PooledBuilder keyString(
-                pooledBuilder,
+                writeContext._pooledBuilder,
                 KeyString::Version::kLatestVersion,
                 Ordering::allAscending()
             );
@@ -267,11 +267,12 @@ public:
                     clusterPtr->getCentroidSize()
                 );
             }
-            Status status = bulkBuilder->addKey(keyString.release());
+            Status status = writeContext._bulkBuilder->addKey(keyString.release());
             if (!status.isOK()) {
                 return status;
             }
         }
+        wunit.commit();
         std::map<std::string, std::any> info;
         info["segments"] = std::to_string(_segments);
         info["nlist"] = std::to_string(_centroids);

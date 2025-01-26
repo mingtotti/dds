@@ -54,6 +54,10 @@ struct UpdateTicket;
 struct InsertDeleteOptions;
 class SortedDataIndexAccessMethod;
 
+struct IndexCacheFlushStats {
+    Counter64 _flushedCounter;
+};
+
 /**
  * An IndexAccessMethod is the interface through which all the mutation, lookup, and
  * traversal of index entries is done. The class is designed so that the underlying index
@@ -82,7 +86,13 @@ public:
     virtual Status onRecovery(OperationContext* opCtx,
                               const Collection* coll,
                               bool fromUnclean) { return Status::OK(); }
-    virtual void onFlush(OperationContext* opCtx) {}
+    virtual bool onFlush(
+        OperationContext* opCtx,
+        bool isMonitorClient,
+        IndexCacheFlushStats& flushStats
+    ) {
+        return true;
+    }
     virtual void onBackup(OperationContext* opCtx) {}
     virtual void onCheckpoint(OperationContext* opCtx) {}
     virtual bool needCache() const {

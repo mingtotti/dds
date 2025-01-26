@@ -59,6 +59,7 @@ namespace mongo {
 
 namespace {
 MONGO_FAIL_POINT_DEFINE(buildingVectorIndex);
+MONGO_FAIL_POINT_DEFINE(hangDuringRebuildVectorIndex);
 }
 
 
@@ -153,7 +154,9 @@ VectorAccessMethod::~VectorAccessMethod() {
 }
 
 void VectorAccessMethod::onClose(OperationContext* opCtx) {
-    _index->flushCache(opCtx, _newInterface);
+    IndexCacheFlushStats stats;
+    _index->flushCache(opCtx, _newInterface, false, 0, stats);
+    _index->close(opCtx, _newInterface);
     SortedDataIndexAccessMethod::onClose(opCtx);
 }
 
@@ -167,39 +170,52 @@ Status VectorAccessMethod::onRecovery(OperationContext* opCtx,
     if (!_index->needRecoveryCache()) {
         return Status::OK();
     }
-    Status res = _index->loadMetadata(opCtx, _newInterface);
-    if (!res.isOK()) {
+    auto digestRes = _index->loadMetadata(opCtx, _newInterface);
+    if (!digestRes.isOK()) {
         LOGV2_WARNING(7000052,
                       "Failed to load index metadata",
                       "namespace"_attr = ns,
                       "index"_attr = indexName,
-                      "status"_attr = res);
+                      "status"_attr = digestRes.getStatus());
         if (_index->needCacheConsist()) {
             needRebuild = true;
         } else {
             needTruncate = true;
         }
     } else if (_index->needCacheConsist()) {
-        Timestamp savedPoint(_index->getLoadedTimestamp());
-        auto storageInterface = repl::StorageInterface::get(opCtx->getServiceContext());
-        auto recoveryPoint = storageInterface->getRecoveryTimestamp(opCtx->getServiceContext());
-        LOGV2_INFO(7000060,
-                   "Check rebuld index by timestamp",
-                   "namespace"_attr = ns,
-                   "index"_attr = indexName,
-                   "saved oplog timestamp"_attr = savedPoint,
-                   "current oplog timestamp"_attr = recoveryPoint);
-        if (!recoveryPoint) {
-            // no recovery timestamp
-            needRebuild = fromUnclean;
-        } else if (savedPoint != recoveryPoint) {
-            // will replay from recovery point, so if save point >= recovery
-            // point, the index is valid
-            if (savedPoint < recoveryPoint) {
-                needRebuild = true;
-            } else if (savedPoint > recoveryPoint) {
+        const auto& digest = digestRes.getValue();
+        if (!digest._hasDurability) {
+            const Timestamp& savedPoint = digest._savedPoint;
+            auto storageInterface = repl::StorageInterface::get(opCtx->getServiceContext());
+            auto recoveryPoint = storageInterface->getRecoveryTimestamp(opCtx->getServiceContext());
+            LOGV2_INFO(
+                7000060,
+                "Check rebuld index by timestamp",
+                "namespace"_attr = ns,
+                "index"_attr = indexName,
+                "saved oplog timestamp"_attr = savedPoint,
+                "current oplog timestamp"_attr = recoveryPoint
+            );
+            if (!recoveryPoint) {
+                // no recovery timestamp
                 needRebuild = fromUnclean;
+            } else if (savedPoint != recoveryPoint) {
+                // will replay from recovery point, so if save point >= recovery
+                // point, the index is valid
+                if (savedPoint < recoveryPoint) {
+                    needRebuild = true;
+                } else if (savedPoint > recoveryPoint) {
+                    needRebuild = fromUnclean;
+                }
             }
+        } else {
+            LOGV2_INFO(
+                7000303,
+               "Check rebuld index with durability",
+               "namespace"_attr = ns,
+               "index"_attr = indexName,
+               "hasDurability"_attr = digest._hasDurability
+            );
         }
     }
     BSONObj def = _definition.toBSON();
@@ -261,16 +277,23 @@ Status VectorAccessMethod::onRecovery(OperationContext* opCtx,
     return SortedDataIndexAccessMethod::onRecovery(opCtx, coll, needRebuild);
 }
 
-void VectorAccessMethod::onFlush(OperationContext* opCtx) {
+bool VectorAccessMethod::onFlush(
+    OperationContext* opCtx,
+    bool isMonitorClient,
+    IndexCacheFlushStats& flushStats
+) {
     if (_index->isMetadataReady()) {
-        _index->flushCache(opCtx, _newInterface);
+        size_t batchSize =
+            isMonitorClient ? gVectorIndexMonitorBatchSize.load() : 0;
+        return _index->flushCache(opCtx, _newInterface, isMonitorClient, batchSize, flushStats);
     }
-    SortedDataIndexAccessMethod::onFlush(opCtx);
+    return true;
 }
 
 void VectorAccessMethod::onBackup(OperationContext* opCtx) {
     if (_index->isMetadataReady()) {
-        _index->flushCache(opCtx, _newInterface);
+        IndexCacheFlushStats stats;
+        _index->flushCache(opCtx, _newInterface, false, 0, stats);
     }
     SortedDataIndexAccessMethod::onBackup(opCtx);
 }
@@ -377,7 +400,8 @@ Status VectorAccessMethod::_onInsert(
             }
             return status;
         }
-        return _index->insert(opCtx, collection, data.getValue(), loc, options);
+        return _index->insert(
+            opCtx, collection, data.getValue(), loc, options, _newInterface);
     }
     return Status::OK();
 }
@@ -394,7 +418,7 @@ void VectorAccessMethod::_onRemove(OperationContext* opCtx,
             return;
         }
         // try remove the record anyway
-        _index->remove(opCtx, collection, loc, options);
+        _index->remove(opCtx, collection, loc, options, _newInterface);
     }
 }
 
@@ -410,12 +434,13 @@ Status VectorAccessMethod::_onUpdate(OperationContext* opCtx,
         auto newDocVector = _index->generateVector(newDoc);
         if (oldDocStatus.isOK() && newDocVector.isOK()) {
             // Update vector index record
-            status = _index->update(opCtx, collection, newDocVector.getValue(), loc, options);
+            status = _index->update(
+                opCtx, collection, newDocVector.getValue(), loc, options, _newInterface);
         } else if (oldDocStatus.isOK() && !newDocVector.isOK()) {
             status = newDocVector.getStatus();
             if (status.code() == ErrorCodes::TypeMismatch) {
                 // Remove the old vector index record
-                _index->remove(opCtx, collection, loc, options);
+                _index->remove(opCtx, collection, loc, options, _newInterface);
                 status = Status::OK();
             } else {
                 status = newDocVector.getStatus();
@@ -423,7 +448,8 @@ Status VectorAccessMethod::_onUpdate(OperationContext* opCtx,
         } else if (!oldDocStatus.isOK() && newDocVector.isOK()) {
             if (oldDocStatus.code() == ErrorCodes::TypeMismatch) {
                 // Insert the vector index record for new doc
-                status = _index->insert(opCtx, collection, newDocVector.getValue(), loc, options);
+                status = _index->insert(
+                    opCtx, collection, newDocVector.getValue(), loc, options, _newInterface);
             } else {
                 // we should report error
                 status = oldDocStatus;
@@ -498,7 +524,8 @@ Status VectorAccessMethod::insertForRebuild(OperationContext* opCtx,
         }
         return status;
     }
-    return _index->insertForRebuild(opCtx, data.getValue(), loc, replaceOnDuplicated);
+    return _index->insertForRebuild(
+        opCtx, data.getValue(), loc, replaceOnDuplicated, _newInterface);
 }
 
 Status VectorAccessMethod::optimizeForRebuild(OperationContext* opCtx) {
@@ -507,6 +534,10 @@ Status VectorAccessMethod::optimizeForRebuild(OperationContext* opCtx) {
     MallocExtension::instance()->ReleaseFreeMemory();
 #endif
     return res;
+}
+
+Status VectorAccessMethod::commitRebuild(OperationContext* opCtx) {
+    return _index->commitRebuild(opCtx, _newInterface);
 }
 
 std::unique_ptr<IndexAccessMethod::BulkBuilder>
@@ -612,6 +643,7 @@ Status VectorAccessMethod::BulkBuilderImpl::insert(OperationContext* opCtx,
         // too many unfinished jobs, wait for a while
         (void)_threadPool.waitForIdle(kWaitRunningInsert, kWaitJobSec);
     }
+    hangDuringRebuildVectorIndex.pauseWhileSet(opCtx);
     _threadPool.schedule([
         this,
         recordData = std::move(record),
@@ -625,6 +657,11 @@ Status VectorAccessMethod::BulkBuilderImpl::insert(OperationContext* opCtx,
             return;
         }
         auto opCtx = Client::getCurrent()->getOperationContext();
+        ServiceContext::UniqueOperationContext opCtxPtr;
+        if (!opCtx) {
+            opCtxPtr = cc().makeOperationContext();
+            opCtx = opCtxPtr.get();
+        }
         status = _iam->insertForRebuild(opCtx, recordData, recordID, _replaceOnDuplicated);
         if (!status.isOK()) {
             std::unique_lock<std::mutex> lock(_statusMutex);
@@ -678,7 +715,10 @@ Status VectorAccessMethod::BulkBuilderImpl::commit(OperationContext* opCtx) {
     if (!status.isOK()) {
         return status;
     }
-    _iam->onFlush(opCtx);
+    status = _iam->commitRebuild(opCtx);
+    if (!status.isOK()) {
+        return status;
+    }
     return Status::OK();
 }
 

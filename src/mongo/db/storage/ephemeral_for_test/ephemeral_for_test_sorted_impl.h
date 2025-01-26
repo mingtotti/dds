@@ -126,7 +126,8 @@ public:
                               const IndexDescriptor* desc);
     SortedDataInterfaceUnique(const Ordering& ordering, StringData ident);
     std::unique_ptr<SortedDataBuilderInterface> makeBulkBuilder(OperationContext* opCtx,
-                                                                bool dupsAllowed) override;
+                                                                bool dupsAllowed,
+                                                                bool bulkMode = true) override;
     Status insert(OperationContext* opCtx,
                   const KeyString::Value& keyString,
                   bool dupsAllowed) override;
@@ -155,7 +156,8 @@ public:
                                 const IndexDescriptor* desc);
     SortedDataInterfaceStandard(const Ordering& ordering, StringData ident);
     std::unique_ptr<SortedDataBuilderInterface> makeBulkBuilder(OperationContext* opCtx,
-                                                                bool dupsAllowed) override;
+                                                                bool dupsAllowed,
+                                                                bool bulkMode = true) override;
     Status insert(OperationContext* opCtx,
                   const KeyString::Value& keyString,
                   bool dupsAllowed) override;

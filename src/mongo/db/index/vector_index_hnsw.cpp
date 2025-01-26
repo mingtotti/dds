@@ -37,6 +37,7 @@
 
 #include "mongo/db/index/vector_index/space/space_interface.h"
 #include "mongo/db/index/vector_access_method.h"
+#include "mongo/db/index/vector_index_gen.h"
 #include "mongo/db/storage/kv/kv_engine.h"
 #include "mongo/db/repl/replication_coordinator.h"
 #include "mongo/logv2/log.h"
@@ -51,6 +52,7 @@ MONGO_FAIL_POINT_DEFINE(afterRemoveHNSWVectorIndex);
 MONGO_FAIL_POINT_DEFINE(afterUpdateHNSWVectorIndex);
 MONGO_FAIL_POINT_DEFINE(crashAfterPrepareRebuildHNSW);
 MONGO_FAIL_POINT_DEFINE(crashDuringRebuildHNSW);
+MONGO_FAIL_POINT_DEFINE(useHNSWStorageFormat0);
 
 struct ChangeForOneIndex {
     VectorIndexHNSW::HNSWNodeIDSet _createdNodeIDSet;
@@ -60,6 +62,10 @@ struct ChangeForOneIndex {
 
 static const std::string kOplogTimestamp = "oplog_timestamp";
 static const std::string kInnerVersion = "inner_version";
+static const std::string kStorageInfo = "duration_info";
+static const std::string kStorageFormat = "storage_format";
+static const std::string kDurationVersion = "duration_version";
+static const std::string kDurationCount = "duration_count";
 static const std::string kHNSWExtraInfoField = "hnsw";
 static const std::string kOffsetLevel0 = "offset_level_0";
 static const std::string kMaxElements = "max_elements";
@@ -75,18 +81,21 @@ static const std::string kM = "m";
 static const std::string kMult = "mult";
 static const std::string kEfConstruction = "ef_construction";
 
+static const int32_t kVectorPrefixKey = 0;
+static const int32_t kLinksPrefixKey = 1;
+
 static const VectorIndexHNSW::HNSWNodeIDSet kEmptyNodeIDSet;
 static const ChangeForOneIndex kEmptyChange;
 
 inline std::map<std::string, std::any>
 buildIndexMetadata(std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index) {
     std::map<std::string, std::any> hnswExtraInfo;
-    hnswExtraInfo[kOffsetLevel0] = std::to_string(index->offsetLevel0_);
+    hnswExtraInfo[kOffsetLevel0] = std::to_string(index->level0_offset_);
     hnswExtraInfo[kMaxElements] = std::to_string(index->max_elements_);
     hnswExtraInfo[kCurElementCount] = std::to_string(index->cur_element_count_);
     hnswExtraInfo[kSizeDataPerElement] = std::to_string(index->size_data_per_element_);
     hnswExtraInfo[kLabelOffset] = std::to_string(index->label_offset_);
-    hnswExtraInfo[kOffsetData] = std::to_string(index->offsetData_);
+    hnswExtraInfo[kOffsetData] = std::to_string(index->data_offset_);
     hnswExtraInfo[kMaxLevel] = std::to_string(index->maxlevel_);
     hnswExtraInfo[kEnterpointNode] = std::to_string(index->enterpoint_node_);
     hnswExtraInfo[kMaxM] = std::to_string(index->maxM_);
@@ -95,54 +104,6 @@ buildIndexMetadata(std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index) {
     hnswExtraInfo[kMult] = std::to_string(index->mult_);
     hnswExtraInfo[kEfConstruction] = std::to_string(index->ef_construction_);
     return hnswExtraInfo;
-}
-
-inline void
-saveIndexData(std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index,
-              std::unique_ptr<SortedDataBuilderInterface>& bulkBuilder,
-              SharedBufferFragmentBuilder& pooledBuilder) {
-    for (size_t j = 0; j < index->getCurrentElementCount(); ++j) {
-        KeyString::PooledBuilder keyBuilder(pooledBuilder,
-                                            KeyString::Version::kLatestVersion,
-                                            Ordering::allAscending());
-        RecordId recordID(index->getExternalLabel(j));
-        size_t nodeID = j;
-        keyBuilder.appendNumberLong(nodeID);
-        keyBuilder.appendRecordId(recordID);
-        keyBuilder.appendExtraInfo(index->get_internal_data(j),
-                                   index->size_data_per_element_);
-        unsigned int linkListSize = index->get_internal_links_size(j);
-        keyBuilder.appendExtraInfo((void*)&linkListSize, sizeof(unsigned int));
-        if (linkListSize > 0) {
-            keyBuilder.appendExtraInfo(index->get_internal_links(j), linkListSize);
-        }
-        (void)bulkBuilder->addKey(keyBuilder.release());
-    }
-}
-
-inline void
-buildIndexStats(BSONObjBuilder& builder,
-                std::unique_ptr<VectorIndexHNSW::HNSWIndex>& index) {
-    builder.append("totalRecords",
-                   (long long) index->getCurrentElementCount());
-    builder.append("capacity",
-                   (long long) index->getMaxElements());
-    builder.append("markedDeletedRecords",
-                   (long long) index->getDeletedCount());
-    int maxLevel = index->getMaxLevel();
-    builder.append("maxLevel", (long long)(maxLevel > 0 ? maxLevel : 0));
-    builder.append("recordSize", (long long)index->getElementMemorySize());
-    builder.append("maxLevel0RecordsSize", (long long)index->getLevel0MemorySize());
-    if (maxLevel > 0) {
-        BSONArrayBuilder levelBuilder(builder.subarrayStart("levels"));
-        for (int i = 0; i <= maxLevel; ++i) {
-            BSONObjBuilder levelObjBuilder(levelBuilder.subobjStart());
-            levelObjBuilder.append("level", (long long)i);
-            levelObjBuilder.append("records", (long long)index->getLevelCounts(i));
-            levelObjBuilder.doneFast();
-        }
-        levelBuilder.doneFast();
-    }
 }
 
 } // namespace
@@ -214,6 +175,7 @@ public:
             }
             indexHNSW->commitForCreatedIDSet(change._createdNodeIDSet, ts);
             indexHNSW->commitForDeletedIDSet(change._deletedNodeIDSet, ts);
+            ++indexHNSW->_innerVersion;
         }
         _changes.clear();
     }
@@ -230,7 +192,10 @@ public:
             if (!indexHNSW) {
                 continue;
             }
+            indexHNSW->rollbackForCreatedIDSet(change._createdNodeIDSet);
+            indexHNSW->rollbackForDeletedIDSet(change._deletedNodeIDSet);
             indexHNSW->rollbackForUpdatedIDMap(change._updatedNodeIDMap);
+            ++indexHNSW->_innerVersion;
         }
         _changes.clear();
     }
@@ -278,7 +243,7 @@ private:
 
 VectorIndexHNSW::VectorIndexHNSW(const IndexCatalogEntry* entry,
                                  const VectorSearchDefinition& definition)
-    : VectorIndexInterface(entry, definition) {
+: VectorIndexInterface(entry, definition) {
     auto index = _createIndex(definition);
     uassert(ErrorCodes::InternalError, "Out of memory while building hnsw index", index);
     _index.swap(index);
@@ -292,16 +257,22 @@ Status VectorIndexHNSW::insert(
     const CollectionPtr& collection,
     const vector_index::Vector &vec,
     const RecordId& loc,
-    const InsertDeleteOptions& options
+    const InsertDeleteOptions& options,
+    const std::unique_ptr<SortedDataInterface> &interface
 ) {
+    bool isRUActive = opCtx->recoveryUnit()->isActive();
+    hnswlib::timestamp createdTS = isRUActive ? hnswlib::kInvalidTimestamp : hnswlib::kMinTimestamp;
     std::shared_lock<std::shared_mutex> sLock(_writeLock);
-    hnswlib::tableint nodeID = _insert(vec, loc, sLock, false);
-    if (opCtx->recoveryUnit()->isActive()) {
+    hnswlib::tableint nodeID = _insert(vec, loc, sLock, false, createdTS);
+    if (isRUActive) {
         auto change = opCtx->recoveryUnit()->getUniqueChange<VectorIndexHNSWChange>();
         invariant(change);
         change->addCreatedNodeID(_entry, nodeID);
-    } else {
-        _index->setCreatedTS(nodeID, hnswlib::kMinTimestamp);
+    }
+
+    auto res = _insertVectorToDisk(opCtx, loc, nodeID, interface);
+    if (!res.isOK()) {
+        return res;
     }
 
     if (MONGO_unlikely(afterInsertHNSWVectorIndex.shouldFail())) {
@@ -315,21 +286,93 @@ Status VectorIndexHNSW::insertForRebuild(
     OperationContext* opCtx,
     const vector_index::Vector &vec,
     const RecordId& loc,
-    bool replaceOnDuplicated
+    bool replaceOnDuplicated,
+    const std::unique_ptr<SortedDataInterface> &interface
 ) {
     std::shared_lock<std::shared_mutex> sLock(_writeLock);
-    hnswlib::tableint nodeID = _insert(vec, loc, sLock, replaceOnDuplicated);
-    _index->setCreatedTS(nodeID, hnswlib::kMinTimestamp);
+    hnswlib::tableint nodeID = _insert(vec, loc, sLock, replaceOnDuplicated, hnswlib::kMinTimestamp);
     if (MONGO_unlikely(crashDuringRebuildHNSW.shouldFail())) {
         invariant(false, "crashDuringRebuildHNSW fail point");
+    }
+    auto res = _insertVectorToDisk(opCtx, loc, nodeID, interface);
+    if (!res.isOK()) {
+        return res;
     }
     return Status::OK();
 }
 
 Status VectorIndexHNSW::optimizeForRebuild(OperationContext* opCtx) {
+    std::unique_lock<std::timed_mutex> lk(_metadataLock);
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
     _index->repairUnreachable();
+    return Status::OK();
+}
+
+Status VectorIndexHNSW::commitRebuild(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
+    std::unique_lock<std::timed_mutex> lk(_metadataLock);
+    std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
+    std::unique_lock<std::shared_mutex> lockRead(_readLock);
+
+    LOGV2_INFO(
+        7000306,
+        "Begin to commit rebuild HNSW index",
+        "index"_attr = _entry->descriptor()->indexName(),
+        "storageFormat"_attr = _index->storage_format_
+    );
+
+    DurationContext durationContext = _getOrCreateDurationContext(true, true);
+    IndexCacheFlushStats stats;
+
+    switch (_index->storage_format_) {
+        case HNSWIndex::kStorageV0: {
+            Status status = _saveDataV0(opCtx, interface, _index, stats);
+            if (!status.isOK()) {
+                return status;
+            }
+            break;
+        }
+        case HNSWIndex::kStorageV1: {
+            Status status = _saveIncrementalV1(
+                opCtx, interface, _index, durationContext, 0, stats);
+            if (!status.isOK()) {
+                uasserted(ErrorCodes::InternalError, status.reason());
+            }
+            if (!durationContext.isFinished()) {
+                return Status(
+                    ErrorCodes::InternalError,
+                    "Should finish duration context after save incremental"
+                );
+            }
+            break;
+        }
+        default: {
+            return Status(
+                ErrorCodes::InternalError,
+                str::stream()
+                    << "Invalid storage version: "
+                    << _index->storage_format_
+            );
+        }
+    }
+
+    _commitDurationContext(opCtx, durationContext);
+    _serviceActived = true;
+
+    LOGV2_INFO(
+        7000307,
+        "HNSW index service is actived after rebuild commit",
+        "index"_attr = _entry->descriptor()->indexName(),
+        "storageFormat"_attr = _index->storage_format_,
+        "durationVersion"_attr = _index->duration_version_,
+        "durationCount"_attr = _index->duration_count_,
+        "currentVersion"_attr = _index->current_version_,
+        "oplogTimestamp"_attr = _oplogTimestamp
+    );
+
     return Status::OK();
 }
 
@@ -337,16 +380,22 @@ void VectorIndexHNSW::remove(
     OperationContext* opCtx,
     const CollectionPtr& collection,
     const RecordId& loc,
-    const InsertDeleteOptions& options
+    const InsertDeleteOptions& options,
+    const std::unique_ptr<SortedDataInterface> &interface
 ) {
+    bool isRUActive = opCtx->recoveryUnit()->isActive();
+    hnswlib::timestamp deletedTS = isRUActive ? hnswlib::kInvalidTimestamp : hnswlib::kMinTimestamp;
     std::shared_lock<std::shared_mutex> slock(_writeLock);
-    hnswlib::tableint nodeID = _labelManager.getInternalId(loc.getLong());
-    if (opCtx->recoveryUnit()->isActive()) {
+    hnswlib::tableint nodeID = _index->getLabelManager().getInternalId(loc.getLong());
+    _index->removePoint(nodeID, deletedTS);
+    if (isRUActive) {
         auto change = opCtx->recoveryUnit()->getUniqueChange<VectorIndexHNSWChange>();
         invariant(change);
         change->addDeletedNodeID(_entry, nodeID);
-    } else {
-        _index->setDeletedTS(nodeID, hnswlib::kMinTimestamp);
+    }
+    Status status = _updateVectorToDisk(opCtx, loc, nodeID, interface);
+    if (!status.isOK()) {
+        return;
     }
     ++_innerVersion;
     if (MONGO_unlikely(afterRemoveHNSWVectorIndex.shouldFail())) {
@@ -360,17 +409,21 @@ Status VectorIndexHNSW::update(
     const CollectionPtr& collection,
     const vector_index::Vector &vec,
     const RecordId& loc,
-    const InsertDeleteOptions& options
+    const InsertDeleteOptions& options,
+    const std::unique_ptr<SortedDataInterface> &interface
 ) {
     const auto& [createdIDSet, deletedIDSet] = _getChangedNodeIDSet(opCtx);
     bool inplaceUpdate = false;
     hnswlib::tableint deletedNodeID = 0, createdNodeID = 0;
+    bool isRUActive = opCtx->recoveryUnit()->isActive();
+    hnswlib::timestamp createdTS = isRUActive ? hnswlib::kInvalidTimestamp : hnswlib::kMinTimestamp;
+    hnswlib::timestamp deletedTS = isRUActive ? hnswlib::kInvalidTimestamp : hnswlib::kMinTimestamp;
     std::shared_lock<std::shared_mutex> sLock(_writeLock);
     while (true) {
         try
         {
-            deletedNodeID = _labelManager.getInternalId(loc.getLong());
-            if (opCtx->recoveryUnit()->isActive() &&
+            deletedNodeID = _index->getLabelManager().getInternalId(loc.getLong());
+            if (isRUActive &&
                 createdIDSet.count(deletedNodeID) > 0) {
                 // node is created by current recovery unit
                 if (_index->replacePoint(vector_index::VectorView(vec), loc.getLong())) {
@@ -378,7 +431,8 @@ Status VectorIndexHNSW::update(
                 }
             }
             if (!inplaceUpdate) {
-                createdNodeID = _index->addPoint(vector_index::VectorView(vec), loc.getLong());
+                createdNodeID = _index->addPoint(vector_index::VectorView(vec), loc.getLong(), createdTS);
+                _index->removePoint(deletedNodeID, deletedTS);
             }
         }
         catch (HNSWIndex::resize_error &e)
@@ -391,13 +445,23 @@ Status VectorIndexHNSW::update(
         break;
     }
     if (!inplaceUpdate) {
-        if (opCtx->recoveryUnit()->isActive()) {
+        if (isRUActive) {
             auto change = opCtx->recoveryUnit()->getUniqueChange<VectorIndexHNSWChange>();
             invariant(change);
             change->addUpdatedNodeID(_entry, loc.getLong(), deletedNodeID, createdNodeID);
-        } else {
-            _index->setDeletedTS(deletedNodeID, hnswlib::kMinTimestamp);
-            _index->setCreatedTS(createdNodeID, hnswlib::kMinTimestamp);
+        }
+        Status status = _insertVectorToDisk(opCtx, loc, createdNodeID, interface);
+        if (!status.isOK()) {
+            return status;
+        }
+        status = _updateVectorToDisk(opCtx, loc, deletedNodeID, interface);
+        if (!status.isOK()) {
+            return status;
+        }
+    } else {
+        Status status = _updateVectorToDisk(opCtx, loc, deletedNodeID, interface);
+        if (!status.isOK()) {
+            return status;
         }
     }
     ++_innerVersion;
@@ -482,102 +546,156 @@ VectorIndexHNSW::search(
     return result;
 }
 
-void VectorIndexHNSW::flushCache(
+bool VectorIndexHNSW::flushCache(
     OperationContext* opCtx,
-    const std::unique_ptr<SortedDataInterface> &interface
+    const std::unique_ptr<SortedDataInterface> &interface,
+    bool isMonitorClient,
+    size_t batchSize,
+    IndexCacheFlushStats& flushStats
 ) {
+    bool restart = false;
+    std::unique_lock<std::timed_mutex> lk(_metadataLock, std::defer_lock);
+    if (isMonitorClient) {
+        // try lock for one second
+        if (!lk.try_lock_for(std::chrono::seconds(1))) {
+            return false;
+        }
+    } else {
+        invariant(0 == batchSize);
+        restart = true;
+        lk.lock();
+    }
     // disallow write, but allow read during save
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
+    std::shared_lock<std::shared_mutex> sharedLockWrite(_writeLock, std::defer_lock);
     std::shared_lock<std::shared_mutex> lockRead(_readLock);
-    if (_savedVersion == _innerVersion.load()) {
-        // save metadata for oplog timestamp
-        _saveIndexMetadata(opCtx);
+
+    DurationContext durationContext = _getOrCreateDurationContext(restart);
+    if (!durationContext.hasChanges()) {
+        _commitDurationContext(opCtx, durationContext);
         LOGV2_INFO(7000047,
                    "Skip save unchanged HNSW index",
                    "index"_attr = _entry->descriptor()->indexName(),
                    "definition"_attr = _entry->descriptor()->getVectorSearchDefinition(),
                    "oplog timestamp"_attr = _oplogTimestamp);
-        return;
+        return true;
     }
-    LOGV2_INFO(7000048,
-               "Begin to save HNSW index",
-               "index"_attr = _entry->descriptor()->indexName(),
-               "definition"_attr = _entry->descriptor()->getVectorSearchDefinition());
-    size_t count = 0;
-    auto bulkBuilder = interface->makeBulkBuilder(opCtx, true);
-    SharedBufferFragmentBuilder pooledBuilder(KeyString::HeapBuilder::kHeapAllocatorDefaultBytes);
-    saveIndexData(_index, bulkBuilder, pooledBuilder);
-    count = _index->getCurrentElementCount();
+    LOGV2_INFO(
+        7000048,
+        "Begin to flush HNSW index cache",
+        "index"_attr = _entry->descriptor()->indexName(),
+        "storageFormat"_attr = _index->storage_format_
+    );
 
-    _saveIndexMetadata(opCtx);
+    bool isFinished = false;
+    switch (_index->storage_format_) {
+        case HNSWIndex::kStorageV0: {
+            if (!isMonitorClient || _serviceActived) {
+                Status status = _saveDataV0(opCtx, interface, _index, flushStats);
+                if (!status.isOK()) {
+                    uasserted(ErrorCodes::InternalError, status.reason());
+                }
+            }
+            durationContext.setFinished();
+            break;
+        }
+        case HNSWIndex::kStorageV1: {
+            lockWrite.unlock();
+            sharedLockWrite.lock();
+            Status status = _saveIncrementalV1(
+                opCtx, interface, _index, durationContext, batchSize, flushStats);
+            if (!status.isOK()) {
+                uasserted(ErrorCodes::InternalError, status.reason());
+            }
+            break;
+        }
+        default: {
+            uasserted(ErrorCodes::InternalError,
+                      str::stream() << "Invalid storage version: "
+                                    << _index->storage_format_);
+        }
+    }
 
-    _savedVersion = _innerVersion.load();
-    LOGV2_INFO(7000049,
-               "Finished to save HNSW index",
-               "index"_attr = _entry->descriptor()->indexName(),
-               "count"_attr = count,
-               "oplog timestamp"_attr = _oplogTimestamp);
+    if (durationContext.isFinished()) {
+        _commitDurationContext(opCtx, durationContext);
+        isFinished = true;
+    } else {
+        _pauseDurationContext(durationContext);
+        isFinished = false;
+    }
+
+    LOGV2_INFO(
+        7000049,
+        "Finished to flush HNSW index cache",
+        "index"_attr = _entry->descriptor()->indexName(),
+        "storageFormat"_attr = _index->storage_format_,
+        "durationVersion"_attr = _index->duration_version_,
+        "durationCount"_attr = _index->duration_count_,
+        "currentVersion"_attr = _index->current_version_,
+        "oplogTimestamp"_attr = _oplogTimestamp,
+        "targetCount"_attr = durationContext._targetCount,
+        "finishedCount"_attr = isFinished ? durationContext._targetCount : durationContext._pausedCount,
+        "finished"_attr = isFinished
+    );
+
+    return isFinished;
 }
 
-Status VectorIndexHNSW::_loadMetadataImpl(
+StatusWith<VectorIndexInterface::VectorIndexMetadataDigest>
+VectorIndexHNSW::_loadMetadataImpl(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface,
     std::map<std::string, std::any>& quantizerInfo
 ) {
+    std::unique_lock<std::timed_mutex> lk(_metadataLock);
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
     _index->clear();
     // load metadata
-    Status status = _loadMetadata(opCtx);
-    if (!status.isOK()) {
-        return status;
+    auto res = _loadMetadata(opCtx);
+    if (!res.isOK()) {
+        return res.getStatus();
     }
     quantizerInfo = _quantizerInfo;
-    return Status::OK();
+    return res;
 }
 
 Status VectorIndexHNSW::loadCache(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface
 ) {
+    std::unique_lock<std::timed_mutex> lk(_metadataLock);
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
-    _index->prepareLoadData();
-    auto cursor = interface->newCursor(opCtx, true);
-    // move to first
-    auto keyStringVersion = interface->getKeyStringVersion();
-    KeyString::Builder firstKeyStringBuilder(keyStringVersion,
-                                             BSON("" << 0),
-                                             Ordering::allAscending(),
-                                             KeyString::Discriminator::kExclusiveBefore);
-    auto firstKeyString = firstKeyStringBuilder.getValueCopy();
-    auto ks = cursor->seekForKeyString(firstKeyString);
-    if (!ks) {
-        // empty
-        return Status::OK();
-    }
-    BufBuilder keyBuffer;
-    uint64_t count = 0;
-    Status status = _loadData(ks.value().keyString, keyBuffer);
-    if (!status.isOK()) {
-        return status;
-    }
-    ++count;
 
-    // loop cursor
-    while (auto res = cursor->nextKeyString()) {
-        status = _loadData(res.value().keyString, keyBuffer);
-        if (!status.isOK()) {
-            return status;
+    switch (_index->storage_format_) {
+        case HNSWIndex::kStorageV0: {
+            Status status = _loadDataV0(opCtx, interface);
+            if (!status.isOK()) {
+                return status;
+            }
+            break;
         }
-        ++count;
+        case HNSWIndex::kStorageV1: {
+            Status status = _loadDataV1(opCtx, interface);
+            if (!status.isOK()) {
+                return status;
+            }
+            break;
+        }
+        default: {
+            return Status(
+                ErrorCodes::InternalError,
+                str::stream() << "Invalid storage version: " << _index->storage_format_
+            );
+        }
     }
-    _index->postLoadData();
-    _savedVersion = _innerVersion.load();
-    LOGV2_INFO(7000051,
-               "Finished to load HNSW index",
-               "index"_attr = _entry->descriptor()->indexName(),
-               "count"_attr = count);
+    _serviceActived = true;
+    LOGV2_INFO(
+        7000051,
+        "HNSW index service is actived after cache loaded",
+        "index"_attr = _entry->descriptor()->indexName()
+    );
     return Status::OK();
 }
 
@@ -585,6 +703,7 @@ void VectorIndexHNSW::_truncateImpl(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface> &interface
 ) {
+    std::unique_lock<std::timed_mutex> lk(_metadataLock);
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
     auto index = _createIndex(_definition);
@@ -597,6 +716,15 @@ Status VectorIndexHNSW::_prepareAsEmptyImpl(
     OperationContext* opCtx,
     const std::unique_ptr<SortedDataInterface>& interface,
     const CollectionPtr& collection) {
+    std::unique_lock<std::timed_mutex> lk(_metadataLock);
+    std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
+    std::unique_lock<std::shared_mutex> lockRead(_readLock);
+    _serviceActived = true;
+    LOGV2_INFO(
+        7000309,
+        "HNSW index service is actived with empty collection",
+        "index"_attr = _entry->descriptor()->indexName()
+    );
     return Status::OK();
 }
 
@@ -651,7 +779,23 @@ Status VectorIndexHNSW::_saveMetadataImpl(
     const CollectionPtr& collection,
     const std::map<std::string, std::any>& quantizerInfo
 ) {
+    std::unique_lock<std::timed_mutex> lk(_metadataLock);
+    std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
+    std::unique_lock<std::shared_mutex> lockRead(_readLock);
     _quantizerInfo = quantizerInfo;
+    if (_index->storage_format_ == HNSWIndex::kStorageV1) {
+        {
+            std::shared_lock<std::shared_mutex> dcLock(_durationContextLock);
+            if (_durationContext) {
+                return Status(
+                    ErrorCodes::InternalError,
+                    "Duration context is not committed"
+                );
+            }
+        }
+        DurationContext durationContext = _getOrCreateDurationContext();
+        _commitDurationContext(opCtx, durationContext);
+    }
     return Status::OK();
 }
 
@@ -663,10 +807,11 @@ void VectorIndexHNSW::_getStatsImpl(
     OperationContext* opCtx,
     MutableDocument& res
 ) {
+    auto durationContextSnapshot = _getDurationContextSnapshot();
     std::shared_lock<std::shared_mutex> lockRead(_readLock);
     try {
         BSONObjBuilder builder;
-        buildIndexStats(builder, _index);
+        _buildIndexStats(builder, _index, durationContextSnapshot);
         res["hnswStats"] = Value(builder.obj());
     } catch (std::exception &e) {
         LOGV2_ERROR(5000003,
@@ -680,6 +825,26 @@ bool VectorIndexHNSW::_validateExtraKeyImpl(
     IndexExtraValidateResult* result,
     bool firstPass
 ) const {
+    bool res = false;
+    switch (_index->storage_format_) {
+        case HNSWIndex::kStorageV0:
+            res = _validateExtraKeyV0(keyString, result, firstPass);
+            break;
+        case HNSWIndex::kStorageV1:
+            res = _validateExtraKeyV1(keyString, result, firstPass);
+            break;
+        default:
+            break;
+    }
+    return res;
+}
+
+bool VectorIndexHNSW::_validateExtraKeyV0(
+    const KeyString::Value& keyString,
+    IndexExtraValidateResult* result,
+    bool firstPass
+) const {
+    invariant(_index->storage_format_ == HNSWIndex::kStorageV0);
     BSONObjBuilder keyBuilder;
     KeyString::toBsonSafe(keyString.getBuffer(),
                           keyString.getSize(),
@@ -692,6 +857,7 @@ bool VectorIndexHNSW::_validateExtraKeyImpl(
         LOGV2_INFO(7000082,
                    "Invalid id for HNSW index",
                    "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
                    "keyString"_attr = keyString.toString(),
                    "id"_attr = id);
         return false;
@@ -706,6 +872,7 @@ bool VectorIndexHNSW::_validateExtraKeyImpl(
         LOGV2_INFO(7000083,
                    "Invalid level 0 data for HNSW index",
                    "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
                    "keyString"_attr = keyString.toString(),
                    "status"_attr = resL0.getStatus());
         return false;
@@ -717,6 +884,7 @@ bool VectorIndexHNSW::_validateExtraKeyImpl(
         LOGV2_INFO(7000084,
                    "Invalid link list size for HNSW index",
                    "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
                    "keyString"_attr = keyString.toString(),
                    "status"_attr = resLLS.getStatus());
         return false;
@@ -727,11 +895,146 @@ bool VectorIndexHNSW::_validateExtraKeyImpl(
         LOGV2_INFO(7000085,
                    "Invalid link list data for HNSW index",
                    "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
                    "keyString"_attr = keyString.toString(),
                    "status"_attr = resLL.getStatus());
         return false;
     }
     return true;
+}
+
+bool VectorIndexHNSW::_validateExtraKeyV1(
+    const KeyString::Value& keyString,
+    IndexExtraValidateResult* result,
+    bool firstPass
+) const {
+    invariant(_index->storage_format_ == HNSWIndex::kStorageV1);
+    BSONObjBuilder keyBuilder;
+    KeyString::toBsonSafe(keyString.getBuffer(),
+                          keyString.getSize(),
+                          Ordering::allAscending(),
+                          keyString.getTypeBits(),
+                          keyBuilder);
+    auto bsonKey = keyBuilder.done();
+    BSONObjIterator iter(bsonKey);
+    BSONElement ele = iter.next();
+    int32_t keyPrefix = ele._numberInt();
+    if (keyPrefix != kVectorPrefixKey && keyPrefix != kLinksPrefixKey) {
+        LOGV2_INFO(7000319,
+                   "Invalid key prefix for HNSW index",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
+                   "keyString"_attr = keyString.toString(),
+                   "keyPrefix"_attr = keyPrefix);
+        return false;
+    }
+    ele = iter.next();
+    hnswlib::tableint id = static_cast<hnswlib::tableint>(ele._numberLong());
+    if (id >= _index->getMaxElements()) {
+        LOGV2_INFO(7000320,
+                   "Invalid id for HNSW index",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
+                   "keyString"_attr = keyString.toString(),
+                   "id"_attr = id);
+        return false;
+    }
+    switch (keyPrefix) {
+        case kVectorPrefixKey: {
+            return _validateExtraKeyVectorV1(keyString, id, result, firstPass);
+        }
+        case kLinksPrefixKey: {
+            return _validateExtraKeyLinksV1(keyString, id, result, firstPass);
+        }
+        default: {
+            break;
+        }
+    }
+    return false;
+}
+
+bool VectorIndexHNSW::_validateExtraKeyVectorV1(
+    const KeyString::Value& keyString,
+    hnswlib::tableint nodeID,
+    IndexExtraValidateResult* result,
+    bool firstPass
+) const {
+    invariant(_index->storage_format_ == HNSWIndex::kStorageV1);
+
+    // get data
+    auto reader = keyString.getExtraInfo();
+
+    // load vector data
+    auto resL0 = reader.skipNoThrow(_index->size_vector_per_element_);
+    if (!resL0.isOK()) {
+        LOGV2_INFO(7000321,
+                   "Invalid vector data for HNSW index",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
+                   "keyString"_attr = keyString.toString(),
+                   "status"_attr = resL0.getStatus());
+        return false;
+    }
+
+    return true;
+}
+
+bool VectorIndexHNSW::_validateExtraKeyLinksV1(
+    const KeyString::Value& keyString,
+    hnswlib::tableint nodeID,
+    IndexExtraValidateResult* result,
+    bool firstPass
+) const {
+    invariant(_index->storage_format_ == HNSWIndex::kStorageV1);
+
+    // get data
+    auto reader = keyString.getExtraInfo();
+
+    // load data at level 0
+    auto resL0 = reader.skipNoThrow(_index->links_level0_with_version_size_);
+    if (!resL0.isOK()) {
+        LOGV2_INFO(7000322,
+                   "Invalid level 0 data for HNSW index",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
+                   "keyString"_attr = keyString.toString(),
+                   "status"_attr = resL0.getStatus());
+        return false;
+    }
+
+    uint16_t levels = _index->getLevel(nodeID);
+    size_t linkListSize = _index->size_links_per_element_ * levels;
+    auto resLL = reader.skipNoThrow(linkListSize);
+    if (!resLL.isOK()) {
+        LOGV2_INFO(7000323,
+                   "Invalid link list data for HNSW index",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
+                   "keyString"_attr = keyString.toString(),
+                   "status"_attr = resLL.getStatus());
+        return false;
+    }
+    return true;
+}
+
+void VectorIndexHNSW::close(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
+    {
+        std::unique_lock<std::shared_mutex> dcLock(_durationContextLock);
+        _durationContext = boost::none;
+    }
+    std::unique_lock<std::timed_mutex> lk(_metadataLock);
+    std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
+    std::unique_lock<std::shared_mutex> lockRead(_readLock);
+    _index->clear();
+    _serviceActived = false;
+    LOGV2_INFO(
+        7000314,
+        "HNSW index service is deactived",
+        "index"_attr = _entry->descriptor()->indexName()
+    );
 }
 
 void VectorIndexHNSW::commitForCreatedIDSet(const HNSWNodeIDSet& createdIDSet,
@@ -741,7 +1044,6 @@ void VectorIndexHNSW::commitForCreatedIDSet(const HNSWNodeIDSet& createdIDSet,
     for (auto nodeID : createdIDSet) {
         _index->setCreatedTS(nodeID, t);
     }
-    ++_innerVersion;
 }
 
 void VectorIndexHNSW::commitForDeletedIDSet(const HNSWNodeIDSet& deletedSet,
@@ -751,15 +1053,27 @@ void VectorIndexHNSW::commitForDeletedIDSet(const HNSWNodeIDSet& deletedSet,
     for (auto nodeID : deletedSet) {
         _index->setDeletedTS(nodeID, t);
     }
-    ++_innerVersion;
+}
+
+void VectorIndexHNSW::rollbackForCreatedIDSet(const HNSWNodeIDSet& createdIDSet) {
+    std::shared_lock<std::shared_mutex> sLock(_writeLock);
+    for (auto nodeID : createdIDSet) {
+        _index->markRolledback(nodeID);
+    }
+}
+
+void VectorIndexHNSW::rollbackForDeletedIDSet(const HNSWNodeIDSet& deletedSet) {
+    std::shared_lock<std::shared_mutex> sLock(_writeLock);
+    for (auto nodeID : deletedSet) {
+        _index->unmarkDeleted(nodeID);
+    }
 }
 
 void VectorIndexHNSW::rollbackForUpdatedIDMap(const HNSWNodeIDMap& updatedIDMap) {
     std::shared_lock<std::shared_mutex> sLock(_writeLock);
     for (auto [label, nodeID] : updatedIDMap) {
-        _labelManager.setLabel(label, nodeID);
+        _index->getLabelManager().setLabel(label, nodeID);
     }
-    ++_innerVersion;
 }
 
 std::tuple<const VectorIndexHNSW::HNSWNodeIDSet&, const VectorIndexHNSW::HNSWNodeIDSet&>
@@ -788,30 +1102,57 @@ VectorIndexHNSW::_createIndex(const VectorSearchDefinition& definition) {
     // Controls index search speed/build speed tradeoff
     int ef_construction = options.getEfConstruction();
 
+    if (MONGO_unlikely(useHNSWStorageFormat0.shouldFail())) {
+        LOGV2_INFO(
+            7000326,
+            "Use HNSW storage format 0",
+            "index"_attr = _entry->descriptor()->indexName()
+        );
+        return std::make_unique<HNSWIndex>(
+            _space.get(),
+            max_elements,
+            M,
+            ef_construction,
+            HNSWIndex::kStorageV0
+        );
+    }
     // Initialize index
     return std::make_unique<HNSWIndex>(
-        _labelManager, _space.get(), max_elements, M, ef_construction
+        _space.get(),
+        max_elements,
+        M,
+        ef_construction
     );
 }
 
-void VectorIndexHNSW::_saveIndexMetadata(OperationContext* opCtx) {
+void VectorIndexHNSW::_saveIndexMetadata(
+    OperationContext* opCtx,
+    uint64_t innerVersion,
+    hnswlib::tableint durationVersion,
+    hnswlib::tableint durationCount
+) {
     auto engine = opCtx->getServiceContext()->getStorageEngine();
     auto ident = _entry->getIdent();
 
     std::map<std::string, std::any> extraInfoMap;
+    // index metadata
     extraInfoMap[kHNSWExtraInfoField] = buildIndexMetadata(_index);
-    extraInfoMap[kInnerVersion] = std::to_string(_innerVersion.load());
-    if (!_quantizerInfo.empty()) {
-        extraInfoMap[kQuantizerField] = _quantizerInfo;
+
+    // storage info
+    switch (_index->storage_format_) {
+        case HNSWIndex::kStorageV0:
+            _buildStorageInfoV0(opCtx, extraInfoMap, innerVersion);
+            break;
+        case HNSWIndex::kStorageV1:
+            _buildStorageInfoV1(opCtx, extraInfoMap, innerVersion, durationVersion, durationCount);
+            break;
+        default:
+            invariant(false, "Invalid storage version");
     }
 
-    auto replCoord = repl::ReplicationCoordinator::get(opCtx);
-    auto myLastCommittedOpTime = replCoord->getLastCommittedOpTime();
-    if (0 != myLastCommittedOpTime.getTimestamp().asULL()) {
-        extraInfoMap[kOplogTimestamp] = std::to_string(myLastCommittedOpTime.getTimestamp().asULL());
-        _oplogTimestamp = myLastCommittedOpTime.getTimestamp();
-    } else {
-        extraInfoMap[kOplogTimestamp] = std::to_string(_oplogTimestamp.asULL());
+    // quantizer info
+    if (!_quantizerInfo.empty()) {
+        extraInfoMap[kQuantizerField] = _quantizerInfo;
     }
 
     engine->getEngine()->alterIdentMetadata(
@@ -822,20 +1163,69 @@ void VectorIndexHNSW::_saveIndexMetadata(OperationContext* opCtx) {
         extraInfoMap,
         false
     );
+    LOGV2_INFO(
+        7000324,
+        "Saved metadata for HNSW index",
+        "index"_attr = _entry->descriptor()->indexName(),
+        "storageFormat"_attr = _index->storage_format_,
+        "innerVersion"_attr = innerVersion,
+        "durationVersion"_attr = durationVersion,
+        "durationCount"_attr = durationCount
+    );
 }
 
-Status VectorIndexHNSW::_loadMetadata(OperationContext* opCtx) {
+void VectorIndexHNSW::_buildStorageInfoV0(
+    OperationContext* opCtx,
+    std::map<std::string, std::any>& extraInfoMap,
+    uint64_t innerVersion
+) {
+    extraInfoMap[kInnerVersion] = std::to_string(innerVersion);
+    _oplogTimestamp = _acquireOplogTimestamp(opCtx);
+    extraInfoMap[kOplogTimestamp] = std::to_string(_oplogTimestamp.asULL());
+}
+
+void VectorIndexHNSW::_buildStorageInfoV1(
+    OperationContext* opCtx,
+    std::map<std::string, std::any>& extraInfoMap,
+    uint64_t innerVersion,
+    hnswlib::tableint durationVersion,
+    hnswlib::tableint durationCount
+) {
+    std::map<std::string, std::any> storageInfo;
+    storageInfo[kStorageFormat] = std::to_string(_index->storage_format_);
+    storageInfo[kDurationVersion] = std::to_string(durationVersion);
+    storageInfo[kDurationCount] = std::to_string(durationCount);
+    storageInfo[kInnerVersion] = std::to_string(innerVersion);
+    _oplogTimestamp = _acquireOplogTimestamp(opCtx);
+    storageInfo[kOplogTimestamp] = std::to_string(_oplogTimestamp.asULL());
+    extraInfoMap[kStorageInfo] = std::move(storageInfo);
+}
+
+Timestamp VectorIndexHNSW::_acquireOplogTimestamp(OperationContext* opCtx) {
+    auto replCoord = repl::ReplicationCoordinator::get(opCtx);
+    auto myLastCommittedOpTime = replCoord->getLastCommittedOpTime();
+    if (0 != myLastCommittedOpTime.getTimestamp().asULL()) {
+        return myLastCommittedOpTime.getTimestamp();
+    }
+    return Timestamp(0);
+}
+
+StatusWith<VectorIndexInterface::VectorIndexMetadataDigest>
+VectorIndexHNSW::_loadMetadata(OperationContext* opCtx) {
     auto engine = opCtx->getServiceContext()->getStorageEngine();
     auto ident = _entry->getIdent();
     auto res = engine->getEngine()->getExtraInfoFromIdentMetadata(opCtx, ident, kVectorIndexField);
     if (!res.isOK()) {
         return res.getStatus();
     }
+    auto& metadata = res.getValue();
 
-    auto& hnswAny = res.getValue()[kHNSWExtraInfoField];
+    auto& hnswAny = metadata[kHNSWExtraInfoField];
     if (hnswAny.type() != typeid(std::map<std::string, std::any>)){
-        return Status(ErrorCodes::InternalError,
-                    str::stream() << "Invalid type of " << kHNSWExtraInfoField);
+        return Status(
+            ErrorCodes::InternalError,
+            str::stream() << "Invalid type of " << kHNSWExtraInfoField
+        );
     }
     auto hnswExtraInfo = std::any_cast<std::map<std::string, std::any>>(hnswAny);
     Status status = _loadIndexMetadata(hnswExtraInfo, _index);
@@ -843,17 +1233,29 @@ Status VectorIndexHNSW::_loadMetadata(OperationContext* opCtx) {
         return status;
     }
 
-    auto valueRes = getStringFromAnyMap(res.getValue(), kInnerVersion);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
+    if (metadata.count(kStorageInfo)) {
+        status = _loadStorageInfoV1(metadata);
+        if (!status.isOK()) {
+            return status;
+        }
+    } else {
+        status = _loadStorageInfoV0(metadata);
+        if (!status.isOK()) {
+            return status;
+        }
     }
-    _innerVersion.store(std::stoul(valueRes.getValue()));
 
-    valueRes = getStringFromAnyMap(res.getValue(), kOplogTimestamp);
-    if (!valueRes.isOK()) {
-        return valueRes.getStatus();
-    }
-    _oplogTimestamp = Timestamp(std::stoull(valueRes.getValue()));
+    _index->postLoadMetadata();
+    LOGV2_INFO(
+        7000302,
+        "Loaded HNSW index metadata",
+        "storageFormat"_attr = _index->storage_format_,
+        "durationVersion"_attr = _index->duration_version_,
+        "durationCount"_attr = _index->duration_count_,
+        "maxElements"_attr = _index->getMaxElements(),
+        "curElementCount"_attr = _index->getCurrentElementCount(),
+        "maxLevel"_attr = _index->getMaxLevel()
+    );
 
     // quantizer info
     if (res.getValue().count(kQuantizerField) > 0) {
@@ -867,7 +1269,10 @@ Status VectorIndexHNSW::_loadMetadata(OperationContext* opCtx) {
         _quantizerInfo = std::any_cast<std::map<std::string, std::any>>(quantizerAny);
     }
 
-    return Status::OK();
+    VectorIndexMetadataDigest digest;
+    digest._savedPoint = _oplogTimestamp;
+    digest._hasDurability = _index->storage_format_ > HNSWIndex::kStorageV0;
+    return {digest};
 }
 
 Status VectorIndexHNSW::_loadIndexMetadata(
@@ -878,7 +1283,7 @@ Status VectorIndexHNSW::_loadIndexMetadata(
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
-    index->offsetLevel0_ = std::stoul(valueRes.getValue());
+    index->level0_offset_ = std::stoul(valueRes.getValue());
 
     valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxElements);
     if (!valueRes.isOK()) {
@@ -908,7 +1313,7 @@ Status VectorIndexHNSW::_loadIndexMetadata(
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
-    index->offsetData_ = std::stoul(valueRes.getValue());
+    index->data_offset_ = std::stoul(valueRes.getValue());
 
     valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxLevel);
     if (!valueRes.isOK()) {
@@ -955,48 +1360,912 @@ Status VectorIndexHNSW::_loadIndexMetadata(
     return Status::OK();
 }
 
-Status VectorIndexHNSW::_loadData(const KeyString::Value& keyString,
-                                  BufBuilder &keyBuffer) {
-    keyBuffer.reset();
-    // get id
-    BSONObjBuilder keyBuilder(keyBuffer);
-    KeyString::toBsonSafe(keyString.getBuffer(),
-                          keyString.getSize(),
-                          Ordering::allAscending(),
-                          keyString.getTypeBits(),
-                          keyBuilder);
-    auto bsonKey = keyBuilder.done();
-    hnswlib::tableint id = static_cast<hnswlib::tableint>(bsonKey.firstElement()._numberLong());
-    if (id >= _index->getCurrentElementCount()) {
-        return Status(
-            ErrorCodes::InternalError,
-            str::stream() << "Invalid id " << id << " for HNSW index"
-        );
-    }
+Status VectorIndexHNSW::_loadStorageInfoV0(
+    std::map<std::string, std::any>& extraInfoMap
+) {
+    // storage version 0
+    _index->storage_format_ = HNSWIndex::kStorageV0;
 
-    // get data
-    auto reader = keyString.getExtraInfo();
+    auto valueRes = getStringFromAnyMap(extraInfoMap, kInnerVersion);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    _innerVersion.store(std::stoul(valueRes.getValue()));
 
-    // load data at level 0
-    auto resL0 = reader.skipNoThrow(_index->size_data_per_element_);
-    if (!resL0.isOK()) {
-        return resL0.getStatus();
+    valueRes = getStringFromAnyMap(extraInfoMap, kOplogTimestamp);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
     }
-    _index->loadDataLevel0(id, resL0.getValue());
-
-    // load data at other levels
-    auto resLLS = reader.readNoThrow<unsigned int>();
-    if (!resLLS.isOK()) {
-        return resLLS.getStatus();
-    }
-    unsigned int linkListSize = resLLS.getValue();
-    auto resLL = reader.skipNoThrow(linkListSize);
-    if (!resLL.isOK()) {
-        return resLL.getStatus();
-    }
-    _index->loadLinkList(id, resLL.getValue(), linkListSize);
+    _oplogTimestamp = Timestamp(std::stoull(valueRes.getValue()));
 
     return Status::OK();
+}
+
+Status VectorIndexHNSW::_loadStorageInfoV1(
+    std::map<std::string, std::any>& extraInfoMap
+) {
+    auto& storageAny = extraInfoMap[kStorageInfo];
+    if (storageAny.type() != typeid(std::map<std::string, std::any>)){
+        return Status(
+            ErrorCodes::InternalError,
+            str::stream() << "Invalid type of " << kStorageInfo
+        );
+    }
+    auto storageInfo = std::any_cast<std::map<std::string, std::any>>(storageAny);
+
+    // storage version > 0
+    auto valueRes = getStringFromAnyMap(storageInfo, kStorageFormat);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    auto storageFormat = std::stoul(valueRes.getValue());
+    if (storageFormat > static_cast<unsigned long>(HNSWIndex::kStorageCurVer)) {
+        return Status(
+            ErrorCodes::InternalError,
+            str::stream() << "Invalid storage version: " << storageFormat
+        );
+    }
+    _index->storage_format_ = static_cast<uint32_t>(storageFormat);
+
+    valueRes = getStringFromAnyMap(storageInfo, kDurationVersion);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    _index->duration_version_ = std::stoul(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(storageInfo, kDurationCount);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    _index->duration_count_ = std::stoul(valueRes.getValue());
+
+    valueRes = getStringFromAnyMap(storageInfo, kInnerVersion);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    _innerVersion.store(std::stoul(valueRes.getValue()));
+
+    valueRes = getStringFromAnyMap(storageInfo, kOplogTimestamp);
+    if (!valueRes.isOK()) {
+        return valueRes.getStatus();
+    }
+    _oplogTimestamp = Timestamp(std::stoull(valueRes.getValue()));
+
+    return Status::OK();
+}
+
+VectorIndexHNSW::DurationContext
+VectorIndexHNSW::_getOrCreateDurationContext(bool restart, bool forceChange) {
+    std::unique_lock<std::shared_mutex> dcLock(_durationContextLock);
+    DurationContext durationContext;
+    if (!restart && _durationContext) {
+        return _durationContext.get();
+    }
+
+    if (forceChange) {
+        ++_innerVersion;
+    }
+
+    durationContext._savedVersion = _savedVersion;
+    durationContext._innerVersion = _innerVersion.load();
+    durationContext._lastCount = _index->getDurationCount();
+    durationContext._lastVersion = _index->getDurationVersion();
+    durationContext._targetCount = _index->getCurrentElementCount();
+    durationContext._targetVersion = _index->getCurrentVersion();
+    durationContext._stage = DurationStage::kRBVector;
+
+    if (durationContext.hasChanges()) {
+        _index->setCurrentVersion(durationContext._targetVersion + 1);
+    }
+
+    _durationContext = durationContext;
+    return durationContext;
+}
+
+void VectorIndexHNSW::_commitDurationContext(
+    OperationContext* opCtx,
+    const DurationContext& durationContext
+) {
+    std::unique_lock<std::shared_mutex> dcLock(_durationContextLock);
+    _saveIndexMetadata(
+        opCtx, durationContext._innerVersion, durationContext._targetVersion, durationContext._targetCount);
+    if (durationContext.hasChanges()) {
+        _savedVersion = durationContext._innerVersion;
+        _index->setDurationVersion(durationContext._targetVersion);
+        _index->setDurationCount(durationContext._targetCount);
+    }
+    _durationContext = boost::none;
+}
+
+void VectorIndexHNSW::_pauseDurationContext(const DurationContext& durationContext) {
+    std::unique_lock<std::shared_mutex> dcLock(_durationContextLock);
+    _durationContext = durationContext;
+    ++_durationContext->_pausedTime;
+}
+
+StatusWith<size_t> VectorIndexHNSW::_loadDataRoutine(
+    const IndexDescriptor* descriptor,
+    std::unique_ptr<HNSWIndex>& index,
+    const StringData& routineName,
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface,
+    LoadDataFunc loadFunc,
+    const BSONObj& startPosition,
+    boost::optional<BSONObj> endPosition
+) {
+    auto processFunc = [&](
+        const KeyStringEntry& ks,
+        BufBuilder& keyBuffer
+    ) {
+        auto& keyString = ks.keyString;
+        auto& loc = ks.loc;
+        keyBuffer.reset();
+        BSONObjBuilder keyBuilder(keyBuffer);
+        KeyString::toBsonSafe(
+            keyString.getBuffer(),
+            keyString.getSize(),
+            Ordering::allAscending(),
+            keyString.getTypeBits(),
+            keyBuilder
+        );
+        auto bsonKey = keyBuilder.done();
+        Status status = loadFunc(keyString, loc, bsonKey);
+        if (!status.isOK()) {
+            return status;
+        }
+        return Status::OK();
+    };
+
+    size_t count = 0;
+    BufBuilder keyBuffer;
+    auto cursor = interface->newCursor(opCtx, true);
+    if (endPosition) {
+        cursor->setEndPosition(endPosition.get(), false);
+    }
+    // move to first
+    auto keyStringVersion = interface->getKeyStringVersion();
+    KeyString::Builder firstKeyStringBuilder(
+        keyStringVersion,
+        startPosition,
+        Ordering::allAscending(),
+        KeyString::Discriminator::kExclusiveBefore
+    );
+    auto firstKeyString = firstKeyStringBuilder.getValueCopy();
+    auto ks = cursor->seekForKeyString(firstKeyString);
+    if (!ks) {
+        // empty
+        return {count};
+    }
+    Status status = processFunc(ks.value(), keyBuffer);
+    if (!status.isOK()) {
+        return status;
+    }
+    ++count;
+
+    // loop cursor
+    while (auto ks = cursor->nextKeyString()) {
+        status = processFunc(ks.value(), keyBuffer);
+        if (!status.isOK()) {
+            return status;
+        }
+        ++count;
+    }
+    LOGV2_INFO(
+        7000308,
+        "Finished to load data for HNSW index",
+        "index"_attr = descriptor->indexName(),
+        "routine"_attr = routineName,
+        "storageFormat"_attr = index->storage_format_,
+        "durationVersion"_attr = index->duration_version_,
+        "durationCount"_attr = index->duration_count_,
+        "currentVersion"_attr = index->current_version_,
+        "count"_attr = count
+    );
+    return {count};
+}
+
+StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveDataRoutine(
+    const IndexDescriptor* descriptor,
+    std::unique_ptr<HNSWIndex>& index,
+    const StringData& routineName,
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface,
+    IndexCacheFlushStats& flushStats,
+    SaveDataFunc saveFunc,
+    size_t startNodeID,
+    boost::optional<size_t> optionalEndNodeID,
+    boost::optional<int32_t> keyPrefix,
+    boost::optional<FilterDataFunc> filterFunc,
+    bool useUpdate,
+    size_t batchSize
+) {
+    SaveResult result;
+    WriteUnitOfWork wunit(opCtx);
+    WriteContext writeContext(opCtx, interface);
+    size_t endNodeID = optionalEndNodeID.get_value_or(index->getCurrentElementCount());
+    size_t nodeID = 0;
+    for (nodeID = startNodeID; nodeID < endNodeID; ++nodeID) {
+        if (batchSize > 0) {
+            if (result.savedCount >= batchSize) {
+                break;
+            }
+        }
+        result.scannedNodeID = nodeID;
+        ++result.scannedCount;
+        if (filterFunc && !filterFunc.get()(nodeID)) {
+            ++result.skippedCount;
+            continue;
+        }
+        KeyString::PooledBuilder keyBuilder(
+            writeContext._pooledBuilder,
+            KeyString::Version::kLatestVersion,
+            Ordering::allAscending()
+        );
+        RecordId recordID(index->getExternalLabel(nodeID));
+        if (keyPrefix) {
+            keyBuilder.appendNumberInt(keyPrefix.get());
+        }
+        keyBuilder.appendNumberLong(nodeID);
+        keyBuilder.appendRecordId(recordID);
+        saveFunc(keyBuilder, nodeID);
+        if (useUpdate) {
+            Status res = writeContext._bulkBuilder->updateKey(keyBuilder.release());
+            if (!res.isOK()) {
+                return res;
+            }
+        } else {
+            Status res = writeContext._bulkBuilder->addKey(keyBuilder.release());
+            if (!res.isOK()) {
+                return res;
+            }
+        }
+        ++result.savedCount;
+        flushStats._flushedCounter.increment();
+    }
+    if (nodeID >= endNodeID) {
+        result.isFinished = true;
+    }
+    wunit.commit();
+    LOGV2_INFO(
+        7000305,
+        "Finished to save data for HNSW index",
+        "index"_attr = descriptor->indexName(),
+        "routine"_attr = routineName,
+        "batchSize"_attr = batchSize,
+        "storageFormat"_attr = index->storage_format_,
+        "durationVersion"_attr = index->duration_version_,
+        "durationCount"_attr = index->duration_count_,
+        "currentVersion"_attr = index->current_version_,
+        "scannedCount"_attr = result.scannedCount,
+        "skippedCount"_attr = result.skippedCount,
+        "savedCount"_attr = result.savedCount,
+        "finished"_attr = result.isFinished
+    );
+    return {result};
+}
+
+Status VectorIndexHNSW::_loadDataV0(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
+    invariant(_index->storage_format_ == HNSWIndex::kStorageV0);
+
+    _index->prepareLoadData();
+
+    BSONObj startPosition = BSON("" << 0);
+
+    auto loadFunc = [this, &index = _index](
+        const KeyString::Value& keyString,
+        const RecordId& loc,
+        const BSONObj& key
+    ) {
+        // get id
+        auto res = _parseNodeID(key);
+        if (!res.isOK()) {
+            return res.getStatus();
+        }
+        hnswlib::tableint id = res.getValue();
+        if (id >= index->getCurrentElementCount()) {
+            return Status(
+                ErrorCodes::InternalError,
+                str::stream() << "Invalid id " << id << " for HNSW index"
+            );
+        }
+
+        // get data
+        auto reader = keyString.getExtraInfo();
+
+        // load data with level 0 links
+        auto resL0 = reader.skipNoThrow(index->size_data_per_element_);
+        if (!resL0.isOK()) {
+            return resL0.getStatus();
+        }
+        index->loadDataWithLevel0V0(id, resL0.getValue());
+
+        // load links at other levels
+        auto resLLS = reader.readNoThrow<unsigned int>();
+        if (!resLLS.isOK()) {
+            return resLLS.getStatus();
+        }
+        unsigned int linkListSize = resLLS.getValue();
+        auto resLL = reader.skipNoThrow(linkListSize);
+        if (!resLL.isOK()) {
+            return resLL.getStatus();
+        }
+        index->loadLevelLinksV0(id, resLL.getValue(), linkListSize);
+
+        return Status::OK();
+    };
+
+    auto res = _loadDataRoutine(
+        _descriptor,
+        _index,
+        "StorageV0Data",
+        opCtx,
+        interface,
+        loadFunc,
+        startPosition
+    );
+    if (!res.isOK()) {
+        return res.getStatus();
+    }
+    _index->postLoadData();
+    _savedVersion = _innerVersion.load();
+    return Status::OK();
+}
+
+Status VectorIndexHNSW::_loadDataV1(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
+    invariant(_index->storage_format_ == HNSWIndex::kStorageV1);
+    _index->prepareLoadData();
+    hnswlib::tableint durationCount = _index->duration_count_;
+    std::unordered_set<hnswlib::tableint> markDeletedSet;
+    auto res = _loadVectorV1(opCtx, interface, durationCount, markDeletedSet);
+    if (!res.isOK()) {
+        return res;
+    }
+    res = _loadLinksV1(opCtx, interface, durationCount, markDeletedSet);
+    if (!res.isOK()) {
+        return res;
+    }
+    _index->postLoadData();
+    _savedVersion = _innerVersion.load();
+    res = _loadIncrementalV1(opCtx, interface, durationCount, markDeletedSet);
+    if (!res.isOK()) {
+        return res;
+    }
+    return Status::OK();
+}
+
+Status VectorIndexHNSW::_loadVectorV1(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface,
+    hnswlib::tableint durationCount,
+    std::unordered_set<hnswlib::tableint>& markDeletedSet
+) {
+    invariant(_index->storage_format_ == HNSWIndex::kStorageV1);
+
+    BSONObj startPosition = BSON("" << kVectorPrefixKey << "" << 0);
+    BSONObj endPosition = BSON("" << kVectorPrefixKey << "" << (long long)durationCount);
+
+    auto loadFunc = [this, &index = _index, &markDeletedSet](
+        const KeyString::Value& keyString,
+        const RecordId& loc,
+        const BSONObj& key
+    ) {
+        auto res = _parseNodeID(key, kVectorPrefixKey);
+        if (!res.isOK()) {
+            return res.getStatus();
+        }
+        hnswlib::tableint id = res.getValue();
+
+        // get data
+        auto reader = keyString.getExtraInfo();
+
+        // load data
+        auto resL0 = reader.skipNoThrow(index->size_vector_per_element_);
+        if (!resL0.isOK()) {
+            return resL0.getStatus();
+        }
+        const char* data = (const char*)(resL0.getValue());
+        uint16_t level = *(uint16_t*)(data + index->level_offset_);
+        uint8_t flag = *(uint8_t*)(data + index->flag_offset_);
+        index->loadDataV1(id, data);
+        if (index->isMarkedDeleted(id)) {
+            markDeletedSet.insert(id);
+        }
+        LOGV2_DEBUG(
+            7000325,
+            2,
+            "load node point to HNSW index",
+            "index"_attr = _entry->descriptor()->indexName(),
+            "loc"_attr = loc.getLong(),
+            "id"_attr = id,
+            "level"_attr = level,
+            "flag"_attr = (int)flag,
+            "rolledback"_attr = (flag & HNSWIndex::ROLLBACK_MARK) ? true : false,
+            "deleted"_attr = (flag & HNSWIndex::DELETE_MARK) ? true : false
+        );
+        return Status::OK();
+    };
+
+    auto res = _loadDataRoutine(
+        _descriptor,
+        _index,
+        "StorageV1Vector",
+        opCtx,
+        interface,
+        loadFunc,
+        startPosition,
+        endPosition
+    );
+    if (!res.isOK()) {
+        return res.getStatus();
+    }
+    return Status::OK();
+}
+
+Status VectorIndexHNSW::_loadLinksV1(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface,
+    hnswlib::tableint durationCount,
+    std::unordered_set<hnswlib::tableint>& markDeletedSet
+) {
+    invariant(_index->storage_format_ == HNSWIndex::kStorageV1);
+
+    BSONObj startPosition = BSON("" << kLinksPrefixKey << "" << 0);
+    BSONObj endPosition = BSON("" << kLinksPrefixKey << "" << (long long)durationCount);
+
+    auto loadFunc = [this, &index = _index, &markDeletedSet](
+        const KeyString::Value& keyString,
+        const RecordId& loc,
+        const BSONObj& key
+    ) {
+        auto res = _parseNodeID(key, kLinksPrefixKey);
+        if (!res.isOK()) {
+            return res.getStatus();
+        }
+        hnswlib::tableint id = res.getValue();
+
+        // get data
+        auto reader = keyString.getExtraInfo();
+
+        // load data
+        auto resL0 = reader.skipNoThrow(index->links_level0_with_version_size_);
+        if (!resL0.isOK()) {
+            return resL0.getStatus();
+        }
+        index->loadLinkL0V1(id, resL0.getValue());
+        const char* ll = (const char*)(reader.pos());
+        index->loadLevelLinksV1(id, ll);
+        if (index->isDeletedTSSet(id)) {
+            markDeletedSet.erase(id);
+        }
+        return Status::OK();
+    };
+
+    auto res = _loadDataRoutine(
+        _descriptor,
+        _index,
+        "StorageV1Links",
+        opCtx,
+        interface,
+        loadFunc,
+        startPosition,
+        endPosition
+    );
+    if (!res.isOK()) {
+        return res.getStatus();
+    }
+    return Status::OK();
+}
+
+Status VectorIndexHNSW::_loadIncrementalV1(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface,
+    hnswlib::tableint durationCount,
+    const std::unordered_set<hnswlib::tableint>& markDeletedSet
+) {
+    Status res = _loadIncrementalDelVectorV1(opCtx, interface, markDeletedSet);
+    if (!res.isOK()) {
+        return res;
+    }
+    res = _loadIncrementalVectorV1(opCtx, interface, durationCount);
+    if (!res.isOK()) {
+        return res;
+    }
+    return Status::OK();
+}
+
+Status VectorIndexHNSW::_loadIncrementalDelVectorV1(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface,
+    const std::unordered_set<hnswlib::tableint>& markDeletedSet
+) {
+    invariant(_index->storage_format_ == HNSWIndex::kStorageV1);
+    size_t count = 0;
+    for (auto nodeID : markDeletedSet) {
+        _index->setDeletedTS(nodeID, hnswlib::kMinTimestamp);
+        ++count;
+    }
+    if (count > 0) {
+        ++_innerVersion;
+    }
+    return Status::OK();
+}
+
+Status VectorIndexHNSW::_loadIncrementalVectorV1(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface,
+    hnswlib::tableint durationCount
+) {
+    invariant(_index->storage_format_ == HNSWIndex::kStorageV1);
+
+    BSONObj startPosition = BSON("" << kVectorPrefixKey << "" << (long long)durationCount);
+    BSONObj endPosition = BSON("" << (kVectorPrefixKey + 1));
+
+    auto loadFunc = [this, &index = _index](
+        const KeyString::Value& keyString,
+        const RecordId& loc,
+        const BSONObj& key
+    ) {
+        auto res = _parseNodeID(key, kVectorPrefixKey);
+        if (!res.isOK()) {
+            return res.getStatus();
+        }
+        hnswlib::tableint id = res.getValue();
+
+        // reserve node ID holes
+        while (id > index->getCurrentElementCount()) {
+            try {
+                hnswlib::tableint newID =
+                    index->reservePoint(HNSWIndex::DELETE_MARK | HNSWIndex::ROLLBACK_MARK);
+                LOGV2_DEBUG(
+                    7000318,
+                    2,
+                    "Reserved unduration point to HNSW index",
+                    "index"_attr = _entry->descriptor()->indexName(),
+                    "id"_attr = newID
+                );
+            } catch (HNSWIndex::resize_error&) {
+                index->resizeIndex();
+                continue;
+            }
+        }
+
+        // get data
+        auto reader = keyString.getExtraInfo();
+
+        // load data at level 0
+        auto resL0 = reader.skipNoThrow(index->data_offset_);
+        if (!resL0.isOK()) {
+            return resL0.getStatus();
+        }
+        const char* data = (const char*)(resL0.getValue());
+        const char* vectorData = (const char*)(reader.pos());
+        vector_index::VectorView vec(
+            _space->getType(),
+            _space->getDim(),
+            vectorData
+        );
+        uint16_t level = *(uint16_t*)(data + index->level_offset_);
+        uint8_t flag = *(uint8_t*)(data + index->flag_offset_);
+        auto label = loc.getLong();
+        while (true) {
+            try {
+                hnswlib::timestamp createdTS =
+                    (flag & HNSWIndex::ROLLBACK_MARK) ?
+                    hnswlib::kInvalidTimestamp :
+                    hnswlib::kMinTimestamp;
+                hnswlib::timestamp deletedTS =
+                    (flag & HNSWIndex::DELETE_MARK) ?
+                    hnswlib::kMinTimestamp:
+                    hnswlib::kInvalidTimestamp;
+                hnswlib::tableint newID = _index->addPointToLevel(
+                    vec, label, level, false, createdTS, deletedTS, flag);
+                if (newID != id) {
+                    return Status(
+                        ErrorCodes::InternalError,
+                        str::stream() << "Invalid id " << newID << " for HNSW index, expected " << id
+                    );
+                }
+            } catch (HNSWIndex::resize_error&) {
+                _index->resizeIndex();
+                continue;
+            }
+            break;
+        }
+        LOGV2_DEBUG(
+            7000304,
+            2,
+            "Added unduration point to HNSW index",
+            "index"_attr = _entry->descriptor()->indexName(),
+            "loc"_attr = label,
+            "id"_attr = id,
+            "level"_attr = level,
+            "flag"_attr = (int)flag,
+            "rolledback"_attr = (flag & HNSWIndex::ROLLBACK_MARK) ? true : false,
+            "deleted"_attr = (flag & HNSWIndex::DELETE_MARK) ? true : false
+        );
+        return Status::OK();
+    };
+
+    auto res = _loadDataRoutine(
+        _descriptor,
+        _index,
+        "StorageV1Incremental",
+        opCtx,
+        interface,
+        loadFunc,
+        startPosition,
+        endPosition
+    );
+    if (!res.isOK()) {
+        return res.getStatus();
+    }
+    if (res.getValue() > 0) {
+        ++_innerVersion;
+    }
+    return Status::OK();
+}
+
+StatusWith<hnswlib::tableint> VectorIndexHNSW::_parseNodeID(
+    const BSONObj& key,
+    boost::optional<int32_t> expectedPrefix
+) const {
+    BSONObjIterator it(key);
+    if (expectedPrefix) {
+        if (!it.more()) {
+            return Status(
+                ErrorCodes::InternalError,
+                str::stream() << "Invalid key " << key
+            );
+        }
+        BSONElement ele = it.next();
+        if (ele.type() != NumberInt) {
+            return Status(
+                ErrorCodes::InternalError,
+                str::stream() << "Invalid type of prefix " << ele.type()
+            );
+        }
+        if (ele._numberInt() != expectedPrefix.get()) {
+            return Status(
+                ErrorCodes::InternalError,
+                str::stream()
+                    << "Invalid prefix " << ele.numberInt()
+                    << ", expected " << expectedPrefix
+            );
+        }
+    }
+    if (!it.more()) {
+        return Status(
+            ErrorCodes::InternalError,
+            str::stream() << "Invalid key " << key
+        );
+    }
+    BSONElement ele = it.next();
+    if (ele.type() != NumberLong) {
+        return Status(
+            ErrorCodes::InternalError,
+            str::stream() << "Invalid type of key " << ele.type()
+        );
+    }
+    return {static_cast<hnswlib::tableint>(ele._numberLong())};
+}
+
+Status VectorIndexHNSW::_saveDataV0(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    std::unique_ptr<HNSWIndex>& index,
+    IndexCacheFlushStats& flushStats
+) {
+    invariant(index->storage_format_ == HNSWIndex::kStorageV0);
+    auto saveFunc = [&index = index](
+        KeyString::PooledBuilder& keyBuilder,
+        hnswlib::tableint nodeID
+    ) {
+        keyBuilder.appendExtraInfo(
+            index->get_internal_data(nodeID),
+            index->size_data_per_element_
+        );
+        unsigned int linkListSize = index->get_internal_links_size(nodeID);
+        keyBuilder.appendExtraInfo((void*)&linkListSize, sizeof(unsigned int));
+        if (linkListSize > 0) {
+            keyBuilder.appendExtraInfo(index->get_internal_links(nodeID), linkListSize);
+        }
+    };
+    auto res = _saveDataRoutine(
+        _descriptor,
+        index,
+        "StorageV0Data",
+        opCtx,
+        interface,
+        flushStats,
+        saveFunc
+    );
+    if (!res.isOK()) {
+        return res.getStatus();
+    }
+    return Status::OK();
+}
+
+Status VectorIndexHNSW::_saveIncrementalV1(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    std::unique_ptr<HNSWIndex>& index,
+    DurationContext& durationContext,
+    size_t batchSize,
+    IndexCacheFlushStats& flushStats
+) {
+    switch (durationContext._stage) {
+        case DurationStage::kRBVector: {
+            // flush incremental rolled back vector
+            auto res = _saveIncrementalRBVectorV1(
+                opCtx,
+                interface,
+                index,
+                durationContext,
+                flushStats
+            );
+            if (!res.isOK()) {
+                return res.getStatus();
+            }
+            durationContext._stage = DurationStage::kIncrementalLinks;
+        }
+        case DurationStage::kIncrementalLinks: {
+            // flush incremental links
+            auto res = _saveIncrementalLinksV1(opCtx, interface, index, durationContext, batchSize, flushStats);
+            if (!res.isOK()) {
+                return res.getStatus();
+            }
+            const SaveResult& saveRes = res.getValue();
+            if (saveRes.isFinished) {
+                durationContext._stage = DurationStage::kFinished;
+            } else {
+                invariant(0 != batchSize);
+                durationContext._pausedCount = saveRes.scannedNodeID + 1;
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    return Status::OK();
+}
+
+StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveIncrementalRBVectorV1(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    std::unique_ptr<HNSWIndex>& index,
+    const DurationContext& durationContext,
+    IndexCacheFlushStats& flushStats
+) {
+    invariant(index->storage_format_ == HNSWIndex::kStorageV1);
+    auto filterFunc = [&index = index](hnswlib::tableint nodeID) {
+        return index->isMarkedRolledback(nodeID);
+    };
+    return _saveVectorV1Routine(
+        opCtx,
+        interface,
+        index,
+        "StorageV1IncrementRolledbackVector",
+        flushStats,
+        durationContext._lastCount,
+        durationContext._targetCount,
+        boost::optional<FilterDataFunc>(filterFunc)
+    );
+}
+
+StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveIncrementalLinksV1(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    std::unique_ptr<HNSWIndex>& index,
+    const DurationContext& durationContext,
+    size_t batchSize,
+    IndexCacheFlushStats& flushStats
+) {
+    invariant(index->storage_format_ == HNSWIndex::kStorageV1);
+    hnswlib::tableint durationVersion = durationContext._lastVersion;
+    auto filterFunc = [
+        &index = index,
+        &durationVersion = durationVersion
+    ](hnswlib::tableint nodeID) {
+        return index->getLinkVersion(nodeID) > durationVersion;
+    };
+    return _saveLinksV1Routine(
+        opCtx,
+        interface,
+        index,
+        "StorageV1IncrementLinks",
+        flushStats,
+        durationContext._pausedCount,
+        durationContext._targetCount,
+        boost::optional<FilterDataFunc>(filterFunc),
+        true,
+        batchSize
+    );
+}
+
+StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveVectorV1Routine(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    std::unique_ptr<HNSWIndex>& index,
+    const StringData& routineName,
+    IndexCacheFlushStats& flushStats,
+    size_t startNodeID,
+    boost::optional<size_t> optionalEndNodeID,
+    boost::optional<FilterDataFunc> filterFunc,
+    bool useUpdate
+) {
+    invariant(index->storage_format_ == HNSWIndex::kStorageV1);
+    auto saveFunc = [&index = index](
+        KeyString::PooledBuilder& keyBuilder,
+        hnswlib::tableint nodeID
+    ) {
+        keyBuilder.appendExtraInfo(
+            index->get_internal_data(nodeID),
+            index->size_vector_per_element_
+        );
+    };
+    return _saveDataRoutine(
+        _descriptor,
+        index,
+        routineName,
+        opCtx,
+        interface,
+        flushStats,
+        saveFunc,
+        startNodeID,
+        optionalEndNodeID,
+        kVectorPrefixKey,
+        filterFunc,
+        useUpdate
+    );
+}
+
+StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveLinksV1Routine(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface>& interface,
+    std::unique_ptr<HNSWIndex>& index,
+    const StringData& routineName,
+    IndexCacheFlushStats& flushStats,
+    size_t startNodeID,
+    boost::optional<size_t> optionalEndNodeID,
+    boost::optional<FilterDataFunc> filterFunc,
+    bool useUpdate,
+    size_t batchSize
+) {
+    invariant(index->storage_format_ == HNSWIndex::kStorageV1);
+    auto saveFunc = [&index = index](
+        KeyString::PooledBuilder& keyBuilder,
+        hnswlib::tableint nodeID
+    ) {
+        keyBuilder.appendExtraInfo(
+            index->get_internal_data(nodeID) + index->links_level0_with_version_offset_,
+            index->links_level0_with_version_size_
+        );
+        unsigned int linkListSize = index->get_internal_links_size(nodeID);
+        if (linkListSize > 0) {
+            keyBuilder.appendExtraInfo(index->get_internal_links(nodeID), linkListSize);
+        }
+    };
+    return _saveDataRoutine(
+        _descriptor,
+        index,
+        routineName,
+        opCtx,
+        interface,
+        flushStats,
+        saveFunc,
+        startNodeID,
+        optionalEndNodeID,
+        kLinksPrefixKey,
+        filterFunc,
+        useUpdate,
+        batchSize
+    );
 }
 
 std::string VectorIndexHNSW::_dumpData(const void* data, size_t size) {
@@ -1011,7 +2280,8 @@ hnswlib::tableint VectorIndexHNSW::_insert(
     const vector_index::Vector &vec,
     const RecordId& loc,
     std::shared_lock<std::shared_mutex>& lock,
-    bool replaceOnDuplicated
+    bool replaceOnDuplicated,
+    hnswlib::timestamp createdTS
 ) {
     hnswlib::tableint nodeID = 0;
     while (true) {
@@ -1020,7 +2290,8 @@ hnswlib::tableint VectorIndexHNSW::_insert(
                 vector_index::VectorView(vec),
                 loc.getLong(),
                 false,
-                replaceOnDuplicated
+                replaceOnDuplicated,
+                createdTS
             );
         } catch (HNSWIndex::resize_error &e) {
             lock.unlock();
@@ -1034,8 +2305,100 @@ hnswlib::tableint VectorIndexHNSW::_insert(
     return nodeID;
 }
 
+Status VectorIndexHNSW::_insertVectorToDisk(
+    OperationContext* opCtx,
+    const RecordId& loc,
+    hnswlib::tableint nodeID,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
+    switch (_index->storage_format_) {
+        case HNSWIndex::kStorageV0:
+            return _insertVectorToDiskV0(opCtx, loc, nodeID, interface);
+        case HNSWIndex::kStorageV1:
+            return _insertVectorToDiskV1(opCtx, loc, nodeID, interface);
+        default:
+            return Status(
+                ErrorCodes::InternalError,
+                str::stream() << "Invalid storage format " << _index->storage_format_
+            );
+    }
+}
+
+Status VectorIndexHNSW::_insertVectorToDiskV1(
+    OperationContext* opCtx,
+    const RecordId& loc,
+    hnswlib::tableint nodeID,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
+    WriteContext writeContext(opCtx, interface);
+    KeyString::PooledBuilder keyBuilder(
+        writeContext._pooledBuilder,
+        KeyString::Version::kLatestVersion,
+        Ordering::allAscending()
+    );
+    RecordId recordID(_index->getExternalLabel(nodeID));
+    keyBuilder.appendNumberInt(kVectorPrefixKey);
+    keyBuilder.appendNumberLong(nodeID);
+    keyBuilder.appendRecordId(recordID);
+    keyBuilder.appendExtraInfo(
+        _index->get_internal_data(nodeID),
+        _index->size_vector_per_element_
+    );
+    Status res = writeContext._bulkBuilder->addKey(keyBuilder.release());
+    if (!res.isOK()) {
+        return res;
+    }
+    return Status::OK();
+}
+
+Status VectorIndexHNSW::_updateVectorToDisk(
+    OperationContext* opCtx,
+    const RecordId& loc,
+    hnswlib::tableint nodeID,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
+    switch (_index->storage_format_) {
+        case HNSWIndex::kStorageV0:
+            return _updateVectorToDiskV0(opCtx, loc, nodeID, interface);
+        case HNSWIndex::kStorageV1:
+            return _updateVectorToDiskV1(opCtx, loc, nodeID, interface);
+        default:
+            return Status(
+                ErrorCodes::InternalError,
+                str::stream() << "Invalid storage format " << _index->storage_format_
+            );
+    }
+}
+
+Status VectorIndexHNSW::_updateVectorToDiskV1(
+    OperationContext* opCtx,
+    const RecordId& loc,
+    hnswlib::tableint nodeID,
+    const std::unique_ptr<SortedDataInterface> &interface
+) {
+    WriteContext writeContext(opCtx, interface);
+    KeyString::PooledBuilder keyBuilder(
+        writeContext._pooledBuilder,
+        KeyString::Version::kLatestVersion,
+        Ordering::allAscending()
+    );
+    RecordId recordID(_index->getExternalLabel(nodeID));
+    keyBuilder.appendNumberInt(kVectorPrefixKey);
+    keyBuilder.appendNumberLong(nodeID);
+    keyBuilder.appendRecordId(recordID);
+    keyBuilder.appendExtraInfo(
+        _index->get_internal_data(nodeID),
+        _index->size_vector_per_element_
+    );
+    Status res = writeContext._bulkBuilder->updateKey(keyBuilder.release());
+    if (!res.isOK()) {
+        return res;
+    }
+    return Status::OK();
+}
+
 void VectorIndexHNSW::_resize(size_t lastMaxElements) {
-    std::unique_lock<std::mutex> lk(_resizeLock);
+    std::unique_lock<std::timed_mutex> lk(_metadataLock);
     if (_index->getMaxElements() > lastMaxElements ||
         _index->getMaxElements() > _index->getCurrentElementCount()) {
         // already resize
@@ -1047,6 +2410,60 @@ void VectorIndexHNSW::_resize(size_t lastMaxElements) {
     if (_index->getMaxElements() == _index->getCurrentElementCount()) {
         _index->resizeIndex();
     }
+}
+
+boost::optional<VectorIndexHNSW::DurationContext>
+VectorIndexHNSW::_getDurationContextSnapshot() {
+    boost::optional<DurationContext> durationContextSnapshot;
+    std::shared_lock<std::shared_mutex> dcLock(_durationContextLock);
+    if (_durationContext) {
+        durationContextSnapshot = _durationContext.get();
+    }
+    return durationContextSnapshot;
+}
+
+void VectorIndexHNSW::_buildIndexStats(
+    BSONObjBuilder& builder,
+    std::unique_ptr<HNSWIndex>& index,
+    boost::optional<DurationContext>& durationContextSnapshot
+) {
+    builder.append("totalRecords",
+                   (long long) index->getCurrentElementCount());
+    builder.append("capacity",
+                   (long long) index->getMaxElements());
+    builder.append("markedDeletedRecords",
+                   (long long) index->getDeletedCount());
+    int maxLevel = index->getMaxLevel();
+    builder.append("maxLevel", (long long)(maxLevel > 0 ? maxLevel : 0));
+    builder.append("recordSize", (long long)index->getElementMemorySize());
+    builder.append("maxLevel0RecordsSize", (long long)index->getLevel0MemorySize());
+    if (maxLevel > 0) {
+        BSONArrayBuilder levelBuilder(builder.subarrayStart("levels"));
+        for (int i = 0; i <= maxLevel; ++i) {
+            BSONObjBuilder levelObjBuilder(levelBuilder.subobjStart());
+            levelObjBuilder.append("level", (long long)i);
+            levelObjBuilder.append("records", (long long)index->getLevelCounts(i));
+            levelObjBuilder.doneFast();
+        }
+        levelBuilder.doneFast();
+    }
+    BSONObjBuilder subBuilder(builder.subobjStart("storageInfo"));
+    subBuilder.append("storageFormat", (long long)(index->storage_format_));
+    subBuilder.append("durationVersion", (long long)(index->duration_version_));
+    subBuilder.append("durationCount", (long long)(index->duration_count_));
+    subBuilder.append("currentVersion", (long long)(index->current_version_));
+    if (durationContextSnapshot) {
+        const auto& durationContext = durationContextSnapshot.get();
+        BSONObjBuilder durationBuilder(subBuilder.subobjStart("durationProcess"));
+        durationBuilder.append("processingVersion", (long long)(durationContext._targetVersion));
+        durationBuilder.append("needProcessCount", (long long)(durationContext._targetCount));
+        durationBuilder.append("processedCount",
+            (durationContext.isFinished() ?
+                (long long)(durationContext._targetCount) :
+                (long long)(durationContext._pausedCount)));
+        durationBuilder.doneFast();
+    }
+    subBuilder.doneFast();
 }
 
 }  // namespace mongo

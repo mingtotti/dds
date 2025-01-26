@@ -46,7 +46,11 @@ public:
     virtual Status onRecovery(OperationContext* opCtx,
                               const Collection* coll,
                               bool fromUnclean) override;
-    virtual void onFlush(OperationContext* opCtx) override;
+    virtual bool onFlush(
+        OperationContext* opCtx,
+        bool isMonitorClient,
+        IndexCacheFlushStats& flushStats
+    ) override;
     virtual void onBackup(OperationContext* opCtx) override;
     virtual void onCheckpoint(OperationContext* opCtx) override;
     virtual bool needCache() const override {
@@ -103,6 +107,7 @@ public:
                             const RecordId& loc,
                             bool replaceOnDuplicated);
     Status optimizeForRebuild(OperationContext* opCtx);
+    Status commitRebuild(OperationContext* opCtx);
 
     const VectorSearchDefinition& getDefinition() const {
         return _definition;

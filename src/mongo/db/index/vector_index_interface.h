@@ -126,27 +126,35 @@ public:
         const CollectionPtr& collection,
         const vector_index::Vector& vec,
         const RecordId& loc,
-        const InsertDeleteOptions& options
+        const InsertDeleteOptions& options,
+        const std::unique_ptr<SortedDataInterface> &interface
     ) = 0;
     virtual Status insertForRebuild(
         OperationContext* opCtx,
         const vector_index::Vector &vec,
         const RecordId& loc,
-        bool replaceOnDuplicated
+        bool replaceOnDuplicated,
+        const std::unique_ptr<SortedDataInterface> &interface
     ) = 0;
     virtual Status optimizeForRebuild(OperationContext* opCtx) = 0;
+    virtual Status commitRebuild(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) = 0;
     virtual void remove(
         OperationContext* opCtx,
         const CollectionPtr& collection,
         const RecordId& loc,
-        const InsertDeleteOptions& options
+        const InsertDeleteOptions& options,
+        const std::unique_ptr<SortedDataInterface> &interface
     ) = 0;
     virtual Status update(
         OperationContext* opCtx,
         const CollectionPtr& collection,
         const vector_index::Vector &vec,
         const RecordId& loc,
-        const InsertDeleteOptions& options
+        const InsertDeleteOptions& options,
+        const std::unique_ptr<SortedDataInterface> &interface
     ) = 0;
 
     virtual std::unique_ptr<VectorSearchContext>
@@ -173,9 +181,12 @@ public:
         boost::optional<RecordId> id
     ) = 0;
 
-    virtual void flushCache(
+    virtual bool flushCache(
         OperationContext* opCtx,
-        const std::unique_ptr<SortedDataInterface> &interface
+        const std::unique_ptr<SortedDataInterface> &interface,
+        bool isMonitorClient,
+        size_t batchSize,
+        IndexCacheFlushStats& flushStats
     ) = 0;
     virtual void flushStats(
         OperationContext* opCtx,
@@ -183,7 +194,17 @@ public:
     ) = 0;
     virtual bool needRecoveryCache() = 0;
 
-    Status loadMetadata(
+    virtual void close(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface
+    ) = 0;
+
+    struct VectorIndexMetadataDigest {
+        Timestamp _savedPoint;
+        bool _hasDurability = false;
+    };
+
+    StatusWith<VectorIndexMetadataDigest> loadMetadata(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
     );
@@ -292,13 +313,31 @@ public:
         const std::string& key
     );
 
+    class WriteContext {
+    public:
+        WriteContext(
+            OperationContext* opCtx,
+            const std::unique_ptr<SortedDataInterface>& interface
+        ) : _opCtx(opCtx),
+            _pooledBuilder(KeyString::HeapBuilder::kHeapAllocatorDefaultBytes),
+            _interface(interface),
+            _bulkBuilder(interface->makeBulkBuilder(opCtx, true, false)) {
+        }
+
+    public:
+        OperationContext* _opCtx;
+        SharedBufferFragmentBuilder _pooledBuilder;
+        const std::unique_ptr<SortedDataInterface>& _interface;
+        std::unique_ptr<SortedDataBuilderInterface> _bulkBuilder;
+    };
+
 protected:
     virtual void _truncateImpl(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface
     ) = 0;
 
-    virtual Status _loadMetadataImpl(
+    virtual StatusWith<VectorIndexMetadataDigest> _loadMetadataImpl(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface,
         std::map<std::string, std::any>& quantizerInfo
