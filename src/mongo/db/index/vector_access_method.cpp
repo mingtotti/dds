@@ -677,7 +677,10 @@ Status VectorAccessMethod::BulkBuilderImpl::insert(OperationContext* opCtx,
     }
 
     if (!_builderStatus.isOK()) {
-        return _builderStatus;
+        return Status(
+            ErrorCodes::CannotCreateIndex,
+            _builderStatus.reason()
+        );
     }
     ++_keysInserted;
     return Status::OK();
@@ -709,7 +712,10 @@ Status VectorAccessMethod::BulkBuilderImpl::commit(OperationContext* opCtx) {
         _threadPoolStarted = false;
     }
     if (!_builderStatus.isOK()) {
-        return _builderStatus;
+        return Status(
+            ErrorCodes::CannotCreateIndex,
+            _builderStatus.reason()
+        );
     }
     auto status = _iam->optimizeForRebuild(opCtx);
     if (!status.isOK()) {

@@ -74,6 +74,15 @@ server_parameters:
     validator:
       gte: 0
 
+  vectorIndexMaxCacheSizeGB:
+    description: "The maximum size of the cache for vector index."
+    set_at: [ startup, runtime ]
+    cpp_vartype: AtomicWord<int>
+    cpp_varname: gVectorIndexMaxCacheSizeGB
+    default: 0
+    validator:
+      gte: 0
+
   internalVectorHardwareSupport:
     description: 'The expected hardware support for vector index'
     set_at: startup

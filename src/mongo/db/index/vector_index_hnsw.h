@@ -477,7 +477,7 @@ protected:
 
     std::string _dumpData(const void* data, size_t size);
 
-    hnswlib::tableint _insert(
+    StatusWith<hnswlib::tableint> _insert(
         const vector_index::Vector &vec,
         const RecordId& loc,
         std::shared_lock<std::shared_mutex>& lock,
@@ -531,7 +531,8 @@ protected:
         const std::unique_ptr<SortedDataInterface> &interface
     );
 
-    void _resize(size_t lastMaxElements);
+    Status _resize(size_t lastMaxElements);
+    Status _resizeInLock();
 
     // created node ID, deleted node ID
     std::tuple<const HNSWNodeIDSet&, const HNSWNodeIDSet&> _getChangedNodeIDSet(OperationContext* opCtx);

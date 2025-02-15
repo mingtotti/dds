@@ -1,9 +1,9 @@
 #pragma once
 
-#include "mongo/db/index/vector_index/hnswlib/visited_list_pool.h"
 #include "mongo/db/index/vector_index/hnswlib/hnswlib.h"
 #include "mongo/db/index/vector_index/util/vector.h"
 #include "mongo/db/index/vector_index/roaring/roaring.hh"
+#include "mongo/db/index/vector_index/vector_index_memory_manager.h"
 #include <atomic>
 #include <cstddef>
 #include <ctime>
@@ -18,9 +18,217 @@
 #include <vector>
 
 namespace hnswlib {
+
 typedef unsigned int linklistsizeint;
+typedef mongo::vector_index::VectorIndexAllocError AllocError;
+typedef mongo::vector_index::VectorIndexMemoryContext MemoryContext;
 
 class HierarchicalNSW {
+ protected:
+    class DataSegments {
+    public:
+        // resize step 32*1024
+        static const size_t kStartSize = 16;
+        static const size_t kResizeStepLog2 = 15;
+        static const size_t kResizeStep = 1 << kResizeStepLog2;
+        static const size_t kResizeStepMask = kResizeStep - 1;
+
+        char **data_{nullptr};
+        size_t element_size_{0};
+        size_t capacity_{0};
+        size_t segment_num_{0};
+        size_t allocated_segment_num_{0};
+
+        MemoryContext& mem_ctx_;
+
+        DataSegments(MemoryContext& memory_context)
+        : mem_ctx_(memory_context) {}
+
+        ~DataSegments() {
+            clear();
+        }
+
+        void clear() {
+            if (data_) {
+                for (size_t i = 0; i < segment_num_; ++i) {
+                    if (data_[i]) {
+                        free(data_[i]);
+                    }
+                }
+                free(data_);
+                data_ = nullptr;
+                mem_ctx_.releaseMemory(element_size_ * capacity_);
+                mem_ctx_.releaseMemory(sizeof(char*) * segment_num_);
+            }
+            element_size_ = 0;
+            capacity_ = 0;
+            segment_num_ = 0;
+            allocated_segment_num_ = 0;
+        }
+
+        void reset(size_t segment_size) {
+            clear();
+            element_size_ = segment_size;
+        }
+
+        bool reserve(size_t new_size) {
+            if (new_size <= capacity_) {
+                return true;
+            }
+            if (nullptr == data_) {
+                return _allocate(new_size);
+            }
+            return _realloc(new_size);
+        }
+
+        size_t calcMinSize(size_t required_element_size) const {
+            size_t new_element_size = 0;
+            if (required_element_size >= kResizeStep) {
+                size_t seg = (required_element_size + kResizeStepMask) >> kResizeStepLog2;
+                new_element_size = seg << kResizeStepLog2;
+            } else {
+                new_element_size = kStartSize;
+                while (new_element_size < required_element_size) {
+                    new_element_size <<= 1;
+                }
+            }
+            return new_element_size;
+        }
+
+        size_t calcNewSize(size_t old_element_size) const {
+            size_t new_element_size = 0;
+            if (old_element_size >= kResizeStep) {
+                size_t seg = old_element_size >> kResizeStepLog2;
+                new_element_size = (seg + 1) << kResizeStepLog2;
+            } else {
+                new_element_size = old_element_size << 1;
+                if (new_element_size > kResizeStep) {
+                    new_element_size = kResizeStep;
+                }
+            }
+            return new_element_size;
+        }
+
+        inline size_t getMemoryUsed() const {
+            return
+                (capacity_ > kResizeStep) ?
+                (segment_num_ * sizeof(char*) + allocated_segment_num_ * element_size_ * kResizeStep) :
+                (sizeof(char*) + element_size_ * kResizeStep);
+        }
+
+        inline char* getElement(size_t idx) {
+            size_t seg = idx >> kResizeStepLog2;
+            size_t offset = idx & kResizeStepMask;
+            return data_[seg] + element_size_ * offset;
+        }
+
+        inline const char* getElement(size_t idx) const {
+            size_t seg = idx >> kResizeStepLog2;
+            size_t offset = idx & kResizeStepMask;
+            return data_[seg] + element_size_ * offset;
+        }
+
+    protected:
+        bool _allocate(size_t new_size) {
+            segment_num_ = 0;
+            allocated_segment_num_ = 0;
+            capacity_ = 0;
+            if (new_size > kResizeStep) {
+                size_t seg = new_size >> kResizeStepLog2;
+                data_ = (char**)mem_ctx_.allocate(sizeof(char*) * seg);
+                if (data_ == nullptr) {
+                    return false;
+                }
+                memset(data_, 0, sizeof(char*) * seg);
+                segment_num_ = seg;
+                for (size_t i = 0; i < seg; ++i) {
+                    data_[i] = (char *)mem_ctx_.allocate(element_size_ * kResizeStep);
+                    if (data_[i] == nullptr) {
+                        return false;
+                    }
+                    ++allocated_segment_num_;
+                    capacity_ += kResizeStep;
+                }
+            } else {
+                data_ = (char**)mem_ctx_.allocate(sizeof(char*));
+                if (data_ == nullptr) {
+                    return false;
+                }
+                memset(data_, 0, sizeof(char*));
+                segment_num_ = 1;
+                data_[0] = (char *)mem_ctx_.allocate(element_size_ * new_size);
+                if (data_[0] == nullptr) {
+                    return false;
+                }
+                allocated_segment_num_ = 1;
+                capacity_ = new_size;
+            }
+            return true;
+        }
+
+        bool _realloc(size_t new_size) {
+            if (new_size <= kResizeStep) {
+                if (nullptr == data_[0]) {
+                    data_[0] = (char *)mem_ctx_.allocate(element_size_ * new_size);
+                    if (data_[0] == nullptr) {
+                        return false;
+                    }
+                    allocated_segment_num_ = 1;
+                    capacity_ = new_size;
+                } else {
+                    char* new_data = (char *)mem_ctx_.reallocate(
+                        data_[0], element_size_ * capacity_, element_size_ * new_size);
+                    if (new_data == nullptr) {
+                        return false;
+                    }
+                    data_[0] = new_data;
+                    capacity_ = new_size;
+                }
+                return true;
+            }
+            if (capacity_ < kResizeStep) {
+                if (nullptr == data_[0]) {
+                    data_[0] = (char*)mem_ctx_.allocate(element_size_ * kResizeStep);
+                    if (data_[0] == nullptr) {
+                        return false;
+                    }
+                    allocated_segment_num_ = 1;
+                    capacity_ = kResizeStep;
+                } else {
+                    char* new_data = (char*)mem_ctx_.reallocate(
+                        data_[0], element_size_ * capacity_, element_size_ * kResizeStep);
+                    if (new_data == nullptr) {
+                        return false;
+                    }
+                    data_[0] = new_data;
+                    capacity_ = kResizeStep;
+                }
+            }
+            if (new_size > kResizeStep) {
+                size_t seg = new_size >> kResizeStepLog2;
+                if (seg > segment_num_) {
+                    char** new_data = (char**)mem_ctx_.reallocate(
+                        data_, sizeof(char*) * segment_num_, sizeof(char*) * seg);
+                    if (new_data == nullptr) {
+                        return false;
+                    }
+                    memset(new_data + segment_num_, 0, sizeof(char*) * (seg - segment_num_));
+                    data_ = new_data;
+                    segment_num_ = seg;
+                }
+                for (size_t i = allocated_segment_num_; i < seg; ++i) {
+                    data_[i] = (char*)mem_ctx_.allocate(element_size_ * kResizeStep);
+                    if (data_[i] == nullptr) {
+                        return false;
+                    }
+                    ++allocated_segment_num_;
+                    capacity_ += kResizeStep;
+                }
+            }
+            return true;
+        }
+    };
+
  public:
     static const unsigned char DELETE_MARK = 0x01;
     static const unsigned char ROLLBACK_MARK = 0x02;
@@ -29,10 +237,7 @@ class HierarchicalNSW {
     static const uint32_t kStorageV1 = 1;
     static const uint32_t kStorageCurVer = kStorageV1;
 
-    // resize step 32*1024
-    static const size_t kResizeStepLog2 = 15;
-    static const size_t kResizeStep = 1 << kResizeStepLog2;
-
+    mongo::vector_index::VectorIndexMemoryContext mem_ctx_;
     HNSWLabelManager label_manager_;
 
     size_t max_elements_{0};
@@ -65,8 +270,9 @@ class HierarchicalNSW {
     size_t links_level0_with_version_size_{0};
     size_t links_level0_with_version_offset_{0};
 
-    char **data_level0_memory_{nullptr};
+    DataSegments data_level0_segments_;
     char **linkLists_{nullptr};
+    size_t linkLists_capacity_{0};
     std::vector<uint16_t> element_levels_;  // keeps level of each element
     std::vector<size_t> level_counts_;
 
@@ -85,7 +291,7 @@ class HierarchicalNSW {
     std::mutex deleted_elements_lock_;  // lock for deleted_elements
     std::unordered_set<tableint> deleted_elements_;  // contains internal ids of deleted elements
 
-    uint32_t storage_format_{0};
+    uint32_t storage_format_{kStorageV0};
     tableint duration_version_{0};
     tableint duration_count_{0};
     tableint current_version_{0};
@@ -98,12 +304,11 @@ class HierarchicalNSW {
         uint32_t storageFormat = kStorageCurVer,
         size_t random_seed = 100,
         bool allow_replace_deleted = false
-    )
-    : label_manager_(),
-      link_list_locks_(max_elements),
-      allow_replace_deleted_(allow_replace_deleted) {
+    ) : mem_ctx_(),
+        label_manager_(),
+        data_level0_segments_(mem_ctx_) {
         space_ = space;
-        max_elements_ = max_elements;
+        allow_replace_deleted_ = allow_replace_deleted;
         num_deleted_ = 0;
         data_size_ = space->getDataSize();
         if ( M <= 10000 ) {
@@ -122,20 +327,17 @@ class HierarchicalNSW {
         current_version_ = 1;
 
         prepareMetadata();
+        max_elements = data_level0_segments_.calcMinSize(max_elements);
+        _allocMemory(max_elements);
 
         level_generator_.seed(random_seed);
         update_probability_generator_.seed(random_seed + 1);
 
-        data_level0_memory_ = _allocLevel0(max_elements_, size_data_per_element_);
         cur_element_count_ = 0;
 
         // initializations for special treatment of the first node
         enterpoint_node_ = -1;
         maxlevel_ = -1;
-
-        linkLists_ = (char **) malloc(sizeof(void *) * max_elements_);
-        if (linkLists_ == nullptr)
-            throw std::runtime_error("Not enough memory: HierarchicalNSW failed to allocate linklists");
     }
 
 
@@ -155,26 +357,12 @@ class HierarchicalNSW {
             free(linkLists_);
         }
         linkLists_ = nullptr;
+        linkLists_capacity_ = 0;
         element_levels_.clear();
-        if (data_level0_memory_) {
-            if (max_elements_ > kResizeStep) {
-                size_t seg = max_elements_ >> kResizeStepLog2;
-                for (size_t i = 0; i < seg; ++i) {
-                    if (data_level0_memory_[i]) {
-                        free(data_level0_memory_[i]);
-                    }
-                }
-                free(data_level0_memory_);
-            } else {
-                if (data_level0_memory_[0]) {
-                    free(data_level0_memory_[0]);
-                }
-                free(data_level0_memory_);
-            }
-            data_level0_memory_ = nullptr;
-        }
+        data_level0_segments_.clear();
         cur_element_count_ = 0;
         current_version_ = 1;
+        mem_ctx_.releaseAllMemory();
     }
 
 
@@ -666,15 +854,11 @@ class HierarchicalNSW {
 
 
     inline const char *get_internal_data(tableint internal_id) const {
-        tableint seg = internal_id >> kResizeStepLog2;
-        tableint offset = internal_id % kResizeStep;
-        return data_level0_memory_[seg] + offset * size_data_per_element_;
+        return data_level0_segments_.getElement(internal_id);
     }
 
     inline char *get_internal_data(tableint internal_id) {
-        tableint seg = internal_id >> kResizeStepLog2;
-        tableint offset = internal_id % kResizeStep;
-        return data_level0_memory_[seg] + offset * size_data_per_element_;
+        return data_level0_segments_.getElement(internal_id);
     }
 
 
@@ -829,70 +1013,11 @@ class HierarchicalNSW {
 
 
     void resizeIndex() {
-        size_t new_max_elements = 0;
-        if (max_elements_ >= kResizeStep) {
-            size_t seg = max_elements_ >> kResizeStepLog2;
-            new_max_elements = (seg + 1) << kResizeStepLog2;
-        } else {
-            new_max_elements = max_elements_ << 1;
-            if (new_max_elements > kResizeStep) {
-                new_max_elements = kResizeStep;
-            }
-        }
+        size_t new_max_elements = data_level0_segments_.calcNewSize(max_elements_);
         if (new_max_elements < cur_element_count_) {
             throw std::runtime_error("Cannot resize, max element is less than the current number of elements");
         }
-
-        if (storage_format_ == kStorageV0) {
-            element_levels_.resize(new_max_elements);
-        }
-
-        std::vector<std::mutex>(new_max_elements).swap(link_list_locks_);
-
-        // Reallocate base layer
-        if (nullptr == data_level0_memory_) {
-            data_level0_memory_ = _allocLevel0(new_max_elements, size_data_per_element_);
-        } else {
-            if (new_max_elements <= kResizeStep) {
-                char* data_level0_memory_old = data_level0_memory_[0];
-                char* data_level0_memory_new = (char *) realloc(data_level0_memory_old, new_max_elements * size_data_per_element_);
-                if (data_level0_memory_new == nullptr) {
-                    throw std::runtime_error("Not enough memory: resizeIndex failed to allocate base layer");
-                }
-                data_level0_memory_[0] = data_level0_memory_new;
-            } else if (max_elements_ < kResizeStep) {
-                char* data_level0_memory_old = data_level0_memory_[0];
-                char* data_level0_memory_new = (char *) realloc(data_level0_memory_old, kResizeStep * size_data_per_element_);
-                if (data_level0_memory_new == nullptr) {
-                    throw std::runtime_error("Not enough memory: resizeIndex failed to allocate base layer");
-                }
-                data_level0_memory_[0] = data_level0_memory_new;
-            }
-            if (new_max_elements > kResizeStep) {
-                size_t seg = new_max_elements >> kResizeStepLog2;
-                char** data_level0_memory_new = (char**)realloc(data_level0_memory_, sizeof(char*) * seg);
-                if (data_level0_memory_new == nullptr) {
-                    throw std::runtime_error("Not enough memory: resizeIndex failed to allocate base layer");
-                }
-                data_level0_memory_ = data_level0_memory_new;
-                size_t seg_old = max_elements_ >> kResizeStepLog2;
-                memset(data_level0_memory_ + seg_old, 0, sizeof(char*) * (seg - seg_old));
-                for (size_t i = seg_old; i < seg; ++i) {
-                    data_level0_memory_[i] = (char *) malloc(size_data_per_element_ * kResizeStep);
-                    if (data_level0_memory_[i] == nullptr) {
-                        throw std::runtime_error("Not enough memory: resizeIndex failed to allocate base layer");
-                    }
-                }
-            }
-        }
-
-        // Reallocate all other layers
-        char ** linkLists_new = (char **) realloc(linkLists_, sizeof(void *) * new_max_elements);
-        if (linkLists_new == nullptr)
-            throw std::runtime_error("Not enough memory: resizeIndex failed to allocate other layers");
-        linkLists_ = linkLists_new;
-
-        max_elements_ = new_max_elements;
+        _allocMemory(new_max_elements);
     }
 
 
@@ -903,7 +1028,7 @@ class HierarchicalNSW {
         revSize_ = 1.0 / mult_;
         size_links_level0_ = maxM0_ * sizeof(tableint) + sizeof(linklistsizeint);
         size_links_per_element_ = maxM_ * sizeof(tableint) + sizeof(linklistsizeint);
-        if (0 == storage_format_) {
+        if (kStorageV0 == storage_format_) {
             size_vector_per_element_ =
                 data_size_ +
                 sizeof(labeltype) +
@@ -924,7 +1049,6 @@ class HierarchicalNSW {
             set_link_ver_func_ = setLinkVersionV0;
             get_level_func_ = getLevelV0;
             set_level_func_ = setLevelV0;
-            element_levels_.resize(max_elements_);
         } else {
             size_vector_per_element_ =
                 sizeof(uint32_t) +
@@ -950,10 +1074,9 @@ class HierarchicalNSW {
             set_link_ver_func_ = setLinkVersionV1;
             get_level_func_ = getLevelV1;
             set_level_func_ = setLevelV1;
-            element_levels_.clear();
-            element_levels_.shrink_to_fit();
             current_version_ = duration_version_ + 1;
         }
+        data_level0_segments_.reset(size_data_per_element_);
     }
 
 
@@ -964,11 +1087,8 @@ class HierarchicalNSW {
 
 
     void prepareLoadData() {
-        data_level0_memory_ = _allocLevel0(max_elements_, size_data_per_element_);
-        std::vector<std::mutex>(max_elements_).swap(link_list_locks_);
-        linkLists_ = (char **) malloc(sizeof(void *) * max_elements_);
-        if (linkLists_ == nullptr)
-            throw std::runtime_error("Not enough memory: loadIndex failed to allocate linklists");
+        size_t max_elements = data_level0_segments_.calcMinSize(cur_element_count_);
+        _allocMemory(max_elements);
     }
 
 
@@ -990,6 +1110,7 @@ class HierarchicalNSW {
 
 
     void loadLevelLinksV0(tableint i, const void *data, unsigned int size) {
+        size_t curlevel = 0;
         if (0 == size) {
             setLevel(i, 0);
             linkLists_[i] = nullptr;
@@ -998,17 +1119,20 @@ class HierarchicalNSW {
             }
             ++level_counts_[0];
         } else {
-            size_t curlevel = size / size_links_per_element_;
+            curlevel = size / size_links_per_element_;
             setLevel(i, curlevel);
-            linkLists_[i] = (char *) malloc(size);
+            linkLists_[i] = (char*)mem_ctx_.allocate(size);
             if (linkLists_[i] == nullptr) {
-                throw std::runtime_error("Not enough memory: loadIndex failed to allocate linklist");
+                throw std::runtime_error("Not enough memory for link list of loading node");
             }
             memcpy(linkLists_[i], data, size);
             while (level_counts_.size() <= curlevel) {
                 level_counts_.emplace_back(0);
             }
             ++level_counts_[curlevel];
+        }
+        if ((int)curlevel > maxlevel_) {
+            maxlevel_ = curlevel;
         }
     }
 
@@ -1036,15 +1160,18 @@ class HierarchicalNSW {
             ++level_counts_[0];
         } else {
             size_t size = size_links_per_element_ * level;
-            linkLists_[i] = (char *) malloc(size);
+            linkLists_[i] = (char*)mem_ctx_.allocate(size);
             if (linkLists_[i] == nullptr) {
-                throw std::runtime_error("Not enough memory: loadIndex failed to allocate linklist");
+                throw std::runtime_error("Not enough memory for link list of loading node");
             }
             memcpy(linkLists_[i], data, size);
             while (level_counts_.size() <= level) {
                 level_counts_.emplace_back(0);
             }
             ++level_counts_[level];
+        }
+        if ((int)level > maxlevel_) {
+            maxlevel_ = level;
         }
     }
 
@@ -1524,9 +1651,9 @@ class HierarchicalNSW {
 
         memset(get_linklist0(cur_c), 0, size_links_level0_);
         if (curlevel) {
-            linkLists_[cur_c] = (char *) malloc(size_links_per_element_ * curlevel + 1);
+            linkLists_[cur_c] = (char*)mem_ctx_.allocate(size_links_per_element_ * curlevel + 1);
             if (linkLists_[cur_c] == nullptr)
-                throw std::runtime_error("Not enough memory: addPoint failed to allocate linklist");
+                throw std::runtime_error("Not enough memory for link list of new node");
             memset(linkLists_[cur_c], 0, size_links_per_element_ * curlevel + 1);
         }
 
@@ -1994,37 +2121,52 @@ class HierarchicalNSW {
     }
 
 protected:
-    static char** _allocLevel0(size_t max_elements, size_t size_data_per_element) {
-        char** data_level0_memory = nullptr;
-        if (max_elements > kResizeStep) {
-            size_t seg = max_elements >> kResizeStepLog2;
-            data_level0_memory = (char**)malloc(sizeof(char*) * seg);
-            memset(data_level0_memory, 0, sizeof(char*) * seg);
-            if (data_level0_memory == nullptr) {
-                throw std::runtime_error("Not enough memory");
+    void _allocMemory(size_t new_max_elements) {
+        if (!data_level0_segments_.reserve(new_max_elements)) {
+            throw std::runtime_error("Not enough memory for data level0 segments");
+        }
+        if (linkLists_capacity_ < new_max_elements) {
+            char** new_linkLists = nullptr;
+            size_t old_size = 0;
+            size_t new_size = 0;
+            if (nullptr == linkLists_) {
+                new_size = sizeof(char*) * new_max_elements;
+                new_linkLists = (char**)mem_ctx_.allocate(new_size);
+            } else {
+                old_size = sizeof(char*) * linkLists_capacity_;
+                new_size = sizeof(char*) * new_max_elements;
+                new_linkLists = (char**)mem_ctx_.reallocate(linkLists_, old_size, new_size);
             }
-            for (size_t i = 0; i < seg; ++i) {
-                data_level0_memory[i] = (char*)malloc(kResizeStep * size_data_per_element);
-                if (data_level0_memory[i] == nullptr) {
-                    for (size_t j = 0; j < i; ++j) {
-                        free(data_level0_memory[j]);
-                    }
-                    free(data_level0_memory);
-                    throw std::runtime_error("Not enough memory");
+            if (new_linkLists == nullptr) {
+                throw std::runtime_error("Not enough memory for link lists");
+            }
+            linkLists_ = new_linkLists;
+            memset(linkLists_ + linkLists_capacity_, 0, new_size - old_size);
+            linkLists_capacity_ = new_max_elements;
+        }
+        if (kStorageV0 == storage_format_) {
+            if (element_levels_.size() < new_max_elements) {
+                size_t require_size = sizeof(uint16_t) * (new_max_elements - element_levels_.size());
+                mem_ctx_.reserveMemory(require_size);
+                try {
+                    element_levels_.resize(new_max_elements);
+                } catch (...) {
+                    mem_ctx_.releaseMemory(require_size);
+                    throw AllocError(require_size, false);
                 }
             }
-        } else {
-            data_level0_memory = (char**)malloc(sizeof(char*));
-            if (data_level0_memory == nullptr) {
-                throw std::runtime_error("Not enough memory");
-            }
-            data_level0_memory[0] = (char*)malloc(max_elements * size_data_per_element);
-            if (data_level0_memory[0] == nullptr) {
-                free(data_level0_memory);
-                throw std::runtime_error("Not enough memory");
+        }
+        if (link_list_locks_.size() < new_max_elements) {
+            size_t require_size = sizeof(std::mutex) * (new_max_elements - link_list_locks_.size());
+            mem_ctx_.reserveMemory(require_size);
+            try {
+                std::vector<std::mutex>(new_max_elements).swap(link_list_locks_);
+            } catch (...) {
+                mem_ctx_.releaseMemory(require_size);
+                throw AllocError(require_size, false);
             }
         }
-        return data_level0_memory;
+        max_elements_ = new_max_elements;
     }
 
     typedef tableint getLinkVersionFunc(const HierarchicalNSW*, tableint);

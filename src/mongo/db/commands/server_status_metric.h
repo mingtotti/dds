@@ -90,6 +90,19 @@ private:
     const T* _t;
 };
 
+class ServerStatusMetricFuncField : public ServerStatusMetric {
+public:
+    using Func = std::function<void(BSONObjBuilder&, const std::string&)>;
+    ServerStatusMetricFuncField(const std::string& name, Func func)
+        : ServerStatusMetric(name), _func(func) {}
+
+    virtual void appendAtLeaf(BSONObjBuilder& b) const {
+        _func(b, _leafName);
+    }
+private:
+    Func _func;
+};
+
 /**
  * Atomic wrapper for long long type for Metrics.  This is for values which are set rather than
  * just incremented or decremented; if you want a counter, use Counter64.

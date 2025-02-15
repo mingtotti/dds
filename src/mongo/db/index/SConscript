@@ -43,6 +43,7 @@ vectorEnv.Library(
         'vector_index/cluster/cluster_kmeans_trainer.cpp',
         'vector_index/cluster/sliced_cluster_kmeans_trainer.cpp',
         'vector_index/roaring/roaring.c',
+        'vector_index/vector_index_memory_manager.cpp',
         'vector_index/vector_index_trainer.cpp',
     ],
     LIBDEPS_PRIVATE=[

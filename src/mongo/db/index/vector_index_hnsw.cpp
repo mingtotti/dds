@@ -263,7 +263,11 @@ Status VectorIndexHNSW::insert(
     bool isRUActive = opCtx->recoveryUnit()->isActive();
     hnswlib::timestamp createdTS = isRUActive ? hnswlib::kInvalidTimestamp : hnswlib::kMinTimestamp;
     std::shared_lock<std::shared_mutex> sLock(_writeLock);
-    hnswlib::tableint nodeID = _insert(vec, loc, sLock, false, createdTS);
+    auto nodeIDRes = _insert(vec, loc, sLock, false, createdTS);
+    if (!nodeIDRes.isOK()) {
+        return nodeIDRes.getStatus();
+    }
+    hnswlib::tableint nodeID = nodeIDRes.getValue();
     if (isRUActive) {
         auto change = opCtx->recoveryUnit()->getUniqueChange<VectorIndexHNSWChange>();
         invariant(change);
@@ -290,7 +294,11 @@ Status VectorIndexHNSW::insertForRebuild(
     const std::unique_ptr<SortedDataInterface> &interface
 ) {
     std::shared_lock<std::shared_mutex> sLock(_writeLock);
-    hnswlib::tableint nodeID = _insert(vec, loc, sLock, replaceOnDuplicated, hnswlib::kMinTimestamp);
+    auto nodeIDRes = _insert(vec, loc, sLock, replaceOnDuplicated, hnswlib::kMinTimestamp);
+    if (!nodeIDRes.isOK()) {
+        return nodeIDRes.getStatus();
+    }
+    hnswlib::tableint nodeID = nodeIDRes.getValue();
     if (MONGO_unlikely(crashDuringRebuildHNSW.shouldFail())) {
         invariant(false, "crashDuringRebuildHNSW fail point");
     }
@@ -420,8 +428,7 @@ Status VectorIndexHNSW::update(
     hnswlib::timestamp deletedTS = isRUActive ? hnswlib::kInvalidTimestamp : hnswlib::kMinTimestamp;
     std::shared_lock<std::shared_mutex> sLock(_writeLock);
     while (true) {
-        try
-        {
+        try {
             deletedNodeID = _index->getLabelManager().getInternalId(loc.getLong());
             if (isRUActive &&
                 createdIDSet.count(deletedNodeID) > 0) {
@@ -434,13 +441,26 @@ Status VectorIndexHNSW::update(
                 createdNodeID = _index->addPoint(vector_index::VectorView(vec), loc.getLong(), createdTS);
                 _index->removePoint(deletedNodeID, deletedTS);
             }
-        }
-        catch (HNSWIndex::resize_error &e)
-        {
+        } catch (HNSWIndex::resize_error& e) {
             sLock.unlock();
-            _resize(e.cur_max_elements_);
+            Status status = _resize(e.cur_max_elements_);
+            if (!status.isOK()) {
+                return status;
+            }
             sLock.lock();
             continue;
+        } catch (vector_index::VectorIndexAllocError& e) {
+            if (e._limitReached) {
+                return Status(
+                    ErrorCodes::ExceededMemoryLimit,
+                    "Failed to update HNSW index, reached vector index cache limit"
+                );
+            } else {
+                return Status(
+                    ErrorCodes::InternalError,
+                    "Failed to update HNSW index, out of memory"
+                );
+            }
         }
         break;
     }
@@ -1089,6 +1109,7 @@ VectorIndexHNSW::_getChangedNodeIDSet(OperationContext* opCtx) {
 
 std::unique_ptr<VectorIndexHNSW::HNSWIndex>
 VectorIndexHNSW::_createIndex(const VectorSearchDefinition& definition) {
+    std::unique_ptr<VectorIndexHNSW::HNSWIndex> res;
     // Start to build hnsw index
     // Maximum number of elements, should be known beforehand
     int max_elements = 32;
@@ -1102,27 +1123,41 @@ VectorIndexHNSW::_createIndex(const VectorSearchDefinition& definition) {
     // Controls index search speed/build speed tradeoff
     int ef_construction = options.getEfConstruction();
 
+    uint32_t storageVersion = HNSWIndex::kStorageV1;
     if (MONGO_unlikely(useHNSWStorageFormat0.shouldFail())) {
         LOGV2_INFO(
             7000326,
             "Use HNSW storage format 0",
             "index"_attr = _entry->descriptor()->indexName()
         );
-        return std::make_unique<HNSWIndex>(
+        storageVersion = HNSWIndex::kStorageV0;
+    }
+    try {
+        // Initialize index
+        res = std::make_unique<HNSWIndex>(
             _space.get(),
             max_elements,
             M,
             ef_construction,
-            HNSWIndex::kStorageV0
+            storageVersion
         );
+    } catch (vector_index::VectorIndexAllocError& e) {
+        if (e._limitReached) {
+            // reached vector index cache limit
+            uassert(
+                ErrorCodes::ExceededMemoryLimit,
+                "Failed to build HNSW index, reached vector index cache limit",
+                false
+            );
+        } else {
+            uassert(
+                ErrorCodes::InternalError,
+                "Failed to build HNSW index, out of memory",
+                false
+            );
+        }
     }
-    // Initialize index
-    return std::make_unique<HNSWIndex>(
-        _space.get(),
-        max_elements,
-        M,
-        ef_construction
-    );
+    return res;
 }
 
 void VectorIndexHNSW::_saveIndexMetadata(
@@ -1283,13 +1318,11 @@ Status VectorIndexHNSW::_loadIndexMetadata(
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
-    index->level0_offset_ = std::stoul(valueRes.getValue());
 
     valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxElements);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
-    index->max_elements_ = std::stoul(valueRes.getValue());
 
     valueRes = getStringFromAnyMap(hnswExtraInfo, kCurElementCount);
     if (!valueRes.isOK()) {
@@ -1301,25 +1334,21 @@ Status VectorIndexHNSW::_loadIndexMetadata(
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
-    index->size_data_per_element_ = std::stoul(valueRes.getValue());
 
     valueRes = getStringFromAnyMap(hnswExtraInfo, kLabelOffset);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
-    index->label_offset_ = std::stoul(valueRes.getValue());
 
     valueRes = getStringFromAnyMap(hnswExtraInfo, kOffsetData);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
-    index->data_offset_ = std::stoul(valueRes.getValue());
 
     valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxLevel);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
-    index->maxlevel_ = std::stoul(valueRes.getValue());
 
     valueRes = getStringFromAnyMap(hnswExtraInfo, kEnterpointNode);
     if (!valueRes.isOK()) {
@@ -1331,13 +1360,11 @@ Status VectorIndexHNSW::_loadIndexMetadata(
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
-    index->maxM_ = std::stoul(valueRes.getValue());
 
     valueRes = getStringFromAnyMap(hnswExtraInfo, kMaxM0);
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
-    index->maxM0_ = std::stoul(valueRes.getValue());
 
     valueRes = getStringFromAnyMap(hnswExtraInfo, kM);
     if (!valueRes.isOK()) {
@@ -1349,7 +1376,6 @@ Status VectorIndexHNSW::_loadIndexMetadata(
     if (!valueRes.isOK()) {
         return valueRes.getStatus();
     }
-    index->mult_ = std::stof(valueRes.getValue());
 
     valueRes = getStringFromAnyMap(hnswExtraInfo, kEfConstruction);
     if (!valueRes.isOK()) {
@@ -1930,7 +1956,10 @@ Status VectorIndexHNSW::_loadIncrementalVectorV1(
                     "id"_attr = newID
                 );
             } catch (HNSWIndex::resize_error&) {
-                index->resizeIndex();
+                Status status = _resizeInLock();
+                if (!status.isOK()) {
+                    return status;
+                }
                 continue;
             }
         }
@@ -1972,7 +2001,10 @@ Status VectorIndexHNSW::_loadIncrementalVectorV1(
                     );
                 }
             } catch (HNSWIndex::resize_error&) {
-                _index->resizeIndex();
+                Status status = _resizeInLock();
+                if (!status.isOK()) {
+                    return status;
+                }
                 continue;
             }
             break;
@@ -2276,7 +2308,7 @@ std::string VectorIndexHNSW::_dumpData(const void* data, size_t size) {
     return ss.str();
 }
 
-hnswlib::tableint VectorIndexHNSW::_insert(
+StatusWith<hnswlib::tableint> VectorIndexHNSW::_insert(
     const vector_index::Vector &vec,
     const RecordId& loc,
     std::shared_lock<std::shared_mutex>& lock,
@@ -2295,14 +2327,29 @@ hnswlib::tableint VectorIndexHNSW::_insert(
             );
         } catch (HNSWIndex::resize_error &e) {
             lock.unlock();
-            _resize(e.cur_max_elements_);
+            Status status = _resize(e.cur_max_elements_);
+            if (!status.isOK()) {
+                return status;
+            }
             lock.lock();
             continue;
+        } catch (vector_index::VectorIndexAllocError& e) {
+            if (e._limitReached) {
+                return Status(
+                    ErrorCodes::ExceededMemoryLimit,
+                    "Failed to insert HNSW index, reached vector index cache limit"
+                );
+            } else {
+                return Status(
+                    ErrorCodes::InternalError,
+                    "Failed to insert HNSW index, out of memory"
+                );
+            }
         }
         break;
     }
     ++_innerVersion;
-    return nodeID;
+    return {nodeID};
 }
 
 Status VectorIndexHNSW::_insertVectorToDisk(
@@ -2397,19 +2444,39 @@ Status VectorIndexHNSW::_updateVectorToDiskV1(
     return Status::OK();
 }
 
-void VectorIndexHNSW::_resize(size_t lastMaxElements) {
+Status VectorIndexHNSW::_resize(size_t lastMaxElements) {
     std::unique_lock<std::timed_mutex> lk(_metadataLock);
     if (_index->getMaxElements() > lastMaxElements ||
         _index->getMaxElements() > _index->getCurrentElementCount()) {
         // already resize
-        return;
+        return Status::OK();
     }
 
     std::unique_lock<std::shared_mutex> lockWrite(_writeLock);
     std::unique_lock<std::shared_mutex> lockRead(_readLock);
     if (_index->getMaxElements() == _index->getCurrentElementCount()) {
-        _index->resizeIndex();
+        return _resizeInLock();
     }
+    return Status::OK();
+}
+
+Status VectorIndexHNSW::_resizeInLock() {
+    try {
+        _index->resizeIndex();
+    } catch (vector_index::VectorIndexAllocError& e) {
+        if (e._limitReached) {
+            return Status(
+                ErrorCodes::ExceededMemoryLimit,
+                "Failed to resize HNSW index, reached vector index cache limit"
+            );
+        } else {
+            return Status(
+                ErrorCodes::InternalError,
+                "Failed to resize HNSW index, out of memory"
+            );
+        }
+    }
+    return Status::OK();
 }
 
 boost::optional<VectorIndexHNSW::DurationContext>
@@ -2437,6 +2504,7 @@ void VectorIndexHNSW::_buildIndexStats(
     builder.append("maxLevel", (long long)(maxLevel > 0 ? maxLevel : 0));
     builder.append("recordSize", (long long)index->getElementMemorySize());
     builder.append("maxLevel0RecordsSize", (long long)index->getLevel0MemorySize());
+    builder.append("memoryUsed", (long long)(index->mem_ctx_.getReservedMemory()));
     if (maxLevel > 0) {
         BSONArrayBuilder levelBuilder(builder.subarrayStart("levels"));
         for (int i = 0; i <= maxLevel; ++i) {

@@ -44,6 +44,7 @@
 #include "mongo/util/background.h"
 #include "mongo/util/concurrency/idle_thread_block.h"
 #include "mongo/db/index/vector_index_gen.h"
+#include "mongo/db/index/vector_index/vector_index_memory_manager.h"
 
 namespace mongo {
 
@@ -67,6 +68,33 @@ ServerStatusMetricField<Counter64> vectorIndexSubPassesDisplay(
     "vectorIndex.duration.subPasses", &vectorIndexSubPasses);
 ServerStatusMetricField<Counter64> vectorIndexDurationCountDisplay(
     "vectorIndex.duration.flushedCount", &(vectorIndexFlushStats._flushedCounter));
+ServerStatusMetricFuncField vectorIndexMaxCacheSizeGBDisplay(
+    "vectorIndex.cache.maxSizeGB",
+    [](BSONObjBuilder& b, const std::string& n) {
+        int limit = gVectorIndexMaxCacheSizeGB.load();
+        if (0 == limit) {
+            b.append(n, "unlimited");
+        } else {
+            b.appendNumber(n, limit);
+        }
+    }
+);
+ServerStatusMetricFuncField vectorIndexUsedCacheSizeGBDisplay(
+    "vectorIndex.cache.usedSizeGB",
+    [](BSONObjBuilder& b, const std::string& n) {
+        b.appendNumber(n, vector_index::getVectorIndexMemoryUsedGB());
+    }
+);
+ServerStatusMetricFuncField vectorIndexNumDisplay(
+    "vectorIndex.numIndexes",
+    [](BSONObjBuilder& b, const std::string& n) {
+        b.appendNumber(
+            n,
+            (long long)(IndexCacheManager::get(
+                getGlobalServiceContext())->getIndexCount())
+        );
+    }
+);
 
 class VectorIndexMonitor : public BackgroundJob {
 public:

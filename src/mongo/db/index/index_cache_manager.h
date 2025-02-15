@@ -61,6 +61,11 @@ public:
         IndexCacheFlushStats& flushStats
     );
 
+    size_t getIndexCount() {
+        std::shared_lock<std::shared_mutex> lock(_mutex);
+        return _indexMap.size();
+    }
+
 protected:
     std::shared_mutex _mutex;
     // ident -> catalog entry
