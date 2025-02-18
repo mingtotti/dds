@@ -62,11 +62,11 @@ Counter64 vectorIndexSubPasses;
 IndexCacheFlushStats vectorIndexFlushStats;
 
 ServerStatusMetricField<Counter64> vectorIndexPassesDisplay(
-    "vectorIndex.passes", &vectorIndexPasses);
+    "vectorIndex.duration.passes", &vectorIndexPasses);
 ServerStatusMetricField<Counter64> vectorIndexSubPassesDisplay(
-    "vectorIndex.subPasses", &vectorIndexSubPasses);
+    "vectorIndex.duration.subPasses", &vectorIndexSubPasses);
 ServerStatusMetricField<Counter64> vectorIndexDurationCountDisplay(
-    "vectorIndex.flushedCount", &(vectorIndexFlushStats._flushedCounter));
+    "vectorIndex.duration.flushedCount", &(vectorIndexFlushStats._flushedCounter));
 
 class VectorIndexMonitor : public BackgroundJob {
 public:
