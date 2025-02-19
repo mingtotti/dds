@@ -108,6 +108,10 @@ public:
     virtual void putMetaData(OperationContext* opCtx,
                              RecordId id,
                              BSONCollectionCatalogEntry::MetaData& md) = 0;
+    virtual void putMetaData(OperationContext* opCtx,
+                             RecordId id,
+                             BSONCollectionCatalogEntry::MetaData& md,
+                             const std::map<std::string, std::string>& idxMap) = 0;
 
     virtual std::vector<std::string> getAllIdents(OperationContext* opCtx) const = 0;
 

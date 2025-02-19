@@ -174,7 +174,7 @@ public:
         return Status::OK();
     }
 
-    virtual Status initFromRemote(
+    virtual Status initFromMetadata(
         const VectorIndexMetadata& metadata,
         OperationContext* opCtx
     ) override {
@@ -196,7 +196,7 @@ public:
         return Status::OK();
     }
 
-    virtual Status initFromRemote(
+    virtual Status initFromMetadata(
         const VectorIndexCentroid& centroid,
         ClusterInitContext& context,
         OperationContext* opCtx
@@ -227,7 +227,7 @@ public:
         return Status::OK();
     }
 
-    virtual Status initFromRemoteDone(
+    virtual Status initFromMetadataDone(
         const VectorIndexMetadata& metadata,
         const ClusterInitContext& context,
         OperationContext* opCtx

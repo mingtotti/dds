@@ -115,7 +115,8 @@ public:
         const std::vector<BSONObj>& specs,
         OnInitFn onInit,
         bool forRecovery,
-        const boost::optional<ResumeIndexInfo>& resumeInfo = boost::none);
+        const boost::optional<ResumeIndexInfo>& resumeInfo = boost::none,
+        bool forRebuild = false);
     StatusWith<std::vector<BSONObj>> init(OperationContext* opCtx,
                                           CollectionWriter& collection,
                                           const BSONObj& spec,
@@ -317,6 +318,12 @@ public:
         OperationContext* opCtx,
         const CollectionPtr& collection,
         DBClientConnection* remoteClient
+    );
+
+    Status prepareRebuildFromLocal(
+        OperationContext* opCtx,
+        const CollectionPtr& collection,
+        std::map<std::string, IndexAccessMethod*> indexMap
     );
 
     bool hasPost() const;

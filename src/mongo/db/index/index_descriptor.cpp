@@ -163,6 +163,51 @@ IndexDescriptor::IndexDescriptor(const std::string& accessMethodName, BSONObj in
     }
 }
 
+void IndexDescriptor::refresh(const std::string& accessMethodName, BSONObj infoObj) {
+    invariant(accessMethodName == _accessMethodName);
+    _infoObj = infoObj.getOwned();
+    _numFields = infoObj.getObjectField(IndexDescriptor::kKeyPatternFieldName).nFields();
+    _keyPattern = infoObj.getObjectField(IndexDescriptor::kKeyPatternFieldName).getOwned();
+    _projection = infoObj.getObjectField(IndexDescriptor::kPathProjectionFieldName).getOwned();
+    _indexName = infoObj.getStringField(IndexDescriptor::kIndexNameFieldName).toString();
+    _isIdIndex = isIdIndexPattern(_keyPattern);
+    _sparse = infoObj[IndexDescriptor::kSparseFieldName].trueValue();
+    _unique = _isIdIndex || infoObj[kUniqueFieldName].trueValue();
+    _hidden = infoObj[kHiddenFieldName].trueValue();
+    _partial = !infoObj[kPartialFilterExprFieldName].eoo();
+    BSONElement e = _infoObj[IndexDescriptor::kIndexVersionFieldName];
+    fassert(50942, e.isNumber());
+    _version = static_cast<IndexVersion>(e.numberInt());
+
+    if (BSONElement filterElement = _infoObj[kPartialFilterExprFieldName]) {
+        invariant(filterElement.isABSONObj());
+        _partialFilterExpression = filterElement.Obj().getOwned();
+    }
+
+    if (BSONElement vsd = _infoObj[kVectorSearchDefinitionFieldName]) {
+        _vectorSearchDefinition = vsd.Obj().getOwned();
+    }
+
+    if (BSONElement collationElement = _infoObj[kCollationFieldName]) {
+        invariant(collationElement.isABSONObj());
+        _collation = collationElement.Obj().getOwned();
+    }
+
+    if (BSONElement prepareUniqueElement = _infoObj[kPrepareUniqueFieldName]) {
+        _prepareUnique = prepareUniqueElement.trueValue();
+    }
+
+    // If there is a wildcardProjection, compute and store the normalized version in
+    // '_normalizedProjection'.
+    BSONElement wildcardProjection = infoObj[IndexDescriptor::kPathProjectionFieldName];
+    if (wildcardProjection) {
+        WildcardProjection indexPathProjection = WildcardKeyGenerator::createProjectionExecutor(
+            BSON("$**" << 1), wildcardProjection.Obj());
+        _normalizedProjection =
+            indexPathProjection.exec()->serializeTransformation(boost::none).toBson();
+    }
+}
+
 bool IndexDescriptor::isIndexVersionSupported(IndexVersion indexVersion) {
     switch (indexVersion) {
         case IndexVersion::kV1:

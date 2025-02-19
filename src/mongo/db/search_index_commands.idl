@@ -157,6 +157,10 @@ structs:
                 description: "Whether to normalize the vectors before indexing"
                 type: bool
                 optional: true
+            _rebuildIndex:
+                description: "The original index name for rebuilding internal usage"
+                type: string
+                optional: true
 
     VectorIndexClusterMetadata:
         description: "The metadata of a vector index cluster"

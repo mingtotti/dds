@@ -126,6 +126,7 @@ VectorAccessMethod::VectorAccessMethod(IndexCatalogEntry* btreeState,
     _definition = VectorSearchDefinition::parse(
                     {"VectorSearchDefinition Parser"},
                     btreeState->descriptor()->getVectorSearchDefinition());
+    _definition.set_rebuildIndex(boost::none);
     switch(_definition.getType()) {
         case VectorIndexTypeEnum::HNSW:
         case VectorIndexTypeEnum::HNSW_SQ8:
@@ -346,7 +347,7 @@ Status VectorAccessMethod::prepareRebuild(
     return res;
 }
 
-bool VectorAccessMethod::needPrepareFromRemote() const {
+bool VectorAccessMethod::canPrepareFromMetadata() const {
     return _definition.getType() == VectorIndexTypeEnum::HNSW_PQ8 ||
            _definition.getType() == VectorIndexTypeEnum::IVF ||
            _definition.getType() == VectorIndexTypeEnum::IVF_SQ8 ||
@@ -359,6 +360,23 @@ Status VectorAccessMethod::prepareFromRemote(
     DBClientConnection* remoteClient
 ) {
     return _index->prepareFromRemote(opCtx, _newInterface, collection, remoteClient);
+}
+
+Status VectorAccessMethod::prepareFromLocal(
+    OperationContext* opCtx,
+    const CollectionPtr& collection,
+    IndexAccessMethod* source
+) {
+    VectorAccessMethod* vam = dynamic_cast<VectorAccessMethod*>(source);
+    if (vam) {
+        VectorIndexInterface* sourceInterface = vam->_index.get();
+        invariant(sourceInterface);
+        if (sourceInterface) {
+            return _index->prepareFromLocal(
+                opCtx, _newInterface, collection, sourceInterface);
+        }
+    }
+    return Status::OK();
 }
 
 void VectorAccessMethod::doGetKeys(OperationContext* opCtx,

@@ -101,6 +101,9 @@ public:
 
         void updatePrepareUniqueSetting(bool prepareUnique);
 
+        void renameRebuildVectorIndex(
+            StringData newName, boost::optional<StringData> rebuildIndexName);
+
         StringData nameStringData() const {
             return spec["name"].valueStringDataSafe();
         }

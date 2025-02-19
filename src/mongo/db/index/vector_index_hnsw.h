@@ -178,18 +178,18 @@ protected:
         const CollectionPtr& collection
     ) override;
 
-    virtual Status _prepareFromRemoteImpl(
+    virtual Status _prepareFromMetadataImpl(
         OperationContext* opCtx,
         const VectorIndexMetadata& metadata
     ) override;
 
-    virtual Status _prepareFromRemoteImpl(
+    virtual Status _prepareFromMetadataImpl(
         OperationContext* opCtx,
         const VectorIndexCentroid& centroid,
         vector_index::ClusterInitContext& context
     ) override;
 
-    virtual Status _prepareFromRemoteImplDone(
+    virtual Status _prepareFromMetadataImplDone(
          OperationContext* opCtx,
         const VectorIndexMetadata& metadata,
         const vector_index::ClusterInitContext& context

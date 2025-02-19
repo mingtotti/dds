@@ -75,6 +75,13 @@ public:
         return _descriptor.get();
     }
 
+    virtual void refreshDescriptor(
+        OperationContext* opCtx,
+        const CollectionPtr& collection,
+        const std::string& accessMethodName,
+        const BSONObj& newSpec
+    ) final;
+
     IndexAccessMethod* accessMethod() const final {
         return _accessMethod.get();
     }

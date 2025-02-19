@@ -295,6 +295,13 @@ public:
                                                 const IndexDescriptor* oldDesc,
                                                 CreateIndexEntryFlags flags) = 0;
 
+    virtual void refreshRebuildVectorIndexDescriptors(
+        OperationContext* opCtx,
+        Collection* collection,
+        const IndexDescriptor* originalDesc,
+        const IndexDescriptor* rebuildDesc
+    ) = 0;
+
     /**
      * Returns a pointer to the index catalog entry associated with 'desc'. Throws if there is no
      * such index. Never returns nullptr.
@@ -353,7 +360,8 @@ public:
         OperationContext* opCtx,
         const CollectionPtr& collection,
         const BSONObj& original,
-        const boost::optional<ResumeIndexInfo>& resumeInfo) const = 0;
+        const boost::optional<ResumeIndexInfo>& resumeInfo,
+        bool forRebuild = false) const = 0;
 
     /**
      * Returns a copy of 'indexSpecsToBuild' that does not contain index specifications that already

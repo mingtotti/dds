@@ -46,7 +46,6 @@ namespace mongo {
 namespace {
 
 MONGO_FAIL_POINT_DEFINE(vectorIndexMetadataNotSupport);
-MONGO_FAIL_POINT_DEFINE(vectorIndexMetadataNotReady);
 MONGO_FAIL_POINT_DEFINE(vectorIndexMetadataSrcFail);
 
 // We only link this file into mongod so this stage doesn't exist in mongos
@@ -112,12 +111,6 @@ DocumentSource::GetNextResult DocumentSourceVectorIndexMetadata::doGetNext() {
         case Stage::kInit:
             _stage = Stage::kMetadata;
         case Stage::kMetadata: {
-            if (MONGO_unlikely(vectorIndexMetadataNotReady.shouldFail())) {
-                _metadata.setIsReady(false);
-                _stage = Stage::kDone;
-                VectorIndexMetadataRecord record(_metadata);
-                return Document(record.toBSON());
-            }
             AutoGetCollectionForRead coll(pExpCtx->opCtx, pExpCtx->ns);
             VectorAccessMethod* vam = getAccessMethod(coll, _indexName, pExpCtx->opCtx);
             dassert(vam);

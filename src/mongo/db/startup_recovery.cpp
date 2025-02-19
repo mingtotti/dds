@@ -577,7 +577,7 @@ void startupRepair(OperationContext* opCtx,
         uassertStatusOK(ensureCollectionProperties(opCtx, db, EnsureIndexPolicy::kBuildMissing));
     });
 
-    Status res = storageEngine->onRecovery(opCtx, false);
+    Status res = storageEngine->onRecovery(opCtx, false, false);
     if (!res.isOK()) {
         LOGV2_ERROR(7000057,
                     "Failed to recovery from storage engine",
@@ -630,7 +630,7 @@ void startupRecoveryReadOnly(OperationContext* opCtx,
     });
 
     bool fromUnclean = lastShutdownState == StorageEngine::LastShutdownState::kUnclean;
-    Status res = storageEngine->onRecovery(opCtx, fromUnclean);
+    Status res = storageEngine->onRecovery(opCtx, fromUnclean, true);
     if (!res.isOK()) {
         LOGV2_ERROR(7000058,
                     "Failed to recovery from storage engine",
@@ -701,7 +701,7 @@ void startupRecovery(OperationContext* opCtx,
     });
 
     bool fromUnclean = lastShutdownState == StorageEngine::LastShutdownState::kUnclean;
-    Status res = storageEngine->onRecovery(opCtx, fromUnclean);
+    Status res = storageEngine->onRecovery(opCtx, fromUnclean, false);
     if (!res.isOK()) {
         LOGV2_ERROR(7000059,
                     "Failed to recovery from storage engine",

@@ -137,6 +137,7 @@ serveronlyEnv.Library(
         'vector_index_monitor.cpp',
     ],
     LIBDEPS_PRIVATE=[
+        '$BUILD_DIR/mongo/db/catalog_raii',
         'index_access_method',
         'vector_index',
     ],

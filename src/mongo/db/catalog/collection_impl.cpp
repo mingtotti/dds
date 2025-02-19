@@ -2234,6 +2234,25 @@ std::vector<std::string> CollectionImpl::repairInvalidIndexOptions(OperationCont
     return indexesWithInvalidOptions;
 }
 
+void CollectionImpl::switchRebuildVectorIndexes(
+    OperationContext* opCtx,
+    StringData originalName,
+    StringData rebuildName
+) {
+    int origOffset = _metadata->findIndexOffset(originalName);
+    invariant(origOffset >= 0);
+    int rebuildOffset = _metadata->findIndexOffset(rebuildName);
+    invariant(rebuildOffset >= 0);
+    std::map<std::string, std::string> indexNameMap = {
+        {rebuildName.toString(), originalName.toString()},
+        {originalName.toString(), rebuildName.toString()}
+    };
+    _writeMetadata(opCtx, [&](BSONCollectionCatalogEntry::MetaData& md) {
+        md.indexes[origOffset].renameRebuildVectorIndex(rebuildName, {originalName});
+        md.indexes[rebuildOffset].renameRebuildVectorIndex(originalName, boost::none);
+    }, indexNameMap);
+}
+
 void CollectionImpl::setIsTemp(OperationContext* opCtx, bool isTemp) {
     _writeMetadata(opCtx,
                    [&](BSONCollectionCatalogEntry::MetaData& md) { md.options.temp = isTemp; });
@@ -2652,6 +2671,16 @@ void CollectionImpl::replaceMetadata(OperationContext* opCtx,
 
 template <typename Func>
 void CollectionImpl::_writeMetadata(OperationContext* opCtx, Func func) {
+    static const std::map<std::string, std::string> emptyIdxMap;
+    _writeMetadata(opCtx, func, emptyIdxMap);
+}
+
+template <typename Func>
+void CollectionImpl::_writeMetadata(
+    OperationContext* opCtx,
+    Func func,
+    const std::map<std::string, std::string>& idxMap
+) {
     // Even though we are holding an exclusive lock on the Collection there may be an ongoing
     // multikey change on this OperationContext. Make sure we include that update when we copy the
     // metadata for this operation.
@@ -2674,7 +2703,7 @@ void CollectionImpl::_writeMetadata(OperationContext* opCtx, Func func) {
     }
 
     // Store in durable catalog and replace pointer with our copied instance.
-    DurableCatalog::get(opCtx)->putMetaData(opCtx, getCatalogId(), *metadata);
+    DurableCatalog::get(opCtx)->putMetaData(opCtx, getCatalogId(), *metadata, idxMap);
     _metadata = std::move(metadata);
 }
 

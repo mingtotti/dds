@@ -435,6 +435,14 @@ public:
         std::abort();
     }
 
+    void switchRebuildVectorIndexes(
+        OperationContext* opCtx,
+        StringData originalName,
+        StringData rebuildName
+    ) final {
+        std::abort();
+    }
+
     void setIsTemp(OperationContext* opCtx, bool isTemp) {
         std::abort();
     }

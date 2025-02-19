@@ -647,6 +647,12 @@ public:
      */
     virtual std::vector<std::string> repairInvalidIndexOptions(OperationContext* opCtx) = 0;
 
+    virtual void switchRebuildVectorIndexes(
+        OperationContext* opCtx,
+        StringData originalName,
+        StringData rebuildName
+    ) = 0;
+
     /**
      * Updates the 'temp' setting for this collection.
      */

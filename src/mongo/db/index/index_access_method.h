@@ -140,7 +140,7 @@ public:
         return Status::OK();
     }
 
-    virtual bool needPrepareFromRemote() const {
+    virtual bool canPrepareFromMetadata() const {
         return false;
     }
 
@@ -148,6 +148,14 @@ public:
         OperationContext* opCtx,
         const CollectionPtr& collection,
         DBClientConnection* remoteClient
+    ) {
+        return Status::OK();
+    }
+
+    virtual Status prepareFromLocal(
+        OperationContext* opCtx,
+        const CollectionPtr& collection,
+        IndexAccessMethod* source
     ) {
         return Status::OK();
     }

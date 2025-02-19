@@ -84,6 +84,11 @@ public:
                      RecordId catalogId,
                      BSONCollectionCatalogEntry::MetaData& md);
 
+    void putMetaData(OperationContext* opCtx,
+                     RecordId catalogId,
+                     BSONCollectionCatalogEntry::MetaData& md,
+                     const std::map<std::string, std::string>& idxMap);
+
     std::vector<std::string> getAllIdents(OperationContext* opCtx) const;
 
     bool isUserDataIdent(StringData ident) const;

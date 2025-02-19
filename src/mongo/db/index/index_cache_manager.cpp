@@ -32,6 +32,7 @@
 #include "mongo/db/index/index_cache_manager.h"
 
 #include "mongo/db/catalog/collection_catalog.h"
+#include "mongo/db/catalog_raii.h"
 #include "mongo/db/index/vector_access_method.h"
 #include "mongo/logv2/log.h"
 
@@ -61,12 +62,17 @@ void IndexCacheManager::set(ServiceContext* serviceCtx, std::shared_ptr<IndexCac
     globalMgr = mgr;
 }
 
-Status IndexCacheManager::onRecovery(OperationContext* opCtx, bool fromUnclean) {
+Status IndexCacheManager::onRecovery(OperationContext* opCtx, bool fromUnclean, bool readonly) {
     std::shared_lock<std::shared_mutex> lock(_mutex);
-    for (auto& [uuid, entry] : _indexMap) {
+    for (auto& [_, entry] : _indexMap) {
         auto catalog = CollectionCatalog::get(opCtx);
         auto coll = catalog->lookupCollectionByNamespaceForRead(opCtx, entry->getNSSFromCatalog(opCtx));
         if (coll && entry && entry->accessMethod()) {
+            if (!readonly &&
+                entry->descriptor()->getVectorSearchDefinition().hasField(
+                    VectorSearchDefinition::k_rebuildIndexFieldName)) {
+                continue;
+            }
             Status res = entry->accessMethod()->onRecovery(opCtx, coll.get(), fromUnclean);
             if (!res.isOK()) {
                 return res;
@@ -149,6 +155,22 @@ void IndexCacheManager::backgroundFlush(
             }
         }
     } while (!ongoing.empty());
+}
+
+std::vector<std::shared_ptr<const IndexCatalogEntry>>
+IndexCacheManager::getRebuildIndexes() {
+    std::vector<std::shared_ptr<const IndexCatalogEntry>> rebuildIndexes;
+    {
+        std::shared_lock<std::shared_mutex> lock(_mutex);
+        for (auto& [_, entry] : _indexMap) {
+            if (entry && entry->descriptor() &&
+                entry->descriptor()->getVectorSearchDefinition().hasField(
+                    VectorSearchDefinition::k_rebuildIndexFieldName)) {
+                rebuildIndexes.push_back(entry);
+            }
+        }
+    }
+    return rebuildIndexes;
 }
 
 }  // namespace mongo

@@ -538,7 +538,7 @@ Status VectorIndexIVF::_prepareRebuildImpl(
     return Status::OK();
 }
 
-Status VectorIndexIVF::_prepareFromRemoteImpl(
+Status VectorIndexIVF::_prepareFromMetadataImpl(
     OperationContext* opCtx,
     const VectorIndexMetadata& metadata
 ) {
@@ -557,7 +557,7 @@ Status VectorIndexIVF::_prepareFromRemoteImpl(
     return Status::OK();
 }
 
-Status VectorIndexIVF::_prepareFromRemoteImpl(
+Status VectorIndexIVF::_prepareFromMetadataImpl(
     OperationContext* opCtx,
     const VectorIndexCentroid& centroid,
     vector_index::ClusterInitContext& context
@@ -609,7 +609,7 @@ Status VectorIndexIVF::_prepareFromRemoteImpl(
     return Status::OK();
 }
 
-Status VectorIndexIVF::_prepareFromRemoteImplDone(
+Status VectorIndexIVF::_prepareFromMetadataImplDone(
     OperationContext* opCtx,
     const VectorIndexMetadata& metadata,
     const vector_index::ClusterInitContext& context
@@ -770,7 +770,7 @@ void VectorIndexIVF::_saveIndexMetadata(
 
     auto engine = opCtx->getServiceContext()->getStorageEngine();
     auto ident = _entry->getIdent();
-    engine->getEngine()->alterIdentMetadata(opCtx, ident, _descriptor, kVectorIndexField, extraInfoMap, false);
+    engine->getEngine()->alterIdentMetadata(opCtx, ident, _entry->descriptor(), kVectorIndexField, extraInfoMap, false);
 }
 
 Status VectorIndexIVF::_saveCentroids(

@@ -400,6 +400,14 @@ std::shared_ptr<BSONCollectionCatalogEntry::MetaData> DurableCatalogImpl::getMet
 void DurableCatalogImpl::putMetaData(OperationContext* opCtx,
                                      RecordId catalogId,
                                      BSONCollectionCatalogEntry::MetaData& md) {
+    static const std::map<std::string, std::string> emptyIdxMap;
+    putMetaData(opCtx, catalogId, md, emptyIdxMap);
+}
+
+void DurableCatalogImpl::putMetaData(OperationContext* opCtx,
+                                     RecordId catalogId,
+                                     BSONCollectionCatalogEntry::MetaData& md,
+                                     const std::map<std::string, std::string>& idxMap) {
     NamespaceString nss(md.ns);
     BSONObj obj = _findEntry(opCtx, catalogId);
 
@@ -425,6 +433,17 @@ void DurableCatalogImpl::putMetaData(OperationContext* opCtx,
             invariant(!(index.buildUUID && index.ready), str::stream() << md.toBSON(true));
 
             // fix ident map
+            if (MONGO_unlikely(!idxMap.empty())) {
+                auto it = idxMap.find(name.toString());
+                if (it != idxMap.end()) {
+                    auto& oldName = it->second;
+                    BSONElement e = oldIdentMap[oldName];
+                    if (e.type() == String) {
+                        newIdentMap.appendAs(e, name);
+                        continue;
+                    }
+                }
+            }
             BSONElement e = oldIdentMap[name];
             if (e.type() == String) {
                 newIdentMap.append(e);

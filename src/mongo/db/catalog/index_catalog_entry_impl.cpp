@@ -127,6 +127,44 @@ IndexCatalogEntryImpl::IndexCatalogEntryImpl(OperationContext* const opCtx,
                     "indexName"_attr = _descriptor->indexName());
 }
 
+void IndexCatalogEntryImpl::refreshDescriptor(
+    OperationContext* opCtx,
+    const CollectionPtr& collection,
+    const std::string& accessMethodName,
+    const BSONObj& newSpec
+) {
+    invariant(_catalogId == collection->getCatalogId());
+    _descriptor->refresh(accessMethodName, newSpec);
+    _ordering = Ordering::make(_descriptor->keyPattern());
+    _indexOffset = invariantStatusOK(
+        collection->checkMetaDataForIndex(_descriptor->indexName(), _descriptor->infoObj()));
+    _descriptor->_entry = this;
+    _isReady = collection->isIndexReady(_descriptor->indexName());
+    _shouldValidateDocument =
+        collection->getTimeseriesOptions() &&
+        timeseries::doesBucketsIndexIncludeMeasurement(
+            opCtx, collection->ns(), *collection->getTimeseriesOptions(), _descriptor->infoObj());
+    auto nss = DurableCatalog::get(opCtx)->getEntry(_catalogId).nss;
+    const BSONObj& collation = _descriptor->collation();
+    if (!collation.isEmpty()) {
+        auto statusWithCollator =
+            CollatorFactoryInterface::get(opCtx->getServiceContext())->makeFromBSON(collation);
+        invariant(statusWithCollator.getStatus());
+        _collator = std::move(statusWithCollator.getValue());
+    }
+    if (_descriptor->isPartial()) {
+        const BSONObj& filter = _descriptor->partialFilterExpression();
+        _expCtxForFilter = make_intrusive<ExpressionContext>(
+            opCtx, CollatorInterface::cloneCollator(_collator.get()), nss);
+        _filterExpression =
+            MatchExpressionParser::parseAndNormalize(
+                filter,
+                _expCtxForFilter,
+                ExtensionsCallbackNoop(),
+                MatchExpressionParser::kBanAllSpecialFeatures);
+    }
+}
+
 void IndexCatalogEntryImpl::setAccessMethod(std::unique_ptr<IndexAccessMethod> accessMethod) {
     invariant(!_accessMethod);
     _accessMethod = std::move(accessMethod);

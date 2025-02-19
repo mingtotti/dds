@@ -148,6 +148,14 @@ public:
                                         const IndexDescriptor* oldDesc,
                                         CreateIndexEntryFlags flags) override;
 
+
+    virtual void refreshRebuildVectorIndexDescriptors(
+        OperationContext* opCtx,
+        Collection* collection,
+        const IndexDescriptor* originalDesc,
+        const IndexDescriptor* rebuildDesc
+    ) override;
+
     const IndexCatalogEntry* getEntry(const IndexDescriptor* desc) const override;
 
     std::shared_ptr<const IndexCatalogEntry> getEntryShared(const IndexDescriptor*) const override;
@@ -178,7 +186,8 @@ public:
         OperationContext* opCtx,
         const CollectionPtr& collection,
         const BSONObj& original,
-        const boost::optional<ResumeIndexInfo>& resumeInfo = boost::none) const override;
+        const boost::optional<ResumeIndexInfo>& resumeInfo = boost::none,
+        bool forRebuild = false) const override;
 
     std::vector<BSONObj> removeExistingIndexes(OperationContext* opCtx,
                                                const CollectionPtr& collection,
@@ -383,7 +392,8 @@ private:
     Status _doesSpecConflictWithExisting(OperationContext* opCtx,
                                          const CollectionPtr& collection,
                                          const BSONObj& spec,
-                                         InclusionPolicy inclusionPolicy) const;
+                                         InclusionPolicy inclusionPolicy,
+                                         bool forRebuild = false) const;
 
     /**
      * Returns true if the replica set member's config has {buildIndexes:false} set, which means

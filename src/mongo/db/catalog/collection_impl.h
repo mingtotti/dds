@@ -453,6 +453,12 @@ public:
 
     std::vector<std::string> repairInvalidIndexOptions(OperationContext* opCtx) final;
 
+    void switchRebuildVectorIndexes(
+        OperationContext* opCtx,
+        StringData originalName,
+        StringData rebuildName
+    ) final;
+
     void setIsTemp(OperationContext* opCtx, bool isTemp) final;
 
     void removeIndex(OperationContext* opCtx, StringData indexName) final;
@@ -524,6 +530,9 @@ private:
      */
     template <typename Func>
     void _writeMetadata(OperationContext* opCtx, Func func);
+
+    template <typename Func>
+    void _writeMetadata(OperationContext* opCtx, Func func, const std::map<std::string, std::string>& idxMap);
 
     /**
      * Holder of shared state between CollectionImpl clones. Also implements CappedCallback, a

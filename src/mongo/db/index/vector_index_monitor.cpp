@@ -33,6 +33,7 @@
 
 #include "mongo/db/index/vector_index_monitor.h"
 
+#include "mongo/db/catalog_raii.h"
 #include "mongo/db/commands/fsync_locked.h"
 #include "mongo/db/commands/server_status_metric.h"
 #include "mongo/db/index/index_descriptor.h"
@@ -205,6 +206,32 @@ private:
 };
 
 void startVectorIndexMonitor(ServiceContext* serviceContext) {
+    {
+        ServiceContext::UniqueOperationContext opCtxPtr;
+        OperationContext* opCtx = cc().getOperationContext();
+        if (!opCtx) {
+            opCtxPtr = cc().makeOperationContext();
+            opCtx = opCtxPtr.get();
+        }
+        auto rebuildIndexes = IndexCacheManager::get(opCtx)->getRebuildIndexes();
+        for (auto& entry : rebuildIndexes) {
+            auto nss = entry->getNSSFromCatalog(opCtx);
+            LOGV2_INFO(
+                7000328,
+                "Got rebuilding index",
+                "namespace"_attr = nss,
+                "index"_attr = entry->descriptor()->indexName(),
+                "descriptor"_attr = entry->descriptor()->infoObj()
+            );
+            AutoGetCollection autoColl(opCtx, nss, MODE_X);
+            CollectionWriter collection(opCtx, autoColl);
+            WriteUnitOfWork wunit(opCtx);
+            Collection* coll = collection.getWritableCollection();
+            IndexCatalog* indexCatalog = coll->getIndexCatalog();
+            invariantStatusOK(indexCatalog->dropIndex(opCtx, coll, entry->descriptor()));
+            wunit.commit();
+        }
+    }
     std::unique_ptr<VectorIndexMonitor> vectorIndexMonitor = std::make_unique<VectorIndexMonitor>();
     vectorIndexMonitor->go();
     VectorIndexMonitor::set(serviceContext, std::move(vectorIndexMonitor));

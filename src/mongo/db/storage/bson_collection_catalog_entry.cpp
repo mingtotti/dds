@@ -173,6 +173,32 @@ void BSONCollectionCatalogEntry::IndexMetaData::updatePrepareUniqueSetting(bool 
     spec = b.obj();
 }
 
+void BSONCollectionCatalogEntry::IndexMetaData::renameRebuildVectorIndex(
+    StringData newName, boost::optional<StringData> rebuildIndexName) {
+    BSONObjBuilder b;
+    for (BSONObjIterator bi(spec); bi.more();) {
+        BSONElement e = bi.next();
+        if (e.fieldNameStringData() == "name") {
+            b.append("name", newName);
+        } else if (e.fieldNameStringData() == "vectorSearchDefinition") {
+            BSONObjBuilder sub(b.subobjStart("vectorSearchDefinition"));
+            for (BSONObjIterator vi(e.Obj()); vi.more();) {
+                BSONElement ve = vi.next();
+                if (ve.fieldNameStringData() != "_rebuildIndex") {
+                    sub.append(ve);
+                }
+            }
+            if (rebuildIndexName) {
+                sub.append("_rebuildIndex", rebuildIndexName.get());
+            }
+            sub.doneFast();
+        } else {
+            b.append(e);
+        }
+    }
+    spec = b.obj();
+}
+
 // --------------------------
 
 int BSONCollectionCatalogEntry::MetaData::getTotalIndexCount() const {

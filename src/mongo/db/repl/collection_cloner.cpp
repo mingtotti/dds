@@ -211,6 +211,13 @@ BaseCloner::AfterStageBehavior CollectionCloner::listIndexesStage() {
     const auto storageEngine = getGlobalServiceContext()->getStorageEngine();
     // Parse the index specs into their respective state, ready or unfinished.
     for (auto&& spec : indexSpecs) {
+        // skip rebuilding vector index
+        if (spec.hasField(IndexDescriptor::kVectorSearchDefinitionFieldName)) {
+            BSONObj vsd = spec.getField(IndexDescriptor::kVectorSearchDefinitionFieldName).Obj();
+            if (vsd.hasField("_rebuildIndex")) {
+                continue;
+            }
+        }
         // Sanitize storage engine options to remove options which might not apply to this node. See
         // SERVER-68122.
         if (auto storageEngineElem = spec.getField(IndexDescriptor::kStorageEngineFieldName)) {

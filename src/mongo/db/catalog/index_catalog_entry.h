@@ -71,6 +71,13 @@ public:
 
     virtual const IndexDescriptor* descriptor() const = 0;
 
+    virtual void refreshDescriptor(
+        OperationContext* opCtx,
+        const CollectionPtr& collection,
+        const std::string& accessMethodName,
+        const BSONObj& newSpec
+    ) = 0;
+
     virtual IndexAccessMethod* accessMethod() const = 0;
 
     virtual void setAccessMethod(std::unique_ptr<IndexAccessMethod> accessMethod) = 0;

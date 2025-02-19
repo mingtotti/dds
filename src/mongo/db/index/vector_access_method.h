@@ -133,12 +133,18 @@ public:
         const CollectionPtr& collection
     ) override;
 
-    virtual bool needPrepareFromRemote() const override;
+    virtual bool canPrepareFromMetadata() const override;
 
     virtual Status prepareFromRemote(
         OperationContext* opCtx,
         const CollectionPtr& collection,
         DBClientConnection* remoteClient
+    ) override;
+
+    virtual Status prepareFromLocal(
+        OperationContext* opCtx,
+        const CollectionPtr& collection,
+        IndexAccessMethod* source
     ) override;
 
     VectorIndexMetadata getIndexMetadata(

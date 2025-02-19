@@ -197,7 +197,8 @@ StatusWith<std::vector<BSONObj>> MultiIndexBlock::init(
     const std::vector<BSONObj>& indexSpecs,
     OnInitFn onInit,
     bool forRecovery,
-    const boost::optional<ResumeIndexInfo>& resumeInfo) {
+    const boost::optional<ResumeIndexInfo>& resumeInfo,
+    bool forRebuild) {
     invariant(opCtx->lockState()->isCollectionLockedForMode(collection->ns(), MODE_X),
               str::stream() << "Collection " << collection->ns() << " with UUID "
                             << collection->uuid() << " is holding the incorrect lock");
@@ -255,7 +256,7 @@ StatusWith<std::vector<BSONObj>> MultiIndexBlock::init(
                 // recovery as they are already in the index catalog.
                 StatusWith<BSONObj> statusWithInfo =
                     collection->getIndexCatalog()->prepareSpecForCreate(
-                        opCtx, collection.get(), info, resumeInfo);
+                        opCtx, collection.get(), info, resumeInfo, forRebuild);
                 Status status = statusWithInfo.getStatus();
                 if (!status.isOK()) {
                     // If we were given two identical indexes to build, we will run into an error
@@ -1055,7 +1056,7 @@ Status MultiIndexBlock::prepareRebuildFromRemote(
 ) {
     for (size_t i = 0; i < _indexes.size(); ++i) {
         if (!_indexes[i].real->isMetadataReady()) {
-            if (_indexes[i].real->needPrepareFromRemote()) {
+            if (_indexes[i].real->canPrepareFromMetadata()) {
                 bool initialized = false;
                 if (remoteClient) {
                     auto res = _indexes[i].real->prepareFromRemote(
@@ -1072,6 +1073,41 @@ Status MultiIndexBlock::prepareRebuildFromRemote(
                     _indexes[i].postBuild = true;
                 }
             } else {
+                auto res = _indexes[i].real->prepareRebuild(opCtx, collection);
+                if (!res.isOK()) {
+                    return res;
+                }
+            }
+        }
+    }
+    return Status::OK();
+}
+
+Status MultiIndexBlock::prepareRebuildFromLocal(
+    OperationContext* opCtx,
+    const CollectionPtr& collection,
+    std::map<std::string, IndexAccessMethod*> indexMap
+) {
+    for (size_t i = 0; i < _indexes.size(); ++i) {
+        if (!_indexes[i].real->isMetadataReady()) {
+            bool initialized = false;
+            if (_indexes[i].real->canPrepareFromMetadata()) {
+                if (!indexMap.empty()) {
+                    auto iter = indexMap.find(_indexes[i].block->getIndexName());
+                    if (iter != indexMap.end()) {
+                        auto res = _indexes[i].real->prepareFromLocal(
+                            opCtx,
+                            collection,
+                            iter->second
+                        );
+                        if (res.isOK()) {
+                            _indexes[i].postBuild = false;
+                            initialized = true;
+                        }
+                    }
+                }
+            }
+            if (!initialized) {
                 auto res = _indexes[i].real->prepareRebuild(opCtx, collection);
                 if (!res.isOK()) {
                     return res;

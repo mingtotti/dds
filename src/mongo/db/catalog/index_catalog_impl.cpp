@@ -438,7 +438,8 @@ StatusWith<BSONObj> IndexCatalogImpl::prepareSpecForCreate(
     OperationContext* opCtx,
     const CollectionPtr& collection,
     const BSONObj& original,
-    const boost::optional<ResumeIndexInfo>& resumeInfo) const {
+    const boost::optional<ResumeIndexInfo>& resumeInfo,
+    bool forRebuild) const {
     auto swValidatedAndFixed = _validateAndFixIndexSpec(opCtx, collection, original);
     if (!swValidatedAndFixed.isOK()) {
         return swValidatedAndFixed.getStatus().withContext(
@@ -468,7 +469,7 @@ StatusWith<BSONObj> IndexCatalogImpl::prepareSpecForCreate(
 
     // First check against only the ready indexes for conflicts.
     status =
-        _doesSpecConflictWithExisting(opCtx, collection, validatedSpec, InclusionPolicy::kReady);
+        _doesSpecConflictWithExisting(opCtx, collection, validatedSpec, InclusionPolicy::kReady, forRebuild);
     if (!status.isOK()) {
         return status;
     }
@@ -489,7 +490,8 @@ StatusWith<BSONObj> IndexCatalogImpl::prepareSpecForCreate(
                                            validatedSpec,
                                            IndexCatalog::InclusionPolicy::kReady |
                                                IndexCatalog::InclusionPolicy::kUnfinished |
-                                               IndexCatalog::InclusionPolicy::kFrozen);
+                                               IndexCatalog::InclusionPolicy::kFrozen,
+                                           forRebuild);
     if (!status.isOK()) {
         if (ErrorCodes::IndexAlreadyExists == status.code()) {
             // Callers need to be able to distinguish conflicts against ready indexes versus
@@ -1036,7 +1038,8 @@ Status IndexCatalogImpl::_isSpecOk(OperationContext* opCtx,
 Status IndexCatalogImpl::_doesSpecConflictWithExisting(OperationContext* opCtx,
                                                        const CollectionPtr& collection,
                                                        const BSONObj& spec,
-                                                       InclusionPolicy inclusionPolicy) const {
+                                                       InclusionPolicy inclusionPolicy,
+                                                       bool forRebuild) const {
     StringData name = spec.getStringField(IndexDescriptor::kIndexNameFieldName);
     invariant(name[0]);
 
@@ -1100,6 +1103,7 @@ Status IndexCatalogImpl::_doesSpecConflictWithExisting(OperationContext* opCtx,
         }
     }
 
+    if (!forRebuild)
     {
         // No index with the candidate name exists. Check for an index with conflicting options.
         const IndexDescriptor* desc =
@@ -1633,6 +1637,49 @@ const IndexDescriptor* IndexCatalogImpl::refreshEntry(OperationContext* opCtx,
 
     // Return the new descriptor.
     return newEntry->descriptor();
+}
+
+void IndexCatalogImpl::refreshRebuildVectorIndexDescriptors(
+    OperationContext* opCtx,
+    Collection* collection,
+    const IndexDescriptor* originalDesc,
+    const IndexDescriptor* rebuildDesc
+) {
+    invariant(originalDesc);
+    invariant(rebuildDesc);
+    BSONObj originalSpec = originalDesc->infoObj().getOwned();
+    BSONObj rebuildSpec = rebuildDesc->infoObj().getOwned();
+    std::string originalName = originalDesc->indexName();
+    std::string rebuildName = rebuildDesc->indexName();
+    IndexCatalogEntry* originalEntry = originalDesc->getEntry();
+    IndexCatalogEntry* rebuildEntry = rebuildDesc->getEntry();
+
+    auto& tracker =
+        CollectionIndexUsageTrackerDecoration::get(collection->getSharedDecorations());
+    tracker.unregisterIndex(originalName);
+    tracker.unregisterIndex(rebuildName);
+
+    BSONObj originalNewSpec = collection->getIndexSpec(rebuildName).getOwned();
+    std::string originalNewAMN = _getAccessMethodName(originalNewSpec.getObjectField("key"));
+    originalEntry->refreshDescriptor(opCtx, collection, originalNewAMN, originalNewSpec);
+
+    BSONObj rebuildNewSpec = collection->getIndexSpec(originalName).getOwned();
+    std::string rebuildNewAMN = _getAccessMethodName(rebuildNewSpec.getObjectField("key"));
+    rebuildEntry->refreshDescriptor(opCtx, collection, rebuildNewAMN, rebuildNewSpec);
+
+    tracker.registerIndex(
+        originalDesc->indexName(),
+        originalDesc->keyPattern(),
+        IndexFeatures::make(originalDesc, collection->ns().isOnInternalDb())
+    );
+    tracker.registerIndex(
+        rebuildDesc->indexName(),
+        rebuildDesc->keyPattern(),
+        IndexFeatures::make(rebuildDesc, collection->ns().isOnInternalDb())
+    );
+
+    // Last rebuild index data for CollectionQueryInfo for this Collection.
+    CollectionQueryInfo::get(collection).rebuildIndexData(opCtx, collection);
 }
 
 // ---------------------------

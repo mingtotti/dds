@@ -271,6 +271,14 @@ public:
         MONGO_UNREACHABLE;
     }
 
+    void switchRebuildVectorIndexes(
+        OperationContext* opCtx,
+        StringData originalName,
+        StringData rebuildName
+    ) override {
+        MONGO_UNREACHABLE;
+    }
+
     void setIsTemp(OperationContext* opCtx, bool isTemp) override {
         MONGO_UNREACHABLE;
     }

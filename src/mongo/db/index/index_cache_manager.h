@@ -43,7 +43,7 @@ public:
     static std::shared_ptr<IndexCacheManager> get(OperationContext* opCtx);
     static void set(ServiceContext* serviceCtx, std::shared_ptr<IndexCacheManager> mgr);
 
-    virtual Status onRecovery(OperationContext* opCtx, bool fromUnclean) override;
+    virtual Status onRecovery(OperationContext* opCtx, bool fromUnclean, bool readonly) override;
     virtual void onFlush(OperationContext* opCtx) override;
     virtual void onBackup(OperationContext* opCtx) override;
     virtual void onCheckpoint(OperationContext* opCtx) override;
@@ -65,6 +65,8 @@ public:
         std::shared_lock<std::shared_mutex> lock(_mutex);
         return _indexMap.size();
     }
+
+    std::vector<std::shared_ptr<const IndexCatalogEntry>> getRebuildIndexes();
 
 protected:
     std::shared_mutex _mutex;

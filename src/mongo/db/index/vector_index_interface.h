@@ -238,6 +238,13 @@ public:
         DBClientConnection* remoteClient
     );
 
+    Status prepareFromLocal(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        const CollectionPtr& collection,
+        VectorIndexInterface* source
+    );
+
     virtual Timestamp getLoadedTimestamp() = 0;
 
     virtual bool needCacheConsist() const = 0;
@@ -301,7 +308,7 @@ public:
         return checkVector(doc, _keyPath);
     }
 
-    const IndexDescriptor* getDescriptor() const { return _descriptor; }
+    const IndexDescriptor* getDescriptor() const { return _entry->descriptor(); }
 
     bool isMetadataReady() const {
         return _metadataReady;
@@ -355,18 +362,109 @@ protected:
         const CollectionPtr& collection
     ) = 0;
 
-    virtual Status _prepareFromRemoteImpl(
+    class MetadataFetcher {
+    public:
+        MetadataFetcher(
+            const NamespaceString& ns,
+            const std::string& indexName
+        ) : _ns(ns),
+            _indexName(indexName) {
+        }
+        virtual ~MetadataFetcher() = default;
+
+        virtual Status init() = 0;
+        virtual StatusWith<bool> moreMetadata() = 0;
+        virtual StatusWith<BSONObj> nextMetadata(OperationContext* opCtx) = 0;
+
+    protected:
+        NamespaceString _ns;
+        std::string _indexName;
+    };
+
+    class RemoteMetadataFetcher : public MetadataFetcher {
+    public:
+        RemoteMetadataFetcher(
+            const NamespaceString& ns,
+            const std::string& indexName,
+            DBClientConnection* remoteClient
+        ) : MetadataFetcher(ns, indexName),
+            _remoteClient(remoteClient) {
+        }
+
+        ~RemoteMetadataFetcher() = default;
+
+        virtual Status init() override;
+        virtual StatusWith<bool> moreMetadata() override;
+        virtual StatusWith<BSONObj> nextMetadata(OperationContext* opCtx) override;
+
+    protected:
+        DBClientConnection* _remoteClient;
+        std::unique_ptr<DBClientCursor> _cursor;
+    };
+
+    class LocalMetadataFetcher : public MetadataFetcher {
+    public:
+        LocalMetadataFetcher(
+            const NamespaceString& ns,
+            const std::string& indexName,
+            VectorIndexInterface* source
+        ) : MetadataFetcher(ns, indexName),
+            _source(source) {
+        }
+
+        ~LocalMetadataFetcher() = default;
+
+        virtual Status init() override;
+        virtual StatusWith<bool> moreMetadata() override;
+        virtual StatusWith<BSONObj> nextMetadata(OperationContext* opCtx) override;
+
+    protected:
+        VectorIndexInterface* _source;
+        enum class Stage {
+            kInit,
+            kMetadata,
+            kQuantizer,
+            kIndex,
+            kDone,
+        };
+        Stage _stage = Stage::kInit;
+        size_t _index = 0;
+        VectorIndexMetadata _metadata;
+    };
+
+    Status _prepareFromMetadata(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface>& interface,
+        const CollectionPtr& collection,
+        MetadataFetcher& fetcher
+    );
+
+    struct InitMetadataContext {
+        bool _gotMetadata = false;
+        VectorIndexMetadataRecord _metadataRecord;
+        vector_index::ClusterInitContext _indexContext;
+        vector_index::ClusterInitContext _quantizerContext;
+    };
+
+    Status _prepareFromMetadata(
+        OperationContext* opCtx,
+        const CollectionPtr& collection,
+        InitMetadataContext& initContext,
+        const BSONObj& boMetadata
+    );
+
+    virtual Status _prepareFromMetadataImpl(
         OperationContext* opCtx,
         const VectorIndexMetadata& metadata
     ) = 0;
 
-    virtual Status _prepareFromRemoteImpl(
+    virtual Status _prepareFromMetadataImpl(
         OperationContext* opCtx,
         const VectorIndexCentroid& centroid,
         vector_index::ClusterInitContext& context
     ) = 0;
 
-    virtual Status _prepareFromRemoteImplDone(
+    virtual Status _prepareFromMetadataImplDone(
          OperationContext* opCtx,
         const VectorIndexMetadata& metadata,
         const vector_index::ClusterInitContext& context
@@ -407,7 +505,6 @@ protected:
 
 protected:
     const IndexCatalogEntry* const _entry;
-    const IndexDescriptor* const _descriptor;
     const VectorSearchDefinition& _definition;
     std::string _keyPath;
 

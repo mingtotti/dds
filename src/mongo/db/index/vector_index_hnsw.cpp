@@ -758,7 +758,7 @@ Status VectorIndexHNSW::_prepareRebuildImpl(
     return Status::OK();
 }
 
-Status VectorIndexHNSW::_prepareFromRemoteImpl(
+Status VectorIndexHNSW::_prepareFromMetadataImpl(
     OperationContext* opCtx,
     const VectorIndexMetadata& metadata
 ) {
@@ -768,7 +768,7 @@ Status VectorIndexHNSW::_prepareFromRemoteImpl(
     return Status::OK();
 }
 
-Status VectorIndexHNSW::_prepareFromRemoteImpl(
+Status VectorIndexHNSW::_prepareFromMetadataImpl(
     OperationContext* opCtx,
     const VectorIndexCentroid& centroid,
     vector_index::ClusterInitContext& context
@@ -779,7 +779,7 @@ Status VectorIndexHNSW::_prepareFromRemoteImpl(
     );
 }
 
-Status VectorIndexHNSW::_prepareFromRemoteImplDone(
+Status VectorIndexHNSW::_prepareFromMetadataImplDone(
     OperationContext* opCtx,
     const VectorIndexMetadata& metadata,
     const vector_index::ClusterInitContext& context
@@ -1193,7 +1193,7 @@ void VectorIndexHNSW::_saveIndexMetadata(
     engine->getEngine()->alterIdentMetadata(
         opCtx,
         ident,
-        _descriptor,
+        _entry->descriptor(),
         kVectorIndexField,
         extraInfoMap,
         false
@@ -1729,7 +1729,7 @@ Status VectorIndexHNSW::_loadDataV0(
     };
 
     auto res = _loadDataRoutine(
-        _descriptor,
+        _entry->descriptor(),
         _index,
         "StorageV0Data",
         opCtx,
@@ -1823,7 +1823,7 @@ Status VectorIndexHNSW::_loadVectorV1(
     };
 
     auto res = _loadDataRoutine(
-        _descriptor,
+        _entry->descriptor(),
         _index,
         "StorageV1Vector",
         opCtx,
@@ -1878,7 +1878,7 @@ Status VectorIndexHNSW::_loadLinksV1(
     };
 
     auto res = _loadDataRoutine(
-        _descriptor,
+        _entry->descriptor(),
         _index,
         "StorageV1Links",
         opCtx,
@@ -2030,7 +2030,7 @@ Status VectorIndexHNSW::_loadIncrementalVectorV1(
     };
 
     auto res = _loadDataRoutine(
-        _descriptor,
+        _entry->descriptor(),
         _index,
         "StorageV1Incremental",
         opCtx,
@@ -2114,7 +2114,7 @@ Status VectorIndexHNSW::_saveDataV0(
         }
     };
     auto res = _saveDataRoutine(
-        _descriptor,
+        _entry->descriptor(),
         index,
         "StorageV0Data",
         opCtx,
@@ -2252,7 +2252,7 @@ StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveVectorV1Routine(
         );
     };
     return _saveDataRoutine(
-        _descriptor,
+        _entry->descriptor(),
         index,
         routineName,
         opCtx,
@@ -2297,7 +2297,7 @@ StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveLinksV1Routine(
         }
     };
     return _saveDataRoutine(
-        _descriptor,
+        _entry->descriptor(),
         index,
         routineName,
         opCtx,

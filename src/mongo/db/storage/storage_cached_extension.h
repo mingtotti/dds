@@ -47,7 +47,7 @@ public:
     StorageCachedExtension() = default;
     virtual ~StorageCachedExtension() = default;
 
-    virtual Status onRecovery(OperationContext* opCtx, bool fromUnclean) = 0;
+    virtual Status onRecovery(OperationContext* opCtx, bool fromUnclean, bool readonly) = 0;
     virtual void onFlush(OperationContext* opCtx) = 0;
     virtual void onBackup(OperationContext* opCtx) = 0;
     virtual void onCheckpoint(OperationContext* opCtx) = 0;
@@ -85,10 +85,10 @@ public:
         return nullptr;
     }
 
-    Status onRecovery(OperationContext* opCtx, bool fromUnclean) {
+    Status onRecovery(OperationContext* opCtx, bool fromUnclean, bool readonly) {
         std::shared_lock<std::shared_mutex> lock(_mutex);
         for (auto& [name, extension] : _extensions) {
-            Status res = extension->onRecovery(opCtx, fromUnclean);
+            Status res = extension->onRecovery(opCtx, fromUnclean, readonly);
             if (!res.isOK()) {
                 return res;
             }

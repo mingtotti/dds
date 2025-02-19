@@ -98,6 +98,8 @@ public:
      */
     IndexDescriptor(const std::string& accessMethodName, BSONObj infoObj);
 
+    void refresh(const std::string& accessMethodName, BSONObj infoObj);
+
     /**
      * Returns true if the specified index version is supported, and returns false otherwise.
      */

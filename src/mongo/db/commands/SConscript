@@ -356,6 +356,7 @@ env.Library(
         "pipeline_command.cpp",
         "plan_cache_clear_command.cpp",
         "plan_cache_commands.cpp",
+        'rebuild_vector_index.cpp',
         "rename_collection_cmd.cpp",
         "run_aggregate.cpp",
         "sleep_command.cpp",
