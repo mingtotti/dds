@@ -296,6 +296,8 @@ protected:
         hnswlib::tableint _lastCount = 0;
         hnswlib::tableint _targetVersion = 0;
         hnswlib::tableint _lastVersion = 0;
+        hnswlib::tableint _targetDirtyCount = 0;
+        hnswlib::tableint _pausedDirtyCount = 0;
         uint64_t _savedVersion = 0;
         uint64_t _innerVersion = 0;
         hnswlib::tableint _pausedCount = 0;
@@ -344,6 +346,7 @@ protected:
 
     typedef std::function<void(KeyString::PooledBuilder&, hnswlib::tableint)> SaveDataFunc;
     typedef std::function<bool(hnswlib::tableint)> FilterDataFunc;
+    typedef std::function<void(hnswlib::tableint)> OnSavedDataFunc;
 
     struct SaveResult {
         size_t scannedCount = 0;
@@ -365,6 +368,7 @@ protected:
         boost::optional<size_t> optionalEndNodeID = boost::none,
         boost::optional<int32_t> keyPrefix = boost::none,
         boost::optional<FilterDataFunc> filterFunc = boost::none,
+        boost::optional<OnSavedDataFunc> onSavedFunc = boost::none,
         bool useUpdate = false,
         size_t batchSize = 0
     );
@@ -471,6 +475,7 @@ protected:
         size_t startNodeID = 0,
         boost::optional<size_t> optionalEndNodeID = boost::none,
         boost::optional<FilterDataFunc> filterFunc = boost::none,
+        boost::optional<OnSavedDataFunc> onSavedFunc = boost::none,
         bool useUpdate = false,
         size_t batchSize = 0
     );

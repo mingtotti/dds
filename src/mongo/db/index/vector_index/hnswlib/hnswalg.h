@@ -295,6 +295,7 @@ class HierarchicalNSW {
     tableint duration_version_{0};
     tableint duration_count_{0};
     tableint current_version_{0};
+    std::atomic<tableint> dirty_count_{0};
 
     HierarchicalNSW(
         mongo::vector_index::SpaceInterface *space,
@@ -325,6 +326,7 @@ class HierarchicalNSW {
         duration_version_ = 0;
         duration_count_ = 0;
         current_version_ = 1;
+        dirty_count_ = 0;
 
         prepareMetadata();
         max_elements = data_level0_segments_.calcMinSize(max_elements);
@@ -362,6 +364,7 @@ class HierarchicalNSW {
         data_level0_segments_.clear();
         cur_element_count_ = 0;
         current_version_ = 1;
+        dirty_count_ = 0;
         mem_ctx_.releaseAllMemory();
     }
 
@@ -462,6 +465,10 @@ class HierarchicalNSW {
         set_link_ver_func_(this, internal_id, version);
     }
 
+    inline void initLinkVersion(tableint internal_id) {
+        init_link_ver_func_(this, internal_id);
+    }
+
     inline uint16_t getLevel(tableint internal_id) const {
         return get_level_func_(this, internal_id);
     }
@@ -542,6 +549,10 @@ class HierarchicalNSW {
 
     void setCurrentVersion(tableint version) {
         current_version_ = version;
+    }
+
+    tableint getDirtyCount() const {
+        return dirty_count_;
     }
 
     std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst>
@@ -1047,6 +1058,7 @@ class HierarchicalNSW {
             links_level0_with_version_offset_ = level0_offset_;
             get_link_ver_func_ = getLinkVersionV0;
             set_link_ver_func_ = setLinkVersionV0;
+            init_link_ver_func_ = initLinkVersionV0;
             get_level_func_ = getLevelV0;
             set_level_func_ = setLevelV0;
         } else {
@@ -1072,6 +1084,7 @@ class HierarchicalNSW {
             links_level0_with_version_offset_ = version_offset_;
             get_link_ver_func_ = getLinkVersionV1;
             set_link_ver_func_ = setLinkVersionV1;
+            init_link_ver_func_ = initLinkVersionV1;
             get_level_func_ = getLevelV1;
             set_level_func_ = setLevelV1;
             current_version_ = duration_version_ + 1;
@@ -1647,7 +1660,7 @@ class HierarchicalNSW {
         memcpy(getCreateTS(cur_c), &created_ts, sizeof(timestamp));
         memcpy(getDeletedTS(cur_c), &deleted_ts, sizeof(timestamp));
         // Initialization of the version
-        setLinkVersion(cur_c, 0);
+        initLinkVersion(cur_c);
 
         memset(get_linklist0(cur_c), 0, size_links_level0_);
         if (curlevel) {
@@ -2188,10 +2201,26 @@ protected:
     }
 
     static inline void setLinkVersionV1(HierarchicalNSW* index, tableint internal_id, tableint version) {
-        *(tableint*)(index->get_internal_data(internal_id) + index->version_offset_) = version;
+        tableint& old_version =
+            *(tableint*)(index->get_internal_data(internal_id) + index->version_offset_);
+        if (old_version <= index->duration_version_) {
+            ++(index->dirty_count_);
+        }
+        old_version = version;
     }
 
     setLinkVersionFunc* set_link_ver_func_ = setLinkVersionV1;
+
+    typedef void initLinkVersionFunc(HierarchicalNSW*, tableint);
+
+    static inline void initLinkVersionV0(HierarchicalNSW*, tableint) {
+    }
+
+    static inline void initLinkVersionV1(HierarchicalNSW* index, tableint internal_id) {
+        *(tableint*)(index->get_internal_data(internal_id) + index->version_offset_) = 0;
+    }
+
+    initLinkVersionFunc* init_link_ver_func_ = initLinkVersionV1;
 
     typedef uint16_t getLevelFunc(const HierarchicalNSW*, tableint);
 

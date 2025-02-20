@@ -1478,6 +1478,7 @@ VectorIndexHNSW::_getOrCreateDurationContext(bool restart, bool forceChange) {
     durationContext._lastVersion = _index->getDurationVersion();
     durationContext._targetCount = _index->getCurrentElementCount();
     durationContext._targetVersion = _index->getCurrentVersion();
+    durationContext._targetDirtyCount = _index->getDirtyCount();
     durationContext._stage = DurationStage::kRBVector;
 
     if (durationContext.hasChanges()) {
@@ -1602,6 +1603,7 @@ StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveDataRoutine(
     boost::optional<size_t> optionalEndNodeID,
     boost::optional<int32_t> keyPrefix,
     boost::optional<FilterDataFunc> filterFunc,
+    boost::optional<OnSavedDataFunc> onSavedFunc,
     bool useUpdate,
     size_t batchSize
 ) {
@@ -1647,6 +1649,9 @@ StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveDataRoutine(
         }
         ++result.savedCount;
         flushStats._flushedCounter.increment();
+        if (onSavedFunc) {
+            onSavedFunc.get()(nodeID);
+        }
     }
     if (nodeID >= endNodeID) {
         result.isFinished = true;
@@ -2158,6 +2163,7 @@ Status VectorIndexHNSW::_saveIncrementalV1(
             } else {
                 invariant(0 != batchSize);
                 durationContext._pausedCount = saveRes.scannedNodeID + 1;
+                durationContext._pausedDirtyCount += saveRes.savedCount;
             }
             break;
         }
@@ -2206,6 +2212,9 @@ StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveIncrementalLinksV1
     ](hnswlib::tableint nodeID) {
         return index->getLinkVersion(nodeID) > durationVersion;
     };
+    auto onSavedFunc = [&index = index](hnswlib::tableint nodeID) {
+        --(index->dirty_count_);
+    };
     return _saveLinksV1Routine(
         opCtx,
         interface,
@@ -2215,6 +2224,7 @@ StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveIncrementalLinksV1
         durationContext._pausedCount,
         durationContext._targetCount,
         boost::optional<FilterDataFunc>(filterFunc),
+        boost::optional<OnSavedDataFunc>(onSavedFunc),
         true,
         batchSize
     );
@@ -2253,6 +2263,7 @@ StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveVectorV1Routine(
         optionalEndNodeID,
         kVectorPrefixKey,
         filterFunc,
+        boost::none,
         useUpdate
     );
 }
@@ -2266,6 +2277,7 @@ StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveLinksV1Routine(
     size_t startNodeID,
     boost::optional<size_t> optionalEndNodeID,
     boost::optional<FilterDataFunc> filterFunc,
+    boost::optional<OnSavedDataFunc> onSavedFunc,
     bool useUpdate,
     size_t batchSize
 ) {
@@ -2274,6 +2286,7 @@ StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveLinksV1Routine(
         KeyString::PooledBuilder& keyBuilder,
         hnswlib::tableint nodeID
     ) {
+        std::unique_lock<std::mutex> lock_el(index->link_list_locks_[nodeID]);
         keyBuilder.appendExtraInfo(
             index->get_internal_data(nodeID) + index->links_level0_with_version_offset_,
             index->links_level0_with_version_size_
@@ -2295,6 +2308,7 @@ StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveLinksV1Routine(
         optionalEndNodeID,
         kLinksPrefixKey,
         filterFunc,
+        onSavedFunc,
         useUpdate,
         batchSize
     );
@@ -2520,15 +2534,21 @@ void VectorIndexHNSW::_buildIndexStats(
     subBuilder.append("durationVersion", (long long)(index->duration_version_));
     subBuilder.append("durationCount", (long long)(index->duration_count_));
     subBuilder.append("currentVersion", (long long)(index->current_version_));
+    subBuilder.append("dirtyCount", (long long)(index->dirty_count_));
     if (durationContextSnapshot) {
         const auto& durationContext = durationContextSnapshot.get();
         BSONObjBuilder durationBuilder(subBuilder.subobjStart("durationProcess"));
         durationBuilder.append("processingVersion", (long long)(durationContext._targetVersion));
         durationBuilder.append("needProcessCount", (long long)(durationContext._targetCount));
+        durationBuilder.append("estimatedNeedFlushCount", (long long)(durationContext._targetDirtyCount));
         durationBuilder.append("processedCount",
             (durationContext.isFinished() ?
                 (long long)(durationContext._targetCount) :
                 (long long)(durationContext._pausedCount)));
+        durationBuilder.append("flushedCount",
+            (durationContext.isFinished() ?
+                (long long)(durationContext._targetDirtyCount) :
+                (long long)(durationContext._pausedDirtyCount)));
         durationBuilder.doneFast();
     }
     subBuilder.doneFast();
