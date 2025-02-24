@@ -46,6 +46,7 @@
 #include "mongo/db/query/collection_query_info.h"
 #include "mongo/db/query/vector_search/filter_validator.h"
 #include "mongo/db/s/operation_sharding_state.h"
+#include "mongo/logv2/log.h"
 
 namespace mongo {
 
@@ -128,6 +129,11 @@ boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
             boost::optional<Record> rec = _collCursor->seekExact(rid);
             if (!rec) {
                 _results.value().pop();
+                LOGV2_INFO(
+                    7828501,
+                    "Failed to get record by RecordID from query results of vector index",
+                    "RecordID"_attr = rid.toString()
+                );
                 continue;
             }
             auto resObj = rec.value().data.toBson();
