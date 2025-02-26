@@ -307,3 +307,8 @@
   base_suite: vector_index_train_size
   overrides:
     - "dds_base.vector_index"
+
+- suite_name: vector_index_auth_dds_base
+  base_suite: vector_index_auth
+  overrides:
+    - "dds_base.vector_index"

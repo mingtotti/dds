@@ -507,6 +507,90 @@ function testPQStats(coll, indexName, segments, clusters) {
     );
 }
 
+function testIndexNames(coll, indexNames) {
+    var res = coll.aggregate([
+        {
+            $indexStats: {}
+        }
+    ]).toArray();
+    assert.eq(res.length, indexNames.length);
+    for (let indexName of indexNames) {
+        assert(res.some((e) => e.name == indexName));
+    }
+    var res = coll.stats()
+    for (let indexName of indexNames) {
+        assert(indexName in res.indexSizes, "index: " + indexName + " not found");
+    }
+}
+
+function testIndexCRUD(coll, indexName) {
+    var vec = [];
+    for (var i = 0; i < 128; ++i) {
+        vec.push(0.5);
+    }
+    coll.insert({_id:5000, a:vec});
+    var res = coll.aggregate([
+        {
+            $vectorSearch: {
+                queryVector: vec,
+                limit: 100,
+                path: "a",
+                index: indexName
+            }
+        },
+        {
+            $project: {_id:1}
+        },
+        {
+            $limit:1
+        }
+    ]).toArray();
+    assert.eq(res.length, 1);
+    assert.eq(res[0]._id, 5000);
+    var vec = [];
+    for (var i = 0; i < 128; ++i) {
+        vec.push(0.9);
+    }
+    coll.update({_id:5000}, {$set:{a:vec}});
+    var res = coll.aggregate([
+        {
+            $vectorSearch: {
+                queryVector: vec,
+                limit: 100,
+                path: "a",
+                index: indexName
+            }
+        },
+        {
+            $project: {_id:1}
+        },
+        {
+            $limit:1
+        }
+    ]).toArray();
+    assert.eq(res.length, 1);
+    assert.eq(res[0]._id, 5000);
+    coll.remove({_id:5000});
+    var res = coll.aggregate([
+        {
+            $vectorSearch: {
+                queryVector: vec,
+                limit: 100,
+                path: "a",
+                index: indexName
+            }
+        },
+        {
+            $project: {_id:1}
+        },
+        {
+            $limit:1
+        }
+    ]).toArray();
+    assert.eq(res.length, 1);
+    assert.neq(res[0]._id, 5000);
+}
+
 function testForNode(
     node, testName, vecTypes, records, clusters, pqSegments, pqClusters,
     hnswOtherExpected, hnswStorageFormat

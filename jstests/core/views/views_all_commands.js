@@ -711,6 +711,7 @@ let viewsCommandTests = {
     auditGetOptions: {skip: isUnrelated},
     createBackup: {skip: isUnrelated},
     releaseTcmalloc: {skip: isUnrelated},
+    rebuildVectorIndex: {skip: isUnrelated},
 };
 
 commandsRemovedFromMongodSinceLastLTS.forEach(function(cmd) {

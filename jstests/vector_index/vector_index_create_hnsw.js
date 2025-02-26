@@ -2,7 +2,7 @@
 "use strict";
 load('jstests/vector_index/libs/common.js');
 
-var coll = assertDropAndRecreateCollection(db, "test_rebuild");
+var coll = assertDropAndRecreateCollection(db, "test_create_hnsw");
 for(var k=0;k<5;k++) {
     var data=[]
     for(var i=0;i<1000;i++) {
@@ -15,7 +15,7 @@ for(var k=0;k<5;k++) {
     coll.insert(data);
 }
 var cmdRes = db.runCommand({
-    createIndexes:"test_rebuild",
+    createIndexes:"test_create_hnsw",
     indexes:[{
         key:{a:"vector"},
         name:"a",

@@ -2,7 +2,7 @@
 "use strict";
 load('jstests/vector_index/libs/common.js');
 
-var coll = assertDropAndRecreateCollection(db, "test_rebuild_ivf");
+var coll = assertDropAndRecreateCollection(db, "test_create_ivf");
 for(var k=0;k<5;k++) {
     var data=[]
     for(var i=0;i<1000;i++) {

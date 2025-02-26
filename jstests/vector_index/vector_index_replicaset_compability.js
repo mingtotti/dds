@@ -60,5 +60,17 @@ rst.restart(primary);
 rst.awaitReplication();
 rst.awaitSecondaryNodes();
 testForNode(rst.getPrimary(), testName, vecTypes, 5000, 128, 8, 256, null, 0);
+var primaryDB = rst.getPrimary().getDB(testName);
+for (let vecType of vecTypes) {
+    assert.commandWorked(
+        primaryDB.runCommand({
+            rebuildVectorIndex:"test_" + vecType.toLowerCase(),
+            index:"a",
+            force: true,
+            retrain: false
+        }),
+    );
+}
+testForNode(rst.getPrimary(), testName, vecTypes, 5000, 128, 8, 256, null, 1);
 rst.stopSet();
 }());

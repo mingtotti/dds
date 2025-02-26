@@ -1,0 +1,9 @@
+test_kind: js_test
+
+selector:
+  roots:
+  - jstests/vector_index/vector_index_rvi_auth.js
+executor:
+  config:
+    shell_options:
+      nodb: ''

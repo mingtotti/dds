@@ -386,6 +386,7 @@ const allCommands = {
     auditGetOptions: {skip: isNotAUserDataRead},
     createBackup: {skip: isPrimaryOnly},
     releaseTcmalloc: {skip: isNotAUserDataRead},
+    rebuildVectorIndex: {skip: isNotAUserDataRead},
 };
 
 /**

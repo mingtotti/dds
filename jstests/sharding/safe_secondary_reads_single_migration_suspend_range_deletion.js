@@ -444,6 +444,7 @@ let testCases = {
     auditGetOptions: {skip: "does not return user data"},
     createBackup: {skip: "does not return user data"},
     releaseTcmalloc: {skip: "does not return user data"},
+    rebuildVectorIndex: {skip: "does not return user data"},
 };
 
 commandsRemovedFromMongosSinceLastLTS.forEach(function(cmd) {
