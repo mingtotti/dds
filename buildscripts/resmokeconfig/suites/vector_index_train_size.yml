@@ -2,7 +2,7 @@ test_kind: js_test
 
 selector:
   roots:
-  - jstests/vector_index/vector_index_train_size*.js
+  - jstests/dds/vector_index/vector_index_train_size*.js
 executor:
   archive:
     hooks:

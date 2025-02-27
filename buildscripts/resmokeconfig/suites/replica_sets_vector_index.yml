@@ -2,10 +2,10 @@ test_kind: js_test
 
 selector:
   roots:
-  - jstests/vector_index/*.js
+  - jstests/dds/vector_index/*.js
   exclude_files:
-  - jstests/vector_index/*_large.js
-  - jstests/vector_index/vector_index_rvi_auth.js
+  - jstests/dds/vector_index/vector_index_large_*.js
+  - jstests/dds/vector_index/vector_index_deploy_*.js
 executor:
   archive:
     hooks:
