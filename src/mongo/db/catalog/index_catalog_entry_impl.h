@@ -82,6 +82,10 @@ public:
         const BSONObj& newSpec
     ) final;
 
+    virtual RecordId getCatalogId() const final {
+        return _catalogId;
+    }
+
     IndexAccessMethod* accessMethod() const final {
         return _accessMethod.get();
     }

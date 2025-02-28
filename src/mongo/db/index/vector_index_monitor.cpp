@@ -40,6 +40,7 @@
 #include "mongo/db/index/index_cache_manager.h"
 #include "mongo/db/namespace_string.h"
 #include "mongo/db/service_context.h"
+#include "mongo/db/storage/durable_catalog.h"
 #include "mongo/logv2/log.h"
 #include "mongo/stdx/thread.h"
 #include "mongo/util/background.h"
@@ -214,21 +215,28 @@ void startVectorIndexMonitor(ServiceContext* serviceContext) {
             opCtx = opCtxPtr.get();
         }
         auto rebuildIndexes = IndexCacheManager::get(opCtx)->getRebuildIndexes();
-        for (auto& entry : rebuildIndexes) {
-            auto nss = entry->getNSSFromCatalog(opCtx);
-            LOGV2_INFO(
-                7000328,
-                "Got rebuilding index",
-                "namespace"_attr = nss,
-                "index"_attr = entry->descriptor()->indexName(),
-                "descriptor"_attr = entry->descriptor()->infoObj()
-            );
+        for (auto& [catalogId, indexName] : rebuildIndexes) {
+            auto entryRes = DurableCatalog::get(opCtx)->checkAndGetEntry(catalogId);
+            if (!entryRes) {
+                continue;
+            }
+            auto nss = entryRes->nss;
             AutoGetCollection autoColl(opCtx, nss, MODE_X);
             CollectionWriter collection(opCtx, autoColl);
             WriteUnitOfWork wunit(opCtx);
             Collection* coll = collection.getWritableCollection();
             IndexCatalog* indexCatalog = coll->getIndexCatalog();
-            invariantStatusOK(indexCatalog->dropIndex(opCtx, coll, entry->descriptor()));
+            const IndexDescriptor* desc = indexCatalog->findIndexByName(opCtx, indexName);
+            if (desc) {
+                LOGV2_INFO(
+                    7000328,
+                    "Got rebuilding index",
+                    "namespace"_attr = nss,
+                    "indexName"_attr = indexName,
+                    "index"_attr = desc->infoObj()
+                );
+                invariantStatusOK(indexCatalog->dropIndex(opCtx, coll, desc));
+            }
             wunit.commit();
         }
     }

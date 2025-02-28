@@ -65,6 +65,7 @@ public:
     std::vector<Entry> getAllCatalogEntries(OperationContext* opCtx) const;
 
     Entry getEntry(RecordId catalogId) const;
+    boost::optional<Entry> checkAndGetEntry(RecordId catalogId) const;
 
     std::string getCollectionIdent(RecordId catalogId) const;
 

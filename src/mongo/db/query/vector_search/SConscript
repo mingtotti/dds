@@ -22,10 +22,9 @@ env.Library(
 )
 
 env.Library(
-    target='document_source_list_search_indexes',
+    target='document_source_list_vector_indexes',
     source=[
-        'document_source_list_search_indexes.cpp',
-        'document_source_list_search_indexes.idl',
+        'document_source_list_vector_indexes.cpp',
     ],
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/db/catalog/collection_query_info',

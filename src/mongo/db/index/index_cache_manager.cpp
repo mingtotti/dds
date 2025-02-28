@@ -157,20 +157,30 @@ void IndexCacheManager::backgroundFlush(
     } while (!ongoing.empty());
 }
 
-std::vector<std::shared_ptr<const IndexCatalogEntry>>
+std::vector<std::pair<RecordId, std::string>>
 IndexCacheManager::getRebuildIndexes() {
-    std::vector<std::shared_ptr<const IndexCatalogEntry>> rebuildIndexes;
-    {
-        std::shared_lock<std::shared_mutex> lock(_mutex);
-        for (auto& [_, entry] : _indexMap) {
-            if (entry && entry->descriptor() &&
-                entry->descriptor()->getVectorSearchDefinition().hasField(
-                    VectorSearchDefinition::k_rebuildIndexFieldName)) {
-                rebuildIndexes.push_back(entry);
-            }
+    std::vector<std::pair<RecordId, std::string>> rebuildIndexes;
+    std::shared_lock<std::shared_mutex> lock(_mutex);
+    for (auto& [_, entry] : _indexMap) {
+        if (entry && entry->descriptor() &&
+            entry->descriptor()->getVectorSearchDefinition().hasField(
+                VectorSearchDefinition::k_rebuildIndexFieldName)) {
+            rebuildIndexes.push_back({entry->getCatalogId(), entry->descriptor()->indexName()});
         }
     }
     return rebuildIndexes;
+}
+
+std::vector<std::pair<RecordId, std::string>>
+IndexCacheManager::getIndexes() {
+    std::vector<std::pair<RecordId, std::string>> indexes;
+    std::shared_lock<std::shared_mutex> lock(_mutex);
+    for (auto& [_, entry] : _indexMap) {
+        if (entry && entry->descriptor()) {
+            indexes.push_back({entry->getCatalogId(), entry->descriptor()->indexName()});
+        }
+    }
+    return indexes;
 }
 
 }  // namespace mongo

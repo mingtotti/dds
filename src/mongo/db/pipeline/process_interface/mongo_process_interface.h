@@ -231,6 +231,14 @@ public:
                                                 StringData host,
                                                 bool addShardName) = 0;
 
+    virtual boost::optional<Document> getIndexStats(
+        OperationContext* opCtx,
+        const RecordId& catalogId,
+        const std::string& indexName,
+        StringData host,
+        bool addShardName
+    ) = 0;
+
     virtual std::list<BSONObj> getIndexSpecs(OperationContext* opCtx,
                                              const NamespaceString& ns,
                                              bool includeBuildUUIDs) = 0;

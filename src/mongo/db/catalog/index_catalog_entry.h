@@ -78,6 +78,8 @@ public:
         const BSONObj& newSpec
     ) = 0;
 
+    virtual RecordId getCatalogId() const = 0;
+
     virtual IndexAccessMethod* accessMethod() const = 0;
 
     virtual void setAccessMethod(std::unique_ptr<IndexAccessMethod> accessMethod) = 0;

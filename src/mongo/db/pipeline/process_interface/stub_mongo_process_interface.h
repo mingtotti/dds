@@ -114,6 +114,16 @@ public:
         MONGO_UNREACHABLE;
     }
 
+    boost::optional<Document> getIndexStats(
+        OperationContext* opCtx,
+        const RecordId& catalogId,
+        const std::string& indexName,
+        StringData host,
+        bool addShardName
+    ) override {
+        MONGO_UNREACHABLE;
+    }
+
     std::list<BSONObj> getIndexSpecs(OperationContext* opCtx,
                                      const NamespaceString& ns,
                                      bool includeBuildUUIDs) override {

@@ -42,6 +42,7 @@
 #include "mongo/db/concurrency/exception_util.h"
 #include "mongo/db/index/index_access_method.h"
 #include "mongo/db/index/index_descriptor.h"
+#include "mongo/db/index/index_cache_manager.h"
 #include "mongo/db/matcher/expression.h"
 #include "mongo/db/matcher/expression_parser.h"
 #include "mongo/db/multi_key_path_tracker.h"
@@ -134,7 +135,10 @@ void IndexCatalogEntryImpl::refreshDescriptor(
     const BSONObj& newSpec
 ) {
     invariant(_catalogId == collection->getCatalogId());
-    _descriptor->refresh(accessMethodName, newSpec);
+    {
+        std::unique_lock<std::shared_mutex> lock(IndexCacheManager::get(opCtx)->getMutex());
+        _descriptor->refresh(accessMethodName, newSpec);
+    }
     _ordering = Ordering::make(_descriptor->keyPattern());
     _indexOffset = invariantStatusOK(
         collection->checkMetaDataForIndex(_descriptor->indexName(), _descriptor->infoObj()));

@@ -272,6 +272,15 @@ DurableCatalog::Entry DurableCatalogImpl::getEntry(RecordId catalogId) const {
     return it->second;
 }
 
+boost::optional<DurableCatalog::Entry> DurableCatalogImpl::checkAndGetEntry(
+    RecordId catalogId) const {
+    stdx::lock_guard<Latch> lk(_catalogIdToEntryMapLock);
+    auto it = _catalogIdToEntryMap.find(catalogId);
+    if (it == _catalogIdToEntryMap.end())
+        return boost::none;
+    return it->second;
+}
+
 StatusWith<DurableCatalog::Entry> DurableCatalogImpl::_addEntry(OperationContext* opCtx,
                                                                 NamespaceString nss,
                                                                 const CollectionOptions& options) {

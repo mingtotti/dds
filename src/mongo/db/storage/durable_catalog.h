@@ -88,6 +88,7 @@ public:
     virtual std::vector<Entry> getAllCatalogEntries(OperationContext* opCtx) const = 0;
 
     virtual Entry getEntry(RecordId catalogId) const = 0;
+    virtual boost::optional<Entry> checkAndGetEntry(RecordId catalogId) const = 0;
 
     virtual std::string getIndexIdent(OperationContext* opCtx,
                                       RecordId id,

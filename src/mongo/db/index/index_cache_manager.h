@@ -66,7 +66,12 @@ public:
         return _indexMap.size();
     }
 
-    std::vector<std::shared_ptr<const IndexCatalogEntry>> getRebuildIndexes();
+    std::vector<std::pair<RecordId, std::string>> getRebuildIndexes();
+    std::vector<std::pair<RecordId, std::string>> getIndexes();
+
+    std::shared_mutex& getMutex() {
+        return _mutex;
+    }
 
 protected:
     std::shared_mutex _mutex;

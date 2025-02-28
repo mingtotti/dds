@@ -227,6 +227,63 @@ std::vector<Document> CommonMongodProcessInterface::getIndexStats(OperationConte
     return indexStats;
 }
 
+boost::optional<Document>
+CommonMongodProcessInterface::getIndexStats(
+    OperationContext* opCtx,
+    const RecordId& catalogId,
+    const std::string& indexName,
+    StringData host,
+    bool addShardName
+) {
+    auto entryRes = DurableCatalog::get(opCtx)->checkAndGetEntry(catalogId);
+    if (!entryRes) {
+        return boost::none;
+    }
+    auto ns = entryRes->nss;
+    AutoGetCollectionForReadCommandMaybeLockFree collection(opCtx, ns);
+    if (!collection) {
+        return boost::none;
+    }
+    auto indexStatsMap =
+        CollectionIndexUsageTrackerDecoration::get(collection->getSharedDecorations())
+            .getUsageStats();
+    auto indexStatsMapIter = indexStatsMap->find(indexName);
+    if (indexStatsMapIter == indexStatsMap->end()) {
+        return boost::none;
+    }
+    auto stats = indexStatsMapIter->second;
+    MutableDocument doc;
+    doc["ns"] = Value(ns.ns());
+    doc["name"] = Value(indexName);
+    doc["key"] = Value(stats->indexKey);
+    doc["host"] = Value(host);
+    doc["accesses"]["ops"] = Value(stats->accesses.loadRelaxed());
+    doc["accesses"]["since"] = Value(stats->trackerStartTime);
+    if (addShardName) {
+        doc["shard"] = Value(getShardName(opCtx));
+    }
+    auto idxCatalog = collection->getIndexCatalog();
+    auto idx = idxCatalog->findIndexByName(
+        opCtx,
+        indexName,
+        IndexCatalog::InclusionPolicy::kReady |
+            IndexCatalog::InclusionPolicy::kUnfinished
+    );
+    if (!idx) {
+        return boost::none;
+    }
+    auto entry = idxCatalog->getEntry(idx);
+    doc["spec"] = Value(idx->infoObj());
+    entry->accessMethod()->getStats(opCtx, doc);
+    if (!entry->isPresentInMySnapshot(opCtx)) {
+        return boost::none;
+    }
+    if (!entry->isReadyInMySnapshot(opCtx)) {
+        doc["building"] = Value(true);
+    }
+    return doc.freeze();
+}
+
 std::deque<BSONObj> CommonMongodProcessInterface::listCatalog(OperationContext* opCtx) const {
     while (true) {
         std::deque<BSONObj> docs;

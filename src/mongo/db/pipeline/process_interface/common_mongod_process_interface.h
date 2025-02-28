@@ -57,6 +57,14 @@ public:
                                         StringData host,
                                         bool addShardName) final;
 
+    boost::optional<Document> getIndexStats(
+        OperationContext* opCtx,
+        const RecordId& catalogId,
+        const std::string& indexName,
+        StringData host,
+        bool addShardName
+    ) final;
+
     std::deque<BSONObj> listCatalog(OperationContext* opCtx) const final;
 
     boost::optional<BSONObj> getCatalogEntry(OperationContext* opCtx,
