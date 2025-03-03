@@ -147,6 +147,11 @@ public:
         std::unique_ptr<MultiIndexBlock> indexer = nullptr;
         {
             AutoGetCollection autoColl(opCtx, nss, MODE_X);
+            uassert(
+                ErrorCodes::NamespaceNotFound,
+                str::stream() << "Collection " << nss.toString() << " does not exist",
+                autoColl
+            );
             auto desc = autoColl->getIndexCatalog()->findIndexByName(opCtx, indexName);
             uassert(
                 ErrorCodes::IndexNotFound,
@@ -209,13 +214,20 @@ public:
 
         ScopeGuard abortRebuildOnExit([&] {
             AutoGetCollection autoColl(opCtx, nss, MODE_X);
-            CollectionWriter collection(opCtx, autoColl);
-            indexer->abortIndexBuild(opCtx, collection, MultiIndexBlock::kNoopOnCleanUpFn);
+            if (autoColl) {
+                CollectionWriter collection(opCtx, autoColl);
+                indexer->abortIndexBuild(opCtx, collection, MultiIndexBlock::kNoopOnCleanUpFn);
+            }
         });
 
         {
             // // The 'indexer' can throw, so ensure build cleanup occurs.
             AutoGetCollection autoColl(opCtx, nss, MODE_IX);
+            uassert(
+                ErrorCodes::NamespaceNotFound,
+                str::stream() << "Collection " << nss.toString() << " does not exist",
+                autoColl
+            );
             auto& collection = autoColl.getCollection();
             if (!collection->getIndexCatalog()->findIndexByName(
                 opCtx,
@@ -265,6 +277,11 @@ public:
 
         {
             AutoGetCollection autoColl(opCtx, nss, MODE_X);
+            uassert(
+                ErrorCodes::NamespaceNotFound,
+                str::stream() << "Collection " << nss.toString() << " does not exist",
+                autoColl
+            );
             CollectionWriter collection(opCtx, autoColl);
             uassert(
                 ErrorCodes::IndexNotFound,
@@ -309,19 +326,26 @@ public:
 
         ScopeGuard abortSwitchOnExit([&] {
             AutoGetCollection autoColl(opCtx, nss, MODE_X);
-            CollectionWriter collection(opCtx, autoColl);
-            WriteUnitOfWork wunit(opCtx);
-            Collection* coll = collection.getWritableCollection();
-            IndexCatalog* indexCatalog = coll->getIndexCatalog();
-            auto desc = indexCatalog->findIndexByName(opCtx, rebuildIndexName);
-            if (desc) {
-                uassertStatusOK(indexCatalog->dropIndex(opCtx, coll, desc));
+            if (autoColl) {
+                CollectionWriter collection(opCtx, autoColl);
+                WriteUnitOfWork wunit(opCtx);
+                Collection* coll = collection.getWritableCollection();
+                IndexCatalog* indexCatalog = coll->getIndexCatalog();
+                auto desc = indexCatalog->findIndexByName(opCtx, rebuildIndexName);
+                if (desc) {
+                    uassertStatusOK(indexCatalog->dropIndex(opCtx, coll, desc));
+                }
+                wunit.commit();
             }
-            wunit.commit();
         });
 
         {
             AutoGetCollection autoColl(opCtx, nss, MODE_X);
+            uassert(
+                ErrorCodes::NamespaceNotFound,
+                str::stream() << "Collection " << nss.toString() << " does not exist",
+                autoColl
+            );
             CollectionWriter collection(opCtx, autoColl);
             uassert(
                 ErrorCodes::IndexNotFound,
