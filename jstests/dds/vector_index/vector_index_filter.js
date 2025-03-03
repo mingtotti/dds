@@ -29,14 +29,17 @@
     var expRes = [];
 
     // $eq
-    expRes = [{_id:123}]
-    testSearchKnnFilter(
-        coll,
-        [0.1,0.1,0.1,0.1,0.1],
-        "a",
-        "a",
-        {_id:123},
-        expRes);
+    for (var i = 0; i < 1000; ++i) {
+        expRes = [{_id:i}]
+        testSearchKnnFilter(
+            coll,
+            [0.1,0.1,0.1,0.1,0.1],
+            "a",
+            "a",
+            {_id:i},
+            expRes
+        );
+    }
 
     // $lte
     expRes = [];

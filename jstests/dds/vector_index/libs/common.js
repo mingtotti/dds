@@ -178,7 +178,7 @@ function _testSearchKnnFilter(
             $project: {_id:1}
         },
     ]).toArray();
-    assert(orderedArrayEq(res, expected_data));
+    assert(orderedArrayEq(res, expected_data), "collection: " + coll.getName() + " expected: " + tojson(expected_data) + " got: " + tojson(res));
 }
 
 function testSearchKnnFilter(

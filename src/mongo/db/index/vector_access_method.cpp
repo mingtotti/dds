@@ -299,13 +299,6 @@ void VectorAccessMethod::onBackup(OperationContext* opCtx) {
     SortedDataIndexAccessMethod::onBackup(opCtx);
 }
 
-void VectorAccessMethod::onCheckpoint(OperationContext* opCtx) {
-    if (_index->isMetadataReady()) {
-        _index->flushStats(opCtx, _newInterface);
-    }
-    SortedDataIndexAccessMethod::onCheckpoint(opCtx);
-}
-
 void VectorAccessMethod::getStats(OperationContext* opCtx, MutableDocument& res) {
     if (_index->isMetadataReady()) {
         _index->getStats(opCtx, res);

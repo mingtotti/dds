@@ -3,6 +3,15 @@
     load('jstests/dds/vector_index/libs/common.js');
 
     var coll = assertDropAndRecreateCollection(db, "test_filter_ivf");
+    var data=[]
+    for(var i=0;i<1000;i++) {
+        var vec=[]
+        for(var j=0;j<5;j++) {
+            vec.push(Math.random())
+        }
+        data.push({_id:i,a:vec})
+    }
+    coll.insert(data);
     db.runCommand({
         createIndexes:"test_filter_ivf",
         indexes:[{
@@ -16,28 +25,20 @@
         }]
     });
 
-    var data=[]
-    for(var i=0;i<1000;i++) {
-        var vec=[]
-        for(var j=0;j<5;j++) {
-            vec.push(Math.random())
-        }
-        data.push({_id:i,a:vec})
-    }
-
-    coll.insert(data);
-
     var expRes = [];
 
     // $eq
-    expRes = [{_id:123}]
-    testSearchKnnFilter(
-        coll,
-        [0.1,0.1,0.1,0.1,0.1],
-        "a",
-        "a",
-        {_id:123},
-        expRes);
+    for (var i = 0; i < 1000; ++i) {
+        expRes = [{_id:i}]
+        testSearchKnnFilter(
+            coll,
+            [0.1,0.1,0.1,0.1,0.1],
+            "a",
+            "a",
+            {_id:i},
+            expRes
+        );
+    }
 
     // $lte
     expRes = [];

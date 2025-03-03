@@ -99,11 +99,13 @@ public:
         return false;
     }
 
-    std::vector<int32_t> getFirstSearchBatch(int32_t nprobe) {
+    std::vector<int32_t> getFirstSearchBatch(int32_t nprobe, int32_t &probed) {
+        probed = 0;
         std::vector<int32_t> res;
         for (size_t i = 0;
              i < _candidateClusters.size() && i < (size_t)nprobe;
              ++i) {
+            ++probed;
             if (_candidateClusters[i].first != -1) {
                 res.push_back(_candidateClusters[i].first);
             }
@@ -116,9 +118,10 @@ public:
         if ((size_t)probed >= _candidateClusters.size()) {
             return boost::none;
         }
-        for(; (size_t)probed < _candidateClusters.size(); ++probed) {
-            if (_candidateClusters[probed].first != -1) {
-                return _candidateClusters[probed].first;
+        for(size_t i = probed; i < _candidateClusters.size(); ++i) {
+            ++probed;
+            if (_candidateClusters[i].first != -1) {
+                return _candidateClusters[i].first;
             }
         }
         return boost::none;
@@ -289,11 +292,12 @@ VectorIndexIVF::search(
     auto& ivfContext = dynamic_cast<VectorSearchContextIVF&>(context);
     size_t limit = ivfContext.getRuntimeLimit();
     int32_t nprobe = ivfContext.getNProbe();
+    int32_t probed = 0;
     // extract mode
     if (context.isExtract()) {
         nprobe = _nList;
     }
-    auto firstBatch = ivfContext.getFirstSearchBatch(nprobe);
+    auto firstBatch = ivfContext.getFirstSearchBatch(nprobe, probed);
     std::priority_queue<std::pair<float, RecordId>> res;
     if (!firstBatch.empty()) {
         for (auto centroid : firstBatch) {
@@ -311,7 +315,7 @@ VectorIndexIVF::search(
         }
     }
     while (res.size() < limit) {
-        auto next = ivfContext.getNextSearch(nprobe);
+        auto next = ivfContext.getNextSearch(probed);
         if (!next) {
             break;
         }
@@ -424,14 +428,6 @@ bool VectorIndexIVF::flushCache(
 ) {
     (void)_updateCentroids(opCtx, interface, flushStats);
     return true;
-}
-
-void VectorIndexIVF::flushStats(
-    OperationContext* opCtx,
-    const std::unique_ptr<SortedDataInterface> &interface
-) {
-    IndexCacheFlushStats flushStats;
-    (void)_updateCentroids(opCtx, interface, flushStats);
 }
 
 StatusWith<VectorIndexInterface::VectorIndexMetadataDigest>

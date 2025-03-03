@@ -188,10 +188,6 @@ public:
         size_t batchSize,
         IndexCacheFlushStats& flushStats
     ) = 0;
-    virtual void flushStats(
-        OperationContext* opCtx,
-        const std::unique_ptr<SortedDataInterface> &interface
-    ) = 0;
     virtual bool needRecoveryCache() = 0;
 
     virtual void close(

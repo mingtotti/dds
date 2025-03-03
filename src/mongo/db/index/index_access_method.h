@@ -94,7 +94,6 @@ public:
         return true;
     }
     virtual void onBackup(OperationContext* opCtx) {}
-    virtual void onCheckpoint(OperationContext* opCtx) {}
     virtual bool needCache() const {
         return false;
     }

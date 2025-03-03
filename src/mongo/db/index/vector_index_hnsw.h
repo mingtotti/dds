@@ -114,10 +114,6 @@ public:
         size_t batchSize,
         IndexCacheFlushStats& flushStats
     ) override;
-    virtual void flushStats(
-        OperationContext* opCtx,
-        const std::unique_ptr<SortedDataInterface> &interface
-    ) override {}
     virtual bool needRecoveryCache() override {
         // always recover from cache
         return true;

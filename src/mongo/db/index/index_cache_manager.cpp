@@ -101,15 +101,6 @@ void IndexCacheManager::onBackup(OperationContext* opCtx) {
     }
 }
 
-void IndexCacheManager::onCheckpoint(OperationContext* opCtx) {
-    std::shared_lock<std::shared_mutex> lock(_mutex);
-    for (auto& [uuid, entry] : _indexMap) {
-        if (entry && entry->accessMethod()) {
-            entry->accessMethod()->onCheckpoint(opCtx);
-        }
-    }
-}
-
 void IndexCacheManager::registerIndex(std::shared_ptr<const IndexCatalogEntry> index) {
     std::unique_lock<std::shared_mutex> lock(_mutex);
     _indexMap[index->getIdent()] = index;

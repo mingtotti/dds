@@ -217,7 +217,7 @@ StatusWith<std::string> WiredTigerIndex::generateCreateString(
     }
 
     // TODO (SERVER-60753): Remove special handling for index build.
-    if (TestingProctor::instance().isEnabled()) {
+    if (desc.getVectorSearchDefinition().isEmpty() && TestingProctor::instance().isEnabled()) {
         if (  // TODO (SERVER-60753): Remove special handling for index build during recovery.
             collectionNamespace.ns() == "config.system.indexBuilds") {
             ss << "write_timestamp_usage=mixed_mode,";
@@ -850,7 +850,7 @@ protected:
         if (!bulkMode) {
             WT_CURSOR* cursor;
             WT_SESSION* session;
-            if (_opCtx->recoveryUnit()->isActive()) {
+            if (_opCtx->recoveryUnit()->inUnitOfWork()) {
                 session = WiredTigerRecoveryUnit::get(_opCtx)->getSession()->getSession();
             } else {
                 session = _session->getSession();

@@ -50,7 +50,6 @@ public:
     virtual Status onRecovery(OperationContext* opCtx, bool fromUnclean, bool readonly) = 0;
     virtual void onFlush(OperationContext* opCtx) = 0;
     virtual void onBackup(OperationContext* opCtx) = 0;
-    virtual void onCheckpoint(OperationContext* opCtx) = 0;
     virtual std::string getName() const = 0;
 };
 
@@ -107,13 +106,6 @@ public:
         std::shared_lock<std::shared_mutex> lock(_mutex);
         for (auto& [name, extension] : _extensions) {
             extension->onBackup(opCtx);
-        }
-    }
-
-    void onCheckpoint(OperationContext* opCtx) {
-        std::shared_lock<std::shared_mutex> lock(_mutex);
-        for (auto& [name, extension] : _extensions) {
-            extension->onCheckpoint(opCtx);
         }
     }
 

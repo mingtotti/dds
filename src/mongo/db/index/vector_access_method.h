@@ -52,7 +52,6 @@ public:
         IndexCacheFlushStats& flushStats
     ) override;
     virtual void onBackup(OperationContext* opCtx) override;
-    virtual void onCheckpoint(OperationContext* opCtx) override;
     virtual bool needCache() const override {
         return true;
     }
