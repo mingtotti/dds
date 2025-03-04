@@ -125,6 +125,22 @@ public:
         return true;
     }
 
+    enum class RebuildTag {
+        kNone,
+        kRebuildSource,
+        kRebuildTarget
+    };
+
+    virtual void markRebuilding(RebuildTag tag) {}
+    virtual void unmarkRebuilding() {}
+    virtual RebuildTag getRebuildingTag() const {
+        return RebuildTag::kNone;
+    }
+
+    bool isRebuilding() const {
+        return getRebuildingTag() != RebuildTag::kNone;
+    }
+
     virtual Status prepareAsEmpty(
         OperationContext* opCtx,
         const CollectionPtr& collection

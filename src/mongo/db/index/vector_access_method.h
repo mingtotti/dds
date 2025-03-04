@@ -120,6 +120,18 @@ public:
         return _index->isMetadataReady();
     }
 
+    virtual void markRebuilding(RebuildTag tag) override {
+        _rebuildingTag = tag;
+    }
+
+    virtual void unmarkRebuilding() override {
+        _rebuildingTag = RebuildTag::kNone;
+    }
+
+    virtual RebuildTag getRebuildingTag() const override {
+        return _rebuildingTag;
+    }
+
     virtual Status prepareAsEmpty(
         OperationContext* opCtx,
         const CollectionPtr& collection
@@ -205,6 +217,7 @@ private:
 protected:
     VectorSearchDefinition _definition;
     std::shared_ptr<VectorIndexInterface> _index;
+    RebuildTag _rebuildingTag = RebuildTag::kNone;
 };
 
 }  // namespace mongo

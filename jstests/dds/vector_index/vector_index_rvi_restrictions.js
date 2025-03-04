@@ -25,18 +25,20 @@ for(var k=0;k<1;k++) {
     }
     coll.insert(data);
 }
-var cmdRes = testDB.runCommand({
-    createIndexes:"test_rvi_restrictions",
-    indexes:[{
-        key:{a:"vector"},
-        name:"a",
-        vectorSearchDefinition:{
-            numDimensions:NumberInt(128),
-            similarity:"cosine",
-            type: "HNSW"
-        }
-    }]
-});
+assert.commandWorked(
+        testDB.runCommand({
+        createIndexes:"test_rvi_restrictions",
+        indexes:[{
+            key:{a:"vector"},
+            name:"a",
+            vectorSearchDefinition:{
+                numDimensions:NumberInt(128),
+                similarity:"cosine",
+                type: "HNSW"
+            }
+        }]
+    })
+);
 assert.commandFailedWithCode(
     testDB.runCommand({
         rebuildVectorIndex:"test_rvi_restrictions",
@@ -44,6 +46,35 @@ assert.commandFailedWithCode(
         force:true
     }),
     ErrorCodes.IndexNotFound
+);
+assert.commandFailedWithCode(
+    testDB.runCommand({
+        rebuildVectorIndex:"test_rvi_restrictions",
+    }),
+    ErrorCodes.InvalidOptions
+);
+assert.commandFailedWithCode(
+    testDB.runCommand({
+        rebuildVectorIndex:"test_rvi_restrictions",
+        index:777,
+        force:true
+    }),
+    ErrorCodes.InvalidOptions
+);
+assert.commandWorked(
+    testDB.runCommand({
+        rebuildVectorIndex:"test_rvi_restrictions",
+        index:"a",
+        force:1
+    })
+);
+assert.commandWorked(
+    testDB.runCommand({
+        rebuildVectorIndex:"test_rvi_restrictions",
+        index:"a",
+        force:true,
+        retrain:1
+    })
 );
 
 }());

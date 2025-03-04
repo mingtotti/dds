@@ -594,7 +594,7 @@ bool VectorIndexHNSW::flushCache(
     if (!durationContext.hasChanges()) {
         _commitDurationContext(opCtx, durationContext);
         LOGV2_INFO(7000047,
-                   "Skip save unchanged HNSW index",
+                   "Skip flush unchanged HNSW index cache",
                    "index"_attr = _entry->descriptor()->indexName(),
                    "definition"_attr = _entry->descriptor()->getVectorSearchDefinition(),
                    "oplog timestamp"_attr = _oplogTimestamp);

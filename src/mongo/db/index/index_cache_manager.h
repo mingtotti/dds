@@ -72,6 +72,9 @@ public:
         return _mutex;
     }
 
+    bool registerRebuild(const std::string& ident, bool isSource);
+    void unmarkRebuilding(const std::string& ident);
+
 protected:
     std::shared_mutex _mutex;
     // ident -> catalog entry

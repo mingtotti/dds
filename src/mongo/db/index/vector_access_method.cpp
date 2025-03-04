@@ -283,6 +283,14 @@ bool VectorAccessMethod::onFlush(
     bool isMonitorClient,
     IndexCacheFlushStats& flushStats
 ) {
+    if (isMonitorClient && _rebuildingTag == RebuildTag::kRebuildTarget) {
+        LOGV2(
+            7000338,
+            "Skip flush temporary rebuliding vector index",
+            "index"_attr = _indexCatalogEntry->descriptor()->indexName()
+        );
+        return true;
+    }
     if (_index->isMetadataReady()) {
         size_t batchSize =
             isMonitorClient ? gVectorIndexMonitorBatchSize.load() : 0;

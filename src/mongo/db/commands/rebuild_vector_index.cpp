@@ -41,6 +41,7 @@
 #include "mongo/db/catalog/multi_index_block.h"
 #include "mongo/db/commands.h"
 #include "mongo/db/concurrency/exception_util.h"
+#include "mongo/db/index/index_cache_manager.h"
 #include "mongo/db/index/vector_access_method.h"
 #include "mongo/db/jsobj.h"
 #include "mongo/db/repl/replication_coordinator.h"
@@ -126,16 +127,10 @@ public:
         std::string indexName = cmdObj["index"].String();
         bool retrain = true;
         if (cmdObj.hasField("retrain")) {
-            if (cmdObj["retrain"].type() != BSONType::Bool) {
-                uasserted(
-                    ErrorCodes::InvalidOptions,
-                    "\"retrain\" field must be a boolean"
-                );
-            }
             retrain = cmdObj["retrain"].trueValue();
         }
         repl::ReplicationCoordinator* replCoord = repl::ReplicationCoordinator::get(opCtx);
-        if (replCoord->getMemberState().primary() && !cmdObj["force"].trueValue()) {
+        if (replCoord && replCoord->getMemberState().primary() && !cmdObj["force"].trueValue()) {
             uasserted(
                 ErrorCodes::NotSecondary,
                 "Will not run rebuildVectorIndex on an active replica set "
@@ -145,8 +140,56 @@ public:
         }
         std::vector<BSONObj> all;
         std::unique_ptr<MultiIndexBlock> indexer = nullptr;
+        boost::optional<NamespaceStringOrUUID> collectionUUID;
+        std::string rebuildIndexIdent;
+        // register for rebuild
         {
-            AutoGetCollection autoColl(opCtx, nss, MODE_X);
+            AutoGetCollection autoColl(opCtx, nss, MODE_IX);
+            uassert(
+                ErrorCodes::NamespaceNotFound,
+                str::stream() << "Collection " << nss.toString() << " does not exist",
+                autoColl
+            );
+            collectionUUID = NamespaceStringOrUUID(nss.db().toString(), autoColl->uuid());
+            auto desc = autoColl->getIndexCatalog()->findIndexByName(opCtx, indexName);
+            uassert(
+                ErrorCodes::IndexNotFound,
+                str::stream() << "Index " << indexName << " on " << nss.toString() << " does not exist",
+                desc
+            );
+            uassert(
+                ErrorCodes::IndexNotFound,
+                str::stream() << "Index " << indexName << " on " << nss.toString() << " is not a vector index",
+                desc->getIndexType() == IndexType::INDEX_VECTOR
+            );
+            if (desc->getEntry() &&
+                desc->getEntry()->accessMethod() &&
+                desc->getEntry()->accessMethod()->isRebuilding()) {
+                uasserted(
+                    ErrorCodes::IndexBuildAlreadyInProgress,
+                    str::stream() << "Index " << indexName << " on " << nss.toString() << " is already being rebuilt"
+                );
+            }
+            auto& ident = desc->getEntry()->getIdent();
+            if (!IndexCacheManager::get(opCtx)->registerRebuild(ident, true)) {
+                uasserted(
+                    ErrorCodes::IndexBuildAlreadyInProgress,
+                    str::stream() << "Index " << indexName << " on " << nss.toString() << " is already being rebuilt"
+                );
+            }
+            rebuildIndexIdent = ident;
+        }
+        ScopeGuard unmarkRebuildOnExit([&] {
+            AutoGetCollection autoColl(
+                opCtx, collectionUUID.get_value_or(NamespaceStringOrUUID(nss)), MODE_IX);
+            if (autoColl) {
+                IndexCacheManager::get(opCtx)->unmarkRebuilding(rebuildIndexIdent);
+            }
+        });
+        // create temporary rebuilding index
+        {
+            AutoGetCollection autoColl(
+                opCtx, collectionUUID.get_value_or(NamespaceStringOrUUID(nss)), MODE_X);
             uassert(
                 ErrorCodes::NamespaceNotFound,
                 str::stream() << "Collection " << nss.toString() << " does not exist",
@@ -210,19 +253,54 @@ public:
                 uassertStatusOK(res.getStatus());
                 wunit.commit();
             });
+            {
+                auto rebuildDesc = collection->getIndexCatalog()->findIndexByName(
+                    opCtx,
+                    rebuildIndexName,
+                    IndexCatalog::InclusionPolicy::kReady |
+                        IndexCatalog::InclusionPolicy::kUnfinished |
+                        IndexCatalog::InclusionPolicy::kFrozen
+                );
+                uassert(
+                    ErrorCodes::IndexNotFound,
+                    str::stream() << "Temporary rebuild index " << rebuildIndexName << " on " << nss.toString() << " has been dropped",
+                    rebuildDesc
+                );
+                if (rebuildDesc && rebuildDesc->getEntry()) {
+                    IndexCacheManager::get(opCtx)->registerRebuild(
+                        rebuildDesc->getEntry()->getIdent(), false);
+                }
+            }
         }
 
         ScopeGuard abortRebuildOnExit([&] {
-            AutoGetCollection autoColl(opCtx, nss, MODE_X);
-            if (autoColl) {
-                CollectionWriter collection(opCtx, autoColl);
-                indexer->abortIndexBuild(opCtx, collection, MultiIndexBlock::kNoopOnCleanUpFn);
+            Status status = Status::OK();
+            try {
+                AutoGetCollection autoColl(
+                    opCtx, collectionUUID.get_value_or(NamespaceStringOrUUID(nss)), MODE_X);
+                if (autoColl) {
+                    CollectionWriter collection(opCtx, autoColl);
+                    indexer->abortIndexBuild(opCtx, collection, MultiIndexBlock::kNoopOnCleanUpFn);
+                }
+            } catch (...) {
+                status = exceptionToStatus();
+            }
+            if (!status.isOK()) {
+                LOGV2(
+                    7000336,
+                    "Failed to abort rebuild vector index",
+                    "ns"_attr = nss.toString(),
+                    "index"_attr = indexName,
+                    "rebuildIndexName"_attr = rebuildIndexName,
+                    "error"_attr = status
+                );
             }
         });
 
+        // scan collection to temporary rebuilding index
         {
-            // // The 'indexer' can throw, so ensure build cleanup occurs.
-            AutoGetCollection autoColl(opCtx, nss, MODE_IX);
+            AutoGetCollection autoColl(
+                opCtx, collectionUUID.get_value_or(NamespaceStringOrUUID(nss)), MODE_IX);
             uassert(
                 ErrorCodes::NamespaceNotFound,
                 str::stream() << "Collection " << nss.toString() << " does not exist",
@@ -275,8 +353,10 @@ public:
 
         hangAfterRebuildInserts.pauseWhileSet(opCtx);
 
+        // commit temporary rebuilding index
         {
-            AutoGetCollection autoColl(opCtx, nss, MODE_X);
+            AutoGetCollection autoColl(
+                opCtx, collectionUUID.get_value_or(NamespaceStringOrUUID(nss)), MODE_X);
             uassert(
                 ErrorCodes::NamespaceNotFound,
                 str::stream() << "Collection " << nss.toString() << " does not exist",
@@ -325,22 +405,40 @@ public:
         hangAfterRebuildCommit.pauseWhileSet(opCtx);
 
         ScopeGuard abortSwitchOnExit([&] {
-            AutoGetCollection autoColl(opCtx, nss, MODE_X);
-            if (autoColl) {
-                CollectionWriter collection(opCtx, autoColl);
-                WriteUnitOfWork wunit(opCtx);
-                Collection* coll = collection.getWritableCollection();
-                IndexCatalog* indexCatalog = coll->getIndexCatalog();
-                auto desc = indexCatalog->findIndexByName(opCtx, rebuildIndexName);
-                if (desc) {
-                    uassertStatusOK(indexCatalog->dropIndex(opCtx, coll, desc));
+            Status status = Status::OK();
+            try {
+                AutoGetCollection autoColl(
+                    opCtx, collectionUUID.get_value_or(NamespaceStringOrUUID(nss)), MODE_X);
+                if (autoColl) {
+                    CollectionWriter collection(opCtx, autoColl);
+                    WriteUnitOfWork wunit(opCtx);
+                    Collection* coll = collection.getWritableCollection();
+                    IndexCatalog* indexCatalog = coll->getIndexCatalog();
+                    auto desc = indexCatalog->findIndexByName(opCtx, rebuildIndexName);
+                    if (desc) {
+                        uassertStatusOK(indexCatalog->dropIndex(opCtx, coll, desc));
+                    }
+                    wunit.commit();
                 }
-                wunit.commit();
+            } catch (...) {
+                status = exceptionToStatus();
+            }
+            if (!status.isOK()) {
+                LOGV2(
+                    7000337,
+                    "Failed to abort switch vector index",
+                    "ns"_attr = nss.toString(),
+                    "index"_attr = indexName,
+                    "rebuildIndexName"_attr = rebuildIndexName,
+                    "error"_attr = status
+                );
             }
         });
 
+        // finish rebuild, switch temporary rebuilding index and origin index
         {
-            AutoGetCollection autoColl(opCtx, nss, MODE_X);
+            AutoGetCollection autoColl(
+                opCtx, collectionUUID.get_value_or(NamespaceStringOrUUID(nss)), MODE_X);
             uassert(
                 ErrorCodes::NamespaceNotFound,
                 str::stream() << "Collection " << nss.toString() << " does not exist",
@@ -391,7 +489,7 @@ public:
                 refreshed = true;
                 if (MONGO_unlikely(rollbackAfterRebuildRefresh.shouldFail())) {
                     LOGV2_INFO(
-                        7000333,
+                        7000334,
                         "Got rollbackAfterRebuildRefresh failpoint"
                     );
                     uassert(
@@ -402,10 +500,16 @@ public:
                 }
                 wunit.commit();
             };
+            {
+                auto desc = autoColl->getIndexCatalog()->findIndexByName(opCtx, indexName);
+                if (desc && desc->getEntry()) {
+                    IndexCacheManager::get(opCtx)->unmarkRebuilding(desc->getEntry()->getIdent());
+                }
+            }
             abortRefreshOnExit.dismiss();
             if (MONGO_unlikely(crashAfterRebuildRename.shouldFail())) {
                 LOGV2_INFO(
-                    7000333,
+                    7000335,
                     "Got crashAfterRebuildRename failpoint"
                 );
                 invariant(false, "Got crashAfterRebuildRename failpoint");
@@ -423,6 +527,7 @@ public:
         }
 
         abortSwitchOnExit.dismiss();
+        unmarkRebuildOnExit.dismiss();
 
         return true;
     }

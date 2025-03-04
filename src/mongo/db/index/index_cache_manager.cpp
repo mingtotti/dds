@@ -174,4 +174,33 @@ IndexCacheManager::getIndexes() {
     return indexes;
 }
 
+bool IndexCacheManager::registerRebuild(const std::string& ident, bool isSource) {
+    std::unique_lock<std::shared_mutex> lock(_mutex);
+    auto entryIter = _indexMap.find(ident);
+    if (entryIter != _indexMap.end()) {
+        auto entry = entryIter->second;
+        if (entry && entry->accessMethod()) {
+            if (!entry->accessMethod()->isRebuilding()) {
+                entry->accessMethod()->markRebuilding(
+                    isSource ?
+                    IndexAccessMethod::RebuildTag::kRebuildSource : IndexAccessMethod::RebuildTag::kRebuildTarget
+                );
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void IndexCacheManager::unmarkRebuilding(const std::string& ident) {
+    std::shared_lock<std::shared_mutex> lock(_mutex);
+    auto entryIter = _indexMap.find(ident);
+    if (entryIter != _indexMap.end()) {
+        auto entry = entryIter->second;
+        if (entry && entry->accessMethod()) {
+            entry->accessMethod()->unmarkRebuilding();
+        }
+    }
+}
+
 }  // namespace mongo
