@@ -70,7 +70,7 @@ server_parameters:
     set_at: [ startup, runtime ]
     cpp_vartype: AtomicWord<int>
     cpp_varname: gVectorIndexMonitorBatchSize
-    default: 10000
+    default: 1000
     validator:
       gte: 0
 
