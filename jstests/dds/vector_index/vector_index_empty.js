@@ -56,6 +56,11 @@ for (let c of coll) {
     if (c.getName().includes("pq")) {
         testPQStats(c, "a", 8, 1);
     }
+    if (c.getName().includes("hnsw")) {
+        testHNSWLevelsStats(c, "a", 0, 1, 0);
+        c.insert({a:vec});
+        testHNSWLevelsStats(c, "a", 0, 1, 1);
+    }
 }
 
 }());

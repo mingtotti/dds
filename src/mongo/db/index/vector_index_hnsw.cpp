@@ -2515,11 +2515,11 @@ void VectorIndexHNSW::_buildIndexStats(
     builder.append("markedDeletedRecords",
                    (long long) index->getDeletedCount());
     int maxLevel = index->getMaxLevel();
-    builder.append("maxLevel", (long long)(maxLevel > 0 ? maxLevel : 0));
+    builder.append("maxLevel", (long long)(maxLevel >= 0 ? maxLevel : 0));
     builder.append("recordSize", (long long)index->getElementMemorySize());
     builder.append("maxLevel0RecordsSize", (long long)index->getLevel0MemorySize());
     builder.append("memoryUsed", (long long)(index->mem_ctx_.getReservedMemory()));
-    if (maxLevel > 0) {
+    if (maxLevel >= 0) {
         BSONArrayBuilder levelBuilder(builder.subarrayStart("levels"));
         for (int i = 0; i <= maxLevel; ++i) {
             BSONObjBuilder levelObjBuilder(levelBuilder.subobjStart());
@@ -2527,6 +2527,13 @@ void VectorIndexHNSW::_buildIndexStats(
             levelObjBuilder.append("records", (long long)index->getLevelCounts(i));
             levelObjBuilder.doneFast();
         }
+        levelBuilder.doneFast();
+    } else {
+        BSONArrayBuilder levelBuilder(builder.subarrayStart("levels"));
+        BSONObjBuilder levelObjBuilder(levelBuilder.subobjStart());
+        levelObjBuilder.append("level", (long long)0);
+        levelObjBuilder.append("records", (long long)0);
+        levelObjBuilder.doneFast();
         levelBuilder.doneFast();
     }
     BSONObjBuilder subBuilder(builder.subobjStart("storageInfo"));

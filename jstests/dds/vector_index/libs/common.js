@@ -482,6 +482,39 @@ function testHNSWResizeStats(coll, indexName, expectedRecords, expectedCapacity,
     );
 }
 
+function testHNSWLevelsStats(coll, indexName, maxLevel, levelLengths, level0Records) {
+    var res = coll.aggregate([
+        {
+            $indexStats: {}
+        },
+        {
+            $match: {
+                name: indexName
+            }
+        }
+    ]).toArray();
+    assert(
+        res.length == 1,
+        "collection: " + coll.getName() + " index: " + indexName + " not found"
+    );
+    assert(
+        res[0]["hnswStats"]["maxLevel"] == maxLevel,
+        "collection: " + coll.getName() + " index: " + indexName + " maxLevel mismatched result: " + tojson(res)
+    );
+    assert(
+        res[0]["hnswStats"]["levels"].length == levelLengths,
+        "collection: " + coll.getName() + " index: " + indexName + " levels mismatched result: " + tojson(res)
+    );
+    assert(
+        res[0]["hnswStats"]["levels"][0]["level"] == 0,
+        "collection: " + coll.getName() + " index: " + indexName + " level 0 mismatched result: " + tojson(res)
+    );
+    assert(
+        res[0]["hnswStats"]["levels"][0]["records"] == level0Records,
+        "collection: " + coll.getName() + " index: " + indexName + " level 0 mismatched result: " + tojson(res)
+    );
+}
+
 function testPQStats(coll, indexName, segments, clusters) {
     var res = coll.aggregate([
         {
