@@ -97,7 +97,9 @@ public:
     virtual bool needCache() const {
         return false;
     }
-    virtual void getStats(OperationContext* opCtx, MutableDocument& res) {}
+    virtual void getStats(
+        OperationContext* opCtx, MutableDocument& res, bool diagnostic
+    ) {}
 
     virtual bool validateExtraKey(
         const KeyString::Value& keyString,

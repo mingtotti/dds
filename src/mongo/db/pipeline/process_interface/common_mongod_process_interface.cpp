@@ -209,7 +209,7 @@ std::vector<Document> CommonMongodProcessInterface::getIndexStats(OperationConte
         auto entry = idxCatalog->getEntry(idx);
         doc["spec"] = Value(idx->infoObj());
 
-        entry->accessMethod()->getStats(opCtx, doc);
+        entry->accessMethod()->getStats(opCtx, doc, false);
 
         // Not all indexes in the CollectionIndexUsageTracker may be visible or consistent with our
         // snapshot. For this reason, it is unsafe to check `isReady` on the entry, which
@@ -230,16 +230,12 @@ std::vector<Document> CommonMongodProcessInterface::getIndexStats(OperationConte
 boost::optional<Document>
 CommonMongodProcessInterface::getIndexStats(
     OperationContext* opCtx,
-    const RecordId& catalogId,
+    const NamespaceString& ns,
     const std::string& indexName,
     StringData host,
-    bool addShardName
+    bool addShardName,
+    bool diagnostic
 ) {
-    auto entryRes = DurableCatalog::get(opCtx)->checkAndGetEntry(catalogId);
-    if (!entryRes) {
-        return boost::none;
-    }
-    auto ns = entryRes->nss;
     AutoGetCollectionForReadCommandMaybeLockFree collection(opCtx, ns);
     if (!collection) {
         return boost::none;
@@ -274,7 +270,7 @@ CommonMongodProcessInterface::getIndexStats(
     }
     auto entry = idxCatalog->getEntry(idx);
     doc["spec"] = Value(idx->infoObj());
-    entry->accessMethod()->getStats(opCtx, doc);
+    entry->accessMethod()->getStats(opCtx, doc, diagnostic);
     if (!entry->isPresentInMySnapshot(opCtx)) {
         return boost::none;
     }

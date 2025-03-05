@@ -196,7 +196,8 @@ protected:
 
     virtual void _getStatsImpl(
         OperationContext* opCtx,
-        MutableDocument& res
+        MutableDocument& res,
+        bool diagnostic
     ) override;
 
     virtual boost::optional<VectorIndexClusterMetadata> _getIndexMetadataImpl(

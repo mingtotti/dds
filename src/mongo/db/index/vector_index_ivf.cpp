@@ -187,9 +187,10 @@ VectorIndexIVF::VectorIndexIVF(const IndexCatalogEntry* entry,
             true
         );
     } else {
+        dassert(_definition.getNumDimensions());
         _cluster = std::make_unique<vector_index::Cluster>(
             _definition.getSimilarity(),
-            _definition.getNumDimensions(),
+            _definition.getNumDimensions().get_value_or(1),
             _nList,
             gExpectedVectorHardwareSupport,
             true
@@ -262,21 +263,24 @@ VectorIndexIVF::createSearchContext(
 ) {
     std::unique_ptr<VectorSearchContext> res;
     std::vector<std::pair<int32_t, float>> centroids;
+    dassert(_definition.getNumDimensions());
+    vector_index::DenseVector denseQuery(
+        std::move(query), _definition.getNumDimensions().get_value_or(1));
     if (_quantizer) {
         if (_quantizeCentroids) {
-            _quantizer->encode(query);
-            centroids = _cluster->getClustersByDist(query);
+            _quantizer->encode(denseQuery);
+            centroids = _cluster->getClustersByDist(denseQuery);
         } else {
-            centroids = _cluster->getClustersByDist(query);
+            centroids = _cluster->getClustersByDist(denseQuery);
             if (_quantizer->isSymDistCalc()) {
-                _quantizer->encode(query);
+                _quantizer->encode(denseQuery);
             }
         }
     } else {
-        centroids = _cluster->getClustersByDist(query);
+        centroids = _cluster->getClustersByDist(denseQuery);
     }
     res = std::make_unique<VectorSearchContextIVF>(
-        std::move(query), std::move(centroids), request, limit);
+        std::move(denseQuery), std::move(centroids), request, limit);
     uassert(ErrorCodes::InternalError,
             str::stream() << "Out of memory while creating IVF search context",
             res);
@@ -357,7 +361,7 @@ void VectorIndexIVF::doGetKeys(
     MultikeyPaths* multikeyPaths,
     boost::optional<RecordId> id
 ) {
-    auto vec = generateVector(obj, true, _cluster->isQuantized());
+    auto vec = generateDenseVectorFromRecord(obj, true, _cluster->isQuantized());
     if (!vec.isOK()) {
         if (vec.getStatus().code() == ErrorCodes::TypeMismatch) {
             return;
@@ -576,7 +580,7 @@ Status VectorIndexIVF::_prepareFromMetadataImpl(
             if (data.size() != _cluster->getDim()) {
                 return {ErrorCodes::InternalError, "Invalid centroid dimension"};
             }
-            vector_index::VectorView centroid = _cluster->getCentroid(id);
+            vector_index::DenseVectorView centroid = _cluster->getCentroid(id);
             for (size_t i = 0; i < _cluster->getDim(); ++i) {
                 centroid.setScalarAs(i, static_cast<float>(data[i]));
             }
@@ -591,7 +595,7 @@ Status VectorIndexIVF::_prepareFromMetadataImpl(
             if (data.size() != _cluster->getDim()) {
                 return {ErrorCodes::InternalError, "Invalid centroid dimension"};
             }
-            vector_index::VectorView centroid = _cluster->getCentroid(id);
+            vector_index::DenseVectorView centroid = _cluster->getCentroid(id);
             for (size_t i = 0; i < _cluster->getDim(); ++i) {
                 centroid.setScalarAs(i, static_cast<int8_t>(data[i]));
             }
@@ -637,7 +641,8 @@ bool VectorIndexIVF::isCacheEmpty() const {
 
 void VectorIndexIVF::_getStatsImpl(
     OperationContext* opCtx,
-    MutableDocument& res
+    MutableDocument& res,
+    bool diagnostic
 ) {
     try {
         BSONObjBuilder builder;

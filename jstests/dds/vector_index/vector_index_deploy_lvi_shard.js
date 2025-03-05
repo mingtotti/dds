@@ -1,4 +1,3 @@
-// test for rebuildVectorIndex
 (function() {
 "use strict";
 load('jstests/dds/vector_index/libs/common.js');

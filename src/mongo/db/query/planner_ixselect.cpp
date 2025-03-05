@@ -629,6 +629,8 @@ bool QueryPlannerIXSelect::_compatible(const BSONElement& keyPatternElt,
         return false;
     } else if (IndexNames::VECTOR == indexedFieldType) {
         return false;
+    } else if (IndexNames::SPARSE_VECTOR == indexedFieldType) {
+        return false;
     } else {
         LOGV2_WARNING(20954,
                       "Unknown indexing for given node and field",

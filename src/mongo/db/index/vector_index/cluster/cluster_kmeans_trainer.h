@@ -70,11 +70,11 @@ public:
         _adjusts.resetZero();
     }
 
-    Vector& getCounts() {
+    DenseVector& getCounts() {
         return _counts;
     }
 
-    const Vector& getCounts() const {
+    const DenseVector& getCounts() const {
         return _counts;
     }
 
@@ -87,7 +87,7 @@ public:
     }
 
 protected:
-    Vector _counts;
+    DenseVector _counts;
     Matrix _adjusts;
 };
 
@@ -181,7 +181,7 @@ protected:
     virtual void _endTrainImpl() override;
 
     virtual void _trainImpl(
-        const VectorView& vec,
+        const DenseVectorView& vec,
         ClusterTrainTaskResult& result
     ) override;
 

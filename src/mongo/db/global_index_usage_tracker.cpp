@@ -52,6 +52,7 @@ static const std::string kTTL = "ttl";
 static const std::string kUnique = "unique";
 static const std::string kWildcard = "wildcard";
 static const std::string kVector = "vector";
+static const std::string kSparseVector = "sparseVector";
 
 std::map<std::string, IndexFeatureStats> makeFeatureMap() {
     std::map<std::string, IndexFeatureStats> map;
@@ -71,6 +72,7 @@ std::map<std::string, IndexFeatureStats> makeFeatureMap() {
     map[kUnique];
     map[kWildcard];
     map[kVector];
+    map[kSparseVector];
     return map;
 };
 
@@ -164,6 +166,9 @@ void GlobalIndexUsageTracker::_updateStatsForEachFeature(const IndexFeatures& fe
             break;
         case INDEX_VECTOR:
             update(&_indexFeatureToStats.at(kVector));
+            break;
+        case INDEX_SPARSE_VECTOR:
+            update(&_indexFeatureToStats.at(kSparseVector));
             break;
         default:
             MONGO_UNREACHABLE;

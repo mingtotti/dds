@@ -104,6 +104,8 @@ std::unique_ptr<IndexAccessMethod> IndexAccessMethod::make(
         return std::make_unique<WildcardAccessMethod>(entry, std::move(sortedDataInterface));
     else if (IndexNames::VECTOR == type)
         return std::make_unique<VectorAccessMethod>(entry, std::move(sortedDataInterface));
+    else if (IndexNames::SPARSE_VECTOR == type)
+        return std::make_unique<VectorAccessMethod>(entry, std::move(sortedDataInterface));
     LOGV2(20688,
           "Can't find index for keyPattern {keyPattern}",
           "Can't find index for keyPattern",

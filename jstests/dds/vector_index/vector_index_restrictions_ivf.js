@@ -118,6 +118,18 @@ assert.eq(res.ok, 1);
 expectedData = [{_id: 1}, {_id: 3}, {_id: 2}, {_id: 4}];
 testSearchKnnWithOutSortedID(coll, searchVec, "embeddings", "vector_index", expectedData);
 
+assert.commandFailedWithCode(
+    coll.runCommand("aggregate", {pipeline: [{
+        $vectorSearch: {
+            queryVector: [[NumberInt(1), 0.1], [NumberInt(3), 0.2], [NumberInt(15), 0.3]],
+            path: "embeddings",
+            index: "vector_index",
+            limit: 100,
+        }
+    }], cursor:{}}),
+    14
+);
+
 // check nprobe
 assert.commandFailedWithCode(
 coll.runCommand(

@@ -64,9 +64,9 @@ public:
         return _offsets[slice + 1] - _offsets[slice];
     }
 
-    VectorView getSlice(size_t slice, const VectorView& vec) const {
+    DenseVectorView getSlice(size_t slice, const DenseVectorView& vec) const {
         dassert(slice < _count);
-        return VectorView(
+        return DenseVectorView(
             vec.getType(),
             getSliceSize(slice),
             ((const char*)vec.getRawData()) +

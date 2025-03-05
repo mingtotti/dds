@@ -43,46 +43,37 @@ class VectorView {
 public:
     VectorView()
     : _type(ScalarType::kFloat),
-      _dim(0),
-      _dataSize(0),
-      _data(nullptr) {
+      _data(nullptr),
+      _dataSize(0) {
     }
 
-    VectorView(ScalarType type, size_t dim, void* data)
+    VectorView(ScalarType type, void* data, size_t dataSize)
     : _type(type),
-      _dim(dim),
-      _dataSize(dim * getScalarSize(type)),
-      _data(data) {
+      _data(data),
+      _dataSize(dataSize) {
     }
 
-    VectorView(ScalarType type, size_t dim, const void* data)
+    VectorView(ScalarType type, const void* data, size_t dataSize)
     : _type(type),
-      _dim(dim),
-      _dataSize(dim * getScalarSize(type)),
-      _data(const_cast<void*>(data)) {
+      _data(const_cast<void*>(data)),
+      _dataSize(dataSize) {
     }
 
     VectorView(const VectorView& other)
     : _type(other._type),
-      _dim(other._dim),
-      _dataSize(other._dataSize),
-      _data(other._data) {
+      _data(other._data),
+      _dataSize(other._dataSize) {
     }
 
     VectorView& operator=(const VectorView& other) {
         _type = other._type;
-        _dim = other._dim;
-        _dataSize = other._dataSize;
         _data = other._data;
+        _dataSize = other._dataSize;
         return *this;
     }
 
     inline ScalarType getType() const {
         return _type;
-    }
-
-    inline size_t getDim() const {
-        return _dim;
     }
 
     inline size_t getDataSize() const {
@@ -95,6 +86,158 @@ public:
 
     inline void* getRawData() {
         return _data;
+    }
+
+    void copyRawData(const void* data) {
+        memcpy(_data, data, _dataSize);
+    }
+
+    void setRawData(const void* data) {
+        _data = const_cast<void*>(data);
+    }
+
+protected:
+    VectorView(ScalarType type, size_t dataSize = 0)
+    : _type(type),
+      _data(nullptr),
+      _dataSize(dataSize) {
+    }
+
+protected:
+    ScalarType _type;
+    void* _data;
+    size_t _dataSize;
+};
+
+class Vector : public virtual VectorView {
+public:
+    Vector()
+    : VectorView(),
+      _ownedData(nullptr) {
+    }
+
+    Vector(ScalarType type, size_t dataSize)
+    : VectorView(type, dataSize) {
+      _ownedData = std::make_unique<char[]>(_dataSize);
+      uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
+      _data = _ownedData.get();
+    }
+
+    Vector(const VectorView& other)
+    : VectorView(other.getType(), other.getDataSize()) {
+        _ownedData = std::make_unique<char[]>(_dataSize);
+        uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
+        _data = _ownedData.get();
+        memcpy(_data, other.getRawData(), _dataSize);
+    }
+
+    Vector(const Vector& other)
+    : VectorView(other._type, other._dataSize) {
+        _ownedData = std::make_unique<char[]>(_dataSize);
+        uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
+        _data = _ownedData.get();
+        memcpy(_data, other.getRawData(), _dataSize);
+    }
+
+    Vector(Vector&& other)
+    : VectorView(other._type, other._dataSize) {
+        _ownedData = std::move(other._ownedData);
+        _data = _ownedData.get();
+        other._dataSize = 0;
+        other._data = nullptr;
+    }
+
+    ~Vector() = default;
+
+    Vector& operator=(const VectorView& other) {
+        _type = other.getType();
+        _dataSize = other.getDataSize();
+        _ownedData = std::make_unique<char[]>(_dataSize);
+        uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
+        _data = _ownedData.get();
+        memcpy(_data, other.getRawData(), _dataSize);
+        return *this;
+    }
+
+    Vector& operator=(const Vector& other) {
+        _type = other._type;
+        _dataSize = other._dataSize;
+        _ownedData = std::make_unique<char[]>(_dataSize);
+        uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
+        _data = _ownedData.get();
+        memcpy(_data, other.getRawData(), _dataSize);
+        return *this;
+    }
+
+    Vector& operator=(Vector&& other) {
+        std::swap(_type, other._type);
+        std::swap(_ownedData, other._ownedData);
+        std::swap(_dataSize, other._dataSize);
+        _data = _ownedData.get();
+        other._data = other._ownedData.get();
+        return *this;
+    }
+
+    bool isValid() const {
+        return _data != nullptr;
+    }
+
+    VectorView getVectorView() const {
+        return VectorView(*this);
+    }
+
+protected:
+    void _resize(size_t dataSize) {
+        if (dataSize == _dataSize) {
+            return;
+        }
+        std::unique_ptr<char[]> newData(new char[dataSize]);
+        uassert(ErrorCodes::InternalError, "Failed to allocate vector", newData);
+        if (dataSize > _dataSize) {
+            memcpy(newData.get(), _data, _dataSize);
+            memset(newData.get() + _dataSize, 0, dataSize - _dataSize);
+        } else {
+            memcpy(newData.get(), _data, dataSize);
+        }
+        _ownedData.swap(newData);
+        _data = _ownedData.get();
+        _dataSize = dataSize;
+    }
+
+protected:
+    std::unique_ptr<char[]> _ownedData;
+};
+
+class DenseVectorView : public virtual VectorView {
+public:
+    DenseVectorView()
+    : VectorView(),
+      _dim(0) {
+    }
+
+    DenseVectorView(ScalarType type, size_t dim, void* data)
+    : VectorView(type, data, dim * getScalarSize(type)),
+      _dim(dim) {
+    }
+
+    DenseVectorView(ScalarType type, size_t dim, const void* data)
+    : VectorView(type, data, dim * getScalarSize(type)),
+      _dim(dim) {
+    }
+
+    DenseVectorView(const DenseVectorView& other)
+    : VectorView(other),
+      _dim(other._dim) {
+    }
+
+    DenseVectorView& operator =(const DenseVectorView& other) {
+        (void)VectorView::operator =(other);
+        _dim = other._dim;
+        return *this;
+    }
+
+    inline size_t getDim() const {
+        return _dim;
     }
 
     template<typename T>
@@ -125,14 +268,6 @@ public:
         ((T*)(_data))[index] = value;
     }
 
-    void copyRawData(const void* data) {
-        memcpy(_data, data, _dataSize);
-    }
-
-    void setRawData(const void* data) {
-        _data = const_cast<void*>(data);
-    }
-
 public:
     struct SorterDeserializeSettings {
         size_t _dim;
@@ -143,104 +278,80 @@ public:
         buf.appendBuf(_data, _dataSize);
     }
 
-    static VectorView deserializeForSorter(
+    static DenseVectorView deserializeForSorter(
         BufReader& reader,
         const SorterDeserializeSettings& settings
     ) {
-        VectorView res(settings._type, settings._dim);
+        DenseVectorView res(settings._type, settings._dim);
         res.setRawData(reader.skip(res.getDataSize()));
         return res;
     }
 
 protected:
-    VectorView(ScalarType type, size_t dim)
-    : _type(type),
-      _dim(dim),
-      _dataSize(dim * getScalarSize(type)),
-      _data(nullptr) {
+    DenseVectorView(ScalarType type, size_t dim)
+    : VectorView(type, dim * getScalarSize(type)),
+      _dim(dim) {
     }
 
 protected:
-    ScalarType _type;
     size_t _dim;
-    size_t _dataSize;
-    void* _data;
 };
 
-class Vector : public VectorView {
+class DenseVector : public Vector, public DenseVectorView {
 public:
-    Vector()
+    DenseVector()
     : VectorView(),
-      _ownedData(nullptr) {
+      Vector(),
+      DenseVectorView() {
     }
 
-    Vector(ScalarType type, size_t dim)
-    : VectorView(type, dim) {
-        _ownedData = std::make_unique<char[]>(_dataSize);
-        uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
-        _data = _ownedData.get();
+    DenseVector(ScalarType type, size_t dim)
+    : VectorView(type, dim * getScalarSize(type)),
+      Vector(type, dim * getScalarSize(type)),
+      DenseVectorView(type, dim) {
     }
 
-    Vector(size_t dim)
-    : Vector(ScalarType::kFloat, dim) {
+    DenseVector(const DenseVectorView& other)
+    : VectorView(other),
+      Vector(other),
+      DenseVectorView(other) {
     }
 
-    Vector(const VectorView& other)
-    : VectorView(other.getType(), other.getDim()) {
-        _ownedData = std::make_unique<char[]>(_dataSize);
-        uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
-        _data = _ownedData.get();
-        memcpy(_data, other.getRawData(), _dataSize);
+    DenseVector(const DenseVector& other)
+    : VectorView(other),
+      Vector(other),
+      DenseVectorView(other) {
     }
 
-    Vector(const Vector& other)
-    : VectorView(other.getType(), other.getDim()) {
-        _ownedData = std::make_unique<char[]>(_dataSize);
-        uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
-        _data = _ownedData.get();
-        memcpy(_data, other.getRawData(), _dataSize);
+    DenseVector(DenseVector&& other)
+    : VectorView(std::move(other)),
+      Vector(std::move(other)),
+      DenseVectorView(std::move(other)) {
     }
 
-    Vector(Vector&& other)
-    : VectorView(other._type, other._dim) {
-        _ownedData = std::move(other._ownedData);
-        _data = _ownedData.get();
-        other._dim = 0;
-        other._dataSize = 0;
-        other._data = nullptr;
+    DenseVector(Vector&& other, size_t dim)
+    : VectorView(std::move(other)),
+      Vector(std::move(other)),
+      DenseVectorView(other.getType(), dim) {
     }
 
-    ~Vector() = default;
+    ~DenseVector() = default;
 
-    Vector& operator=(const VectorView& other) {
-        _type = other.getType();
+    DenseVector& operator=(const DenseVectorView& other) {
+        (void)Vector::operator =(other);
         _dim = other.getDim();
-        _dataSize = other.getDataSize();
-        _ownedData = std::make_unique<char[]>(_dataSize);
-        uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
-        _data = _ownedData.get();
-        memcpy(_data, other.getRawData(), _dataSize);
         return *this;
     }
 
-    Vector& operator=(const Vector& other) {
-        _type = other.getType();
-        _dim = other.getDim();
-        _dataSize = other.getDataSize();
-        _ownedData = std::make_unique<char[]>(_dataSize);
-        uassert(ErrorCodes::InternalError, "Failed to allocate vector", _ownedData);
-        _data = _ownedData.get();
-        memcpy(_data, other.getRawData(), _dataSize);
+    DenseVector& operator=(const DenseVector& other) {
+        (void)Vector::operator =(other);
+        _dim = other._dim;
         return *this;
     }
 
-    Vector& operator=(Vector&& other) {
-        std::swap(_type, other._type);
+    DenseVector& operator=(DenseVector&& other) {
+        (void)Vector::operator =(std::move(other));
         std::swap(_dim, other._dim);
-        std::swap(_ownedData, other._ownedData);
-        std::swap(_dataSize, other._dataSize);
-        _data = _ownedData.get();
-        other._data = other._ownedData.get();
         return *this;
     }
 
@@ -262,32 +373,207 @@ public:
         if (dim == _dim) {
             return;
         }
-        size_t newDataSize = dim * getScalarSize(_type);
-        std::unique_ptr<char[]> newData(new char[newDataSize]);
-        uassert(ErrorCodes::InternalError, "Failed to allocate vector", newData);
-        char* dstPtr = newData.get();
-        if (dim > _dim) {
-            memcpy(dstPtr, _data, _dataSize);
-            memset((char*)dstPtr + _dataSize, 0, newDataSize - _dataSize);
-        } else {
-            memcpy(dstPtr, _data, newDataSize);
-        }
-        _ownedData.swap(newData);
+        _resize(dim * getScalarSize(_type));
         _dim = dim;
-        _dataSize = newDataSize;
-        _data = _ownedData.get();
     }
 
-    bool isValid() const {
-        return _data != nullptr;
+    DenseVectorView getDenseVectorView() const {
+        return DenseVectorView(*this);
+    }
+};
+
+class SparseVectorView : public virtual VectorView {
+public:
+    SparseVectorView()
+    : VectorView() {
     }
 
-    VectorView getView() const {
-        return VectorView(*this);
+    SparseVectorView(ScalarType type, void* data)
+    : VectorView(type, data, calcDataSize(type, getNonZeroDim(data))) {
+    }
+
+    SparseVectorView(ScalarType type, const void* data)
+    : VectorView(type, data, calcDataSize(type, getNonZeroDim(data))) {
+    }
+
+    SparseVectorView(const SparseVectorView& other)
+    : VectorView(other) {
+    }
+
+    SparseVectorView(const VectorView& other)
+    : VectorView(other) {
+    }
+
+    SparseVectorView& operator=(const SparseVectorView& other) {
+        (void)VectorView::operator =(other);
+        return *this;
+    }
+
+    inline uint32_t getNonZeroDim() const {
+        return getNonZeroDim(_data);
+    }
+
+    inline uint32_t getMaxDim() const {
+        uint32_t nonZeroDim = getNonZeroDim();
+        if (nonZeroDim > 0) {
+            return *(uint32_t*)(
+                (char*)(_data) +
+                sizeof(uint32_t) +
+                getSparseScalarSize(_type) * (nonZeroDim - 1)
+            );
+        }
+        return 0;
+    }
+
+    inline static uint32_t getNonZeroDim(const void* data) {
+        return data ? *(uint32_t*)(data) : 0;
+    }
+
+    inline static size_t calcDataSize(ScalarType type, uint32_t nonZeroDim) {
+        return sizeof(uint32_t) + nonZeroDim * getSparseScalarSize(type);
+    }
+
+    template<typename T>
+    inline static size_t calcDataSize(uint32_t nonZeroDim) {
+        return sizeof(uint32_t) + nonZeroDim * (sizeof(SparseScalar<T>));
+    }
+
+    inline static size_t calcDataSize(ScalarType type, const void* data) {
+        return sizeof(uint32_t) + getNonZeroDim(data) * getSparseScalarSize(type);
+    }
+
+    template<typename T>
+    inline static size_t calcDataSize(const void* data) {
+        return sizeof(uint32_t) + getNonZeroDim(data) * (sizeof(SparseScalar<T>));
     }
 
 protected:
-    std::unique_ptr<char[]> _ownedData;
+    SparseVectorView(ScalarType type, uint32_t nonZeroDim)
+    : VectorView(type, calcDataSize(type, nonZeroDim)) {
+    }
+
+    template<typename T>
+    inline static SparseScalar<T>* _getSparseDataAs(void* data) {
+        return ((SparseVectorData<T>*)(data))->data;
+    }
+
+    template<typename T>
+    inline static const SparseScalar<T>* _getSparseDataAs(const void* data) {
+        return ((const SparseVectorData<T>*)(data))->data;
+    }
+
+    template<typename T>
+    SparseScalar<T>& _getSparseScalarRefAs(uint32_t index) {
+        return *(_getSparseDataAs<T>(_data) + index);
+    }
+};
+
+class SparseVector : public Vector, public SparseVectorView {
+public:
+    SparseVector()
+    : VectorView(),
+      Vector(),
+      SparseVectorView() {
+    }
+
+    SparseVector(ScalarType type, uint32_t nonZeroDim = 0)
+    : VectorView(type, calcDataSize(type, nonZeroDim)),
+      Vector(type, calcDataSize(type, nonZeroDim)),
+      SparseVectorView(type, nonZeroDim) {
+    }
+
+    SparseVector(const SparseVectorView& other)
+    : VectorView(other),
+      Vector(other),
+      SparseVectorView(other) {
+    }
+
+    SparseVector(const SparseVector& other)
+    : VectorView(other),
+      Vector(other),
+      SparseVectorView(other) {
+    }
+
+    SparseVector(SparseVector&& other)
+    : VectorView(std::move(other)),
+      Vector(std::move(other)),
+      SparseVectorView(std::move(other)) {
+    }
+
+    ~SparseVector() = default;
+
+    SparseVector& operator=(const SparseVectorView& other) {
+        (void)Vector::operator =(other);
+        return *this;
+    }
+
+    SparseVector& operator=(const SparseVector& other) {
+        (void)Vector::operator =(other);
+        return *this;
+    }
+
+    SparseVector& operator=(SparseVector&& other) {
+        (void)Vector::operator =(std::move(other));
+        return *this;
+    }
+
+    SparseVectorView getSparseVectorView() const {
+        return SparseVectorView(*this);
+    }
+
+    template<typename T>
+    void appendScalarAs(ScalarIndexType index, T value) {
+        uint32_t curNonZeroDim = getNonZeroDim();
+        uint32_t newNonZeroDim = curNonZeroDim + 1;
+        size_t newDataSize = calcDataSize<T>(newNonZeroDim);
+        if (newDataSize > _dataSize) {
+            _expand(curNonZeroDim + _kExpandStep);
+        }
+        SparseScalar<T>& ref = _getSparseScalarRefAs<T>(curNonZeroDim);
+        ref.index = index;
+        ref.value = value;
+        _setNonZeroDim(newNonZeroDim);
+    }
+
+    template<typename T>
+    Status doneAppendAs(bool needSort) {
+        uint32_t nonZeroDim = getNonZeroDim();
+        // sort if needed
+        if (needSort) {
+            if (nonZeroDim > 1) {
+                std::sort(_getSparseDataAs<T>(_data),
+                          _getSparseDataAs<T>(_data) + nonZeroDim);
+                for (uint32_t i = 1; i < nonZeroDim; ++i) {
+                    if (_getSparseDataAs<T>(_data)[i - 1].index >=
+                        _getSparseDataAs<T>(_data)[i].index) {
+                        return Status(
+                            ErrorCodes::TypeMismatch,
+                            str::stream()
+                                << "Sparse vector index contains duplicate index "
+                                << _getSparseDataAs<T>(_data)[i].index
+                        );
+                    }
+                }
+            }
+        }
+        // shrink to fit
+        _dataSize = calcDataSize<T>(nonZeroDim);
+        return Status::OK();
+    }
+
+protected:
+    static const uint32_t _kExpandStep = 16;
+
+    void _expand(uint32_t newCapacity) {
+        if (newCapacity == getNonZeroDim()) {
+            return;
+        }
+        _resize(calcDataSize(_type, newCapacity));
+    }
+
+    void _setNonZeroDim(uint32_t nonZeroDim) {
+        *(uint32_t*)(_data) = nonZeroDim;
+    }
 };
 
 } // namespace vector_index

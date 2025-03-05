@@ -211,7 +211,7 @@ types:
         bson_serialization_type: array
         description: "An owned BSONArray"
         cpp_type: "mongo::BSONArray"
-        deserializer: "BSONObj::getOwned"
+        deserializer: "BSONArray::getArrayOwned"
 
     date:
         bson_serialization_type: date

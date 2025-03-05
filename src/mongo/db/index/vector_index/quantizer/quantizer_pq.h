@@ -218,7 +218,7 @@ public:
         }
         size_t i = 0;
         for (std::unique_ptr<Cluster>& cluster : _clusters) {
-            VectorView centroid = cluster->getCentroid(id);
+            DenseVectorView centroid = cluster->getCentroid(id);
             for (size_t j = 0; j < cluster->getDim(); ++j) {
                 centroid.setScalarAs(j, static_cast<float>(data[i++]));
             }
@@ -326,7 +326,7 @@ public:
             if (nullptr == extraInfo) {
                 break;
             }
-            VectorView vec(_type, _dim, extraInfo);
+            DenseVectorView vec(_type, _dim, extraInfo);
             for (size_t i = 0; i < _clusters.size(); ++i) {
                 _clusters[i]->setCentroid(index, _slicer.getSlice(i, vec));
             }
@@ -361,7 +361,9 @@ public:
 
     virtual void getStats(
         OperationContext* opCtx,
-        MutableDocument& res) override {
+        MutableDocument& res,
+        bool diagnostic
+    ) override {
         BSONObjBuilder builder;
         builder.append("segments", static_cast<int>(getM()));
         builder.append("nlist", static_cast<int>(_centroids));
@@ -593,7 +595,7 @@ protected:
         TO_TYPE* toPtr = static_cast<TO_TYPE*>(to);
         for (size_t i = 0; i < _segments; ++i) {
             size_t subDim = _clusters[i]->getDim();
-            VectorView vec(_type, subDim, from_ptr);
+            DenseVectorView vec(_type, subDim, from_ptr);
             auto [idx, _] = _clusters[i]->getNearest(vec);
             toPtr[i] = _calcQuantizedValue(idx);
             from_ptr += subDim;

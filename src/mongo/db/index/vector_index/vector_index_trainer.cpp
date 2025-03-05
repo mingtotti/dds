@@ -128,7 +128,7 @@ FullTrainContext::FullCursorBase::FullCursorBase(
 
 bool FullTrainContext::FullCursor::moveNext() {
     while (auto record = _cursor->next()) {
-        auto vec = _interface.generateVector(
+        auto vec = _interface.generateDenseVectorFromRecord(
             record->data.toBson(), true, _quantizeRecord);
         if (!vec.isOK()) {
             if (vec.getStatus().code() != ErrorCodes::TypeMismatch) {
@@ -178,7 +178,7 @@ bool FullTrainContext::FullRandomCursor::_moveNext() {
                 continue;
             }
             tryCount = 0;
-            auto vec = _interface.generateVector(
+            auto vec = _interface.generateDenseVectorFromRecord(
                 record->data.toBson(), true, _quantizeRecord);
             if (!vec.isOK()) {
                 if (vec.getStatus().code() != ErrorCodes::TypeMismatch) {
@@ -194,7 +194,7 @@ bool FullTrainContext::FullRandomCursor::_moveNext() {
     // try get from samples
     if (!_samples.empty()) {
         const auto& sample = _samples.top();
-        auto vec = _interface.generateVector(
+        auto vec = _interface.generateDenseVectorFromRecord(
             std::get<2>(sample), true, _quantizeRecord);
         if (!vec.isOK()) {
             dassert(vec.getStatus().code() != ErrorCodes::TypeMismatch);
@@ -338,7 +338,7 @@ public:
     }
 };
 
-class TempDataSource : public Sorter<FakeKey, vector_index::VectorView> {
+class TempDataSource : public Sorter<FakeKey, vector_index::DenseVectorView> {
 public:
     TempDataSource(
         StringData dbName,
@@ -351,7 +351,7 @@ public:
 
     virtual void add(
         const FakeKey& key,
-        const vector_index::VectorView& val
+        const vector_index::DenseVectorView& val
     ) override;
 
     virtual Iterator* done() override;
@@ -373,25 +373,25 @@ protected:
 
     class InMemIterator : public Iterator {
     public:
-        InMemIterator(std::vector<vector_index::Vector>& inMemData);
+        InMemIterator(std::vector<vector_index::DenseVector>& inMemData);
         virtual ~InMemIterator() = default;
 
         virtual bool more() override;
-        virtual std::pair<FakeKey, vector_index::VectorView> next() override;
-        virtual const std::pair<FakeKey, vector_index::VectorView>& current() override;
+        virtual std::pair<FakeKey, vector_index::DenseVectorView> next() override;
+        virtual const std::pair<FakeKey, vector_index::DenseVectorView>& current() override;
         virtual void shuffle() override;
         virtual void openSource() override;
         virtual void closeSource() override;
 
     protected:
         size_t _current = 0;
-        std::pair<FakeKey, vector_index::VectorView> _currentData;
-        std::vector<vector_index::Vector>& _inMemData;
+        std::pair<FakeKey, vector_index::DenseVectorView> _currentData;
+        std::vector<vector_index::DenseVector>& _inMemData;
     };
 
-    class FileIterator : public sorter::FileIterator<FakeKey, vector_index::VectorView> {
+    class FileIterator : public sorter::FileIterator<FakeKey, vector_index::DenseVectorView> {
     public:
-        FileIterator(sorter::FileIterator<FakeKey, vector_index::VectorView>& other);
+        FileIterator(sorter::FileIterator<FakeKey, vector_index::DenseVectorView>& other);
         virtual ~FileIterator() = default;
 
         virtual void openSource() override;
@@ -403,8 +403,8 @@ protected:
         virtual ~MergeIterator() = default;
 
         virtual bool more() override;
-        virtual std::pair<FakeKey, vector_index::VectorView> next() override;
-        virtual const std::pair<FakeKey, vector_index::VectorView>& current() override;
+        virtual std::pair<FakeKey, vector_index::DenseVectorView> next() override;
+        virtual const std::pair<FakeKey, vector_index::DenseVectorView>& current() override;
         virtual void shuffle() override;
         virtual void openSource() override;
         virtual void closeSource() override;
@@ -417,11 +417,11 @@ protected:
 protected:
     typedef std::pair<
         typename FakeKey::SorterDeserializeSettings,
-        typename vector_index::VectorView::SorterDeserializeSettings
+        typename vector_index::DenseVectorView::SorterDeserializeSettings
     > Settings;
 
     size_t _inMemUsed = 0;
-    std::vector<vector_index::Vector> _inMemData;
+    std::vector<vector_index::DenseVector> _inMemData;
     Settings _settings;
 };
 
@@ -430,14 +430,14 @@ TempDataSource::TempDataSource(
     size_t dim,
     ScalarType scalarType,
     size_t maxMemoryUsageBytes
-) : Sorter<FakeKey, vector_index::VectorView>(
+) : Sorter<FakeKey, vector_index::DenseVectorView>(
     _makeOptions(maxMemoryUsageBytes, dbName)
 ) {
     _settings.second._dim = dim;
     _settings.second._type = scalarType;
 }
 
-void TempDataSource::add(const FakeKey& key, const vector_index::VectorView& val) {
+void TempDataSource::add(const FakeKey& key, const vector_index::DenseVectorView& val) {
     _inMemData.emplace_back(val);
     _inMemUsed += val.getDataSize();
     if (_inMemUsed > _opts.maxMemoryUsageBytes) {
@@ -470,18 +470,18 @@ void TempDataSource::spill() {
     }
     _shuffle();
 
-    SortedFileWriter<FakeKey, vector_index::VectorView> writer(
+    SortedFileWriter<FakeKey, vector_index::DenseVectorView> writer(
         _opts, _file, _settings
     );
     while (!_inMemData.empty()) {
         const auto& data = _inMemData.back();
-        writer.addAlreadySorted(FakeKey(), vector_index::VectorView(data));
+        writer.addAlreadySorted(FakeKey(), vector_index::DenseVectorView(data));
         _inMemData.pop_back();
     }
 
     Iterator* iteratorPtr = writer.done();
-    sorter::FileIterator<FakeKey, vector_index::VectorView>* fileIterator =
-        dynamic_cast<sorter::FileIterator<FakeKey, vector_index::VectorView>*>(iteratorPtr);
+    sorter::FileIterator<FakeKey, vector_index::DenseVectorView>* fileIterator =
+        dynamic_cast<sorter::FileIterator<FakeKey, vector_index::DenseVectorView>*>(iteratorPtr);
     uassert(ErrorCodes::InternalError, "Failed to allocate file iterator", iteratorPtr);
     Iterator *iter = new FileIterator(*fileIterator);
     delete fileIterator;
@@ -496,7 +496,7 @@ void TempDataSource::_shuffle() {
 }
 
 TempDataSource::InMemIterator::InMemIterator(
-    std::vector<vector_index::Vector>& inMemData
+    std::vector<vector_index::DenseVector>& inMemData
 ) : _current(0),
     _inMemData(inMemData) {
 }
@@ -505,14 +505,14 @@ bool TempDataSource::InMemIterator::more() {
     return _current < _inMemData.size();
 }
 
-std::pair<FakeKey, vector_index::VectorView>
+std::pair<FakeKey, vector_index::DenseVectorView>
 TempDataSource::InMemIterator::next() {
     _currentData.second = _inMemData.at(_current);
     ++_current;
     return _currentData;
 }
 
-const std::pair<FakeKey, vector_index::VectorView>&
+const std::pair<FakeKey, vector_index::DenseVectorView>&
 TempDataSource::InMemIterator::current() {
     return _currentData;
 }
@@ -533,8 +533,8 @@ void TempDataSource::InMemIterator::closeSource() {
 }
 
 TempDataSource::FileIterator::FileIterator(
-    sorter::FileIterator<FakeKey, vector_index::VectorView>& other
-) : sorter::FileIterator<FakeKey, vector_index::VectorView>(
+    sorter::FileIterator<FakeKey, vector_index::DenseVectorView>& other
+) : sorter::FileIterator<FakeKey, vector_index::DenseVectorView>(
     other.getFile(),
     other.getFileStartOffset(),
     other.getFileEndOffset(),
@@ -561,7 +561,7 @@ bool TempDataSource::MergeIterator::more() {
     return _current < _iters.size();
 }
 
-std::pair<FakeKey, vector_index::VectorView>
+std::pair<FakeKey, vector_index::DenseVectorView>
 TempDataSource::MergeIterator::next() {
     auto& iter = _iters.at(_current);
     auto res = iter->next();
@@ -571,7 +571,7 @@ TempDataSource::MergeIterator::next() {
     return res;
 }
 
-const std::pair<FakeKey, vector_index::VectorView>&
+const std::pair<FakeKey, vector_index::DenseVectorView>&
 TempDataSource::MergeIterator::current() {
     return _iters.at(_current)->current();
 }
@@ -665,7 +665,7 @@ protected:
                 auto next = _iter->next();
                 return TrainRecordView(RecordId(), next.second);
             }
-            return TrainRecordView(RecordId(), VectorView());
+            return TrainRecordView(RecordId(), DenseVectorView());
         }
     };
 
@@ -691,7 +691,7 @@ protected:
                 auto next = _iter->next();
                 return TrainRecordView(RecordId(), next.second);
             }
-            return TrainRecordView(RecordId(), VectorView());
+            return TrainRecordView(RecordId(), DenseVectorView());
         }
 
     protected:

@@ -115,15 +115,15 @@ public:
         return (T*)(getRawRow(index));
     }
 
-    VectorView getRowAsVector(size_t index) {
-        return VectorView(_type, _cols, getRawRow(index));
+    DenseVectorView getRowAsVector(size_t index) {
+        return DenseVectorView(_type, _cols, getRawRow(index));
     }
 
-    VectorView getRowAsVector(size_t index) const {
-        return VectorView(_type, _cols, getRawRow(index));
+    DenseVectorView getRowAsVector(size_t index) const {
+        return DenseVectorView(_type, _cols, getRawRow(index));
     }
 
-    void setRowAsVector(size_t index, const VectorView& vector) {
+    void setRowAsVector(size_t index, const DenseVectorView& vector) {
         setRawRow(index, vector.getRawData());
     }
 

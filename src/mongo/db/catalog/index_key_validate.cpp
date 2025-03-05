@@ -696,7 +696,8 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
 
     if (hasVectorSearchDefinitionField) {
         // Index type must be a vector
-        if (indexType != IndexNames::VECTOR) {
+        if (indexType != IndexNames::VECTOR &&
+            indexType != IndexNames::SPARSE_VECTOR) {
             return {ErrorCodes::CannotCreateIndex,
                     str::stream() << "Invalid index specification "
                                   << indexSpec << "; the field '"
@@ -710,6 +711,31 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                                   << indexSpec << "; '"
                                   << IndexDescriptor::kKeyPatternFieldName
                                   << "' should have only one field for vector index"};
+        }
+        if (indexType == IndexNames::SPARSE_VECTOR) {
+            if (vsd.getType() != VectorIndexTypeEnum::HNSW) {
+                return {ErrorCodes::CannotCreateIndex,
+                        str::stream() << "Invalid index specification "
+                                      << indexSpec << "; '"
+                                      << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                      << "' should not have sparse vector for "
+                                      << VectorIndexType_serializer(vsd.getType())
+                                      << " index"};
+            } else if (vsd.getNumDimensions()) {
+                return {ErrorCodes::CannotCreateIndex,
+                        str::stream() << "Invalid index specification "
+                                      << indexSpec << "; '"
+                                      << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                      << "' should not have numDimensions for sparse vector index"};
+            }
+        } else {
+            if (!vsd.getNumDimensions()) {
+                return {ErrorCodes::CannotCreateIndex,
+                        str::stream() << "Invalid index specification "
+                                      << indexSpec << "; '"
+                                      << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                      << "' should have numDimensions for dense vector index"};
+            }
         }
         if (vsd.getHnswOptions()) {
             if (vsd.getType() != VectorIndexTypeEnum::HNSW &&
@@ -763,7 +789,8 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
             if (options.getSegments()) {
                 // check segments
                 int32_t segments = options.getSegments().value();
-                int32_t dim = vsd.getNumDimensions();
+                dassert(vsd.getNumDimensions());
+                int32_t dim = vsd.getNumDimensions().get_value_or(1);
                 if (segments < 0) {
                     return {
                         ErrorCodes::CannotCreateIndex,
@@ -783,7 +810,8 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                 }
             } else {
                 // rewrite product quantize options with segments
-                int32_t dim = vsd.getNumDimensions();
+                dassert(vsd.getNumDimensions());
+                int32_t dim = vsd.getNumDimensions().get_value_or(1);
                 int32_t segments = calcProductQuantizerSegments(dim);
                 PQOptions pqOptions;
                 pqOptions.setSegments(segments);
@@ -793,7 +821,8 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
         } else if (vsd.getType() == VectorIndexTypeEnum::HNSW_PQ8 ||
                    vsd.getType() == VectorIndexTypeEnum::IVF_PQ8) {
             // rewrite product quantize options with segments
-            int32_t dim = vsd.getNumDimensions();
+            dassert(vsd.getNumDimensions());
+            int32_t dim = vsd.getNumDimensions().get_value_or(1);
             int32_t segments = calcProductQuantizerSegments(dim);
             PQOptions pqOptions;
             pqOptions.setSegments(segments);

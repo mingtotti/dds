@@ -52,7 +52,7 @@ void ClusterKMeansTrainer::_endTrainImpl() {
     for (size_t i = 0; i < _cluster.getNumClusters(); ++i) {
         uint64_t count = _result.getCounts().getScalarAs<uint64_t>(i);
         if (count > 0) {
-            VectorView nextCentroid = _nextCentroids.getRowAsVector(i);
+            DenseVectorView nextCentroid = _nextCentroids.getRowAsVector(i);
             const double* adjust = _result.getAdjusts().getRowAs<double>(i);
             switch (nextCentroid.getType()) {
                 case ScalarType::kFloat:
@@ -102,7 +102,7 @@ void ClusterKMeansTrainer::_endTrainImpl() {
 }
 
 void ClusterKMeansTrainer::_trainImpl(
-    const VectorView& vec,
+    const DenseVectorView& vec,
     ClusterTrainTaskResult& result
 ) {
     ClusterKMeansTrainTaskResult& kmeansResult =

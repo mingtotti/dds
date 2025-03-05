@@ -121,7 +121,7 @@ structs:
             numDimensions:
                 description: "The dimension of the search index"
                 type: int
-                optional: false
+                optional: true
                 validator: { gte: 1 }
             similarity:
                 description: "The similarity of vectorSearch."

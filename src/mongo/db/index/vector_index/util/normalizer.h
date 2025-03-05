@@ -43,6 +43,9 @@ public:
     Normalizer(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
     : _dim(dim),
       _normFunc(NormalizeSquare) {
+        if (0 == dim) {
+            _normFunc = NormalizeSquareSparse;
+        } else {
         #if defined(__aarch64__)
             if (support >= VectorHardwareSupport::kAVX512) {
                 if (dim % 16 == 0) {
@@ -112,23 +115,46 @@ public:
                 }
             }
         #endif
+        }
     }
 
     ~Normalizer() = default;
 
-    void normalize(Vector& vector) {
+    void normalize(DenseVector& vector) {
         dassert(vector.getType() == ScalarType::kFloat);
         dassert(vector.getDim() == _dim);
-        normalize(static_cast<float*>(vector.getRawData()));
+        _normalizeDenseVector(static_cast<float*>(vector.getRawData()));
     }
 
-    void normalize(float* vect) {
+    void normalize(SparseVector& vector) {
+        dassert(vector.getType() == ScalarType::kFloat);
+        dassert(_dim == 0);
+        if (vector.getNonZeroDim() > 0) {
+            _normalizeSparseVector(vector.getRawData());
+        }
+    }
+
+protected:
+    void _normalizeDenseVector(float* vect) {
         static const float eps = std::numeric_limits<float>::min() * 2;
         float normSqr = _normFunc(vect, _dim);
         if (normSqr > 0.0 && std::abs(1.0f - normSqr) > eps) {
             float norm = std::sqrt(normSqr);
             for (size_t i = 0; i < _dim; i++) {
                 vect[i] = vect[i] / norm;
+            }
+        }
+    }
+
+    void _normalizeSparseVector(void *vect) {
+        static const float eps = std::numeric_limits<float>::min() * 2;
+        float normSqr = _normFunc(vect, 0);
+        if (normSqr > 0.0 && std::abs(1.0f - normSqr) > eps) {
+            float norm = std::sqrt(normSqr);
+            SparseVectorDataFloat* pVectData =
+                reinterpret_cast<SparseVectorDataFloat*>(vect);
+            for (uint32_t i = 0; i < pVectData->nonZeroDim; i++) {
+                pVectData->data[i].value /= norm;
             }
         }
     }

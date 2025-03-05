@@ -90,17 +90,22 @@ public:
         releaseAllMemory();
     }
 
-    void* allocate(size_t size) {
+    void* allocate(size_t size, bool setZero = false) {
         reserveMemory(size);
         void* ptr = malloc(size);
         if (ptr == nullptr) {
             releaseMemory(size);
             throw VectorIndexAllocError(size, false);
         }
+        if (setZero) {
+            memset(ptr, 0, size);
+        }
         return ptr;
     }
 
-    void* reallocate(void* ptr, size_t oldSize, size_t newSize) {
+    void* reallocate(
+        void* ptr, size_t oldSize, size_t newSize, bool setZero = false
+    ) {
         if (oldSize >= newSize) {
             dassert(false);
             return ptr;
@@ -111,6 +116,9 @@ public:
         if (newPtr == nullptr) {
             releaseMemory(requiredSize);
             throw VectorIndexAllocError(requiredSize, false);
+        }
+        if (setZero) {
+            memset((char*)newPtr + oldSize, 0, requiredSize);
         }
         return newPtr;
     }
@@ -142,7 +150,7 @@ public:
 
 protected:
     VectorIndexMemoryManager& _manager;
-    size_t _reserved{0};
+    std::atomic<size_t> _reserved{0};
 };
 
 }  // namespace vector_index

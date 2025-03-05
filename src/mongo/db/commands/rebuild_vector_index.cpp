@@ -142,6 +142,7 @@ public:
         std::unique_ptr<MultiIndexBlock> indexer = nullptr;
         boost::optional<NamespaceStringOrUUID> collectionUUID;
         std::string rebuildIndexIdent;
+        IndexType indexType;
         // register for rebuild
         {
             AutoGetCollection autoColl(opCtx, nss, MODE_IX);
@@ -160,8 +161,10 @@ public:
             uassert(
                 ErrorCodes::IndexNotFound,
                 str::stream() << "Index " << indexName << " on " << nss.toString() << " is not a vector index",
-                desc->getIndexType() == IndexType::INDEX_VECTOR
+                (desc->getIndexType() == IndexType::INDEX_VECTOR ||
+                    desc->getIndexType() == IndexType::INDEX_SPARSE_VECTOR)
             );
+            indexType = desc->getIndexType();
             if (desc->getEntry() &&
                 desc->getEntry()->accessMethod() &&
                 desc->getEntry()->accessMethod()->isRebuilding()) {
@@ -204,7 +207,7 @@ public:
             uassert(
                 ErrorCodes::IndexNotFound,
                 str::stream() << "Index " << indexName << " on " << nss.toString() << " is not a vector index",
-                desc->getIndexType() == IndexType::INDEX_VECTOR
+                desc->getIndexType() == indexType
             );
             while (true) {
                 rebuildIndexName = indexName + nextRebuildName();

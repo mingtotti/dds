@@ -64,5 +64,35 @@ inline size_t getScalarSize(ScalarType type) {
     return kVectorScalarSize[static_cast<int>(type)];
 }
 
+#pragma pack(1)
+
+typedef uint32_t ScalarIndexType;
+
+template<typename T>
+struct SparseScalar {
+    ScalarIndexType index;
+    T value;
+
+    inline bool operator <(const SparseScalar<T>& other) const {
+        return index < other.index;
+    }
+};
+
+typedef SparseScalar<float> SparseScalarFloat;
+
+template<typename T>
+struct SparseVectorData {
+    uint32_t nonZeroDim;
+    SparseScalar<T> data[0];
+};
+
+typedef SparseVectorData<float> SparseVectorDataFloat;
+
+#pragma pack()
+
+inline size_t getSparseScalarSize(ScalarType type) {
+    return sizeof(ScalarIndexType) + getScalarSize(type);
+}
+
 } // namespace vector_index
 } // namespace mongo

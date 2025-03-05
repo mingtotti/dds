@@ -972,8 +972,12 @@ Status IndexCatalogImpl::_isSpecOk(OperationContext* opCtx,
             };
         }
         // Plugin name is check in validateIndexSpec
-        invariant(pluginName == IndexNames::VECTOR);
-    } else if (pluginName == IndexNames::VECTOR) {
+        invariant(
+            pluginName == IndexNames::VECTOR ||
+            pluginName == IndexNames::SPARSE_VECTOR
+        );
+    } else if (pluginName == IndexNames::VECTOR ||
+               pluginName == IndexNames::SPARSE_VECTOR) {
         return {
             ErrorCodes::CannotCreateIndex,
             "Missing definition of vector index"};

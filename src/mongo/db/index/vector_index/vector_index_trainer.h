@@ -52,14 +52,14 @@ class TrainRecordView {
 public:
     TrainRecordView(
         const RecordId& recordID,
-        const vector_index::Vector& data
+        const vector_index::DenseVector& data
     ) : _recordID(recordID),
         _data(data) {
     }
 
     TrainRecordView(
         const RecordId& recordID,
-        const vector_index::VectorView& data
+        const vector_index::DenseVectorView& data
     ) : _recordID(recordID),
         _data(data) {
     }
@@ -70,13 +70,13 @@ public:
         return _recordID;
     }
 
-    const vector_index::VectorView& getData() const {
+    const vector_index::DenseVectorView& getData() const {
         return _data;
     }
 
 protected:
     const RecordId& _recordID;
-    vector_index::VectorView _data;
+    vector_index::DenseVectorView _data;
 };
 
 class TrainRecord {
@@ -84,7 +84,7 @@ public:
     TrainRecord() = default;
     ~TrainRecord() = default;
 
-    TrainRecord(RecordId&& recordId, vector_index::Vector&& data)
+    TrainRecord(RecordId&& recordId, vector_index::DenseVector&& data)
     : _recordID(std::move(recordId)),
         _data(std::move(data)) {
     }
@@ -98,7 +98,7 @@ public:
         return _recordID;
     }
 
-    const vector_index::VectorView& getData() const {
+    const vector_index::DenseVectorView& getData() const {
         return _data;
     }
 
@@ -110,11 +110,11 @@ public:
         _recordID = recordId;
     }
 
-    void setData(vector_index::Vector&& data) {
+    void setData(vector_index::DenseVector&& data) {
         _data = std::move(data);
     }
 
-    void setData(const vector_index::VectorView& data) {
+    void setData(const vector_index::DenseVectorView& data) {
         _data = data;
     }
 
@@ -124,7 +124,7 @@ public:
 
 protected:
     RecordId _recordID;
-    vector_index::Vector _data;
+    vector_index::DenseVector _data;
 };
 
 // train context

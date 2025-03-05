@@ -44,10 +44,10 @@ structs:
       queryVector:
         description: The query vector.
         optional: false
-        type: array<double>
+        type: array_owned
       path:
-        description: The path on which to search.
-        optional: false
+        description: Deprecated. The path on which to search.
+        optional: true
         type: string
       index:
         description: The index to use.

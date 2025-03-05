@@ -44,6 +44,7 @@ const string IndexNames::HASHED = "hashed";
 const string IndexNames::BTREE = "";
 const string IndexNames::WILDCARD = "wildcard";
 const string IndexNames::VECTOR = "vector";
+const string IndexNames::SPARSE_VECTOR = "sparseVector";
 // We no longer support geo haystack indexes. We use this value to reject creating them.
 const string IndexNames::GEO_HAYSTACK = "geoHaystack";
 
@@ -56,6 +57,7 @@ const StringMap<IndexType> kIndexNameToType = {
     {IndexNames::HASHED, INDEX_HASHED},
     {IndexNames::WILDCARD, INDEX_WILDCARD},
     {IndexNames::VECTOR, INDEX_VECTOR},
+    {IndexNames::SPARSE_VECTOR, INDEX_SPARSE_VECTOR},
 };
 
 // static

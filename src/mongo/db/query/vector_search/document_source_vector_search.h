@@ -104,7 +104,7 @@ private:
     // Get the next record from local vector index.
     GetNextResult doGetNext() final;
 
-    boost::optional<BSONObj> getNext();
+    boost::optional<BSONObj> _getNext();
 
     // If this is an explain of a $vectorSearch at execution-level verbosity, then the explain
     // results are held here. Otherwise, this is an empty object.

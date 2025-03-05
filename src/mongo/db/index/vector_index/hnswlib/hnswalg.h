@@ -19,9 +19,11 @@
 
 namespace hnswlib {
 
+using namespace mongo::vector_index;
+
 typedef unsigned int linklistsizeint;
-typedef mongo::vector_index::VectorIndexAllocError AllocError;
-typedef mongo::vector_index::VectorIndexMemoryContext MemoryContext;
+typedef VectorIndexAllocError AllocError;
+typedef VectorIndexMemoryContext MemoryContext;
 
 class HierarchicalNSW {
  protected:
@@ -71,14 +73,14 @@ class HierarchicalNSW {
             element_size_ = segment_size;
         }
 
-        bool reserve(size_t new_size) {
+        bool reserve(size_t new_size, bool setZero = false) {
             if (new_size <= capacity_) {
                 return true;
             }
             if (nullptr == data_) {
-                return _allocate(new_size);
+                return _allocate(new_size, setZero);
             }
-            return _realloc(new_size);
+            return _realloc(new_size, setZero);
         }
 
         size_t calcMinSize(size_t required_element_size) const {
@@ -129,20 +131,19 @@ class HierarchicalNSW {
         }
 
     protected:
-        bool _allocate(size_t new_size) {
+        bool _allocate(size_t new_size, bool setZero = false) {
             segment_num_ = 0;
             allocated_segment_num_ = 0;
             capacity_ = 0;
             if (new_size > kResizeStep) {
                 size_t seg = new_size >> kResizeStepLog2;
-                data_ = (char**)mem_ctx_.allocate(sizeof(char*) * seg);
+                data_ = (char**)mem_ctx_.allocate(sizeof(char*) * seg, true);
                 if (data_ == nullptr) {
                     return false;
                 }
-                memset(data_, 0, sizeof(char*) * seg);
                 segment_num_ = seg;
                 for (size_t i = 0; i < seg; ++i) {
-                    data_[i] = (char *)mem_ctx_.allocate(element_size_ * kResizeStep);
+                    data_[i] = (char *)mem_ctx_.allocate(element_size_ * kResizeStep, setZero);
                     if (data_[i] == nullptr) {
                         return false;
                     }
@@ -150,13 +151,12 @@ class HierarchicalNSW {
                     capacity_ += kResizeStep;
                 }
             } else {
-                data_ = (char**)mem_ctx_.allocate(sizeof(char*));
+                data_ = (char**)mem_ctx_.allocate(sizeof(char*), true);
                 if (data_ == nullptr) {
                     return false;
                 }
-                memset(data_, 0, sizeof(char*));
                 segment_num_ = 1;
-                data_[0] = (char *)mem_ctx_.allocate(element_size_ * new_size);
+                data_[0] = (char *)mem_ctx_.allocate(element_size_ * new_size, setZero);
                 if (data_[0] == nullptr) {
                     return false;
                 }
@@ -166,10 +166,10 @@ class HierarchicalNSW {
             return true;
         }
 
-        bool _realloc(size_t new_size) {
+        bool _realloc(size_t new_size, bool setZero = false) {
             if (new_size <= kResizeStep) {
                 if (nullptr == data_[0]) {
-                    data_[0] = (char *)mem_ctx_.allocate(element_size_ * new_size);
+                    data_[0] = (char *)mem_ctx_.allocate(element_size_ * new_size, setZero);
                     if (data_[0] == nullptr) {
                         return false;
                     }
@@ -177,7 +177,7 @@ class HierarchicalNSW {
                     capacity_ = new_size;
                 } else {
                     char* new_data = (char *)mem_ctx_.reallocate(
-                        data_[0], element_size_ * capacity_, element_size_ * new_size);
+                        data_[0], element_size_ * capacity_, element_size_ * new_size, setZero);
                     if (new_data == nullptr) {
                         return false;
                     }
@@ -188,7 +188,7 @@ class HierarchicalNSW {
             }
             if (capacity_ < kResizeStep) {
                 if (nullptr == data_[0]) {
-                    data_[0] = (char*)mem_ctx_.allocate(element_size_ * kResizeStep);
+                    data_[0] = (char*)mem_ctx_.allocate(element_size_ * kResizeStep, setZero);
                     if (data_[0] == nullptr) {
                         return false;
                     }
@@ -196,7 +196,7 @@ class HierarchicalNSW {
                     capacity_ = kResizeStep;
                 } else {
                     char* new_data = (char*)mem_ctx_.reallocate(
-                        data_[0], element_size_ * capacity_, element_size_ * kResizeStep);
+                        data_[0], element_size_ * capacity_, element_size_ * kResizeStep, setZero);
                     if (new_data == nullptr) {
                         return false;
                     }
@@ -208,16 +208,15 @@ class HierarchicalNSW {
                 size_t seg = new_size >> kResizeStepLog2;
                 if (seg > segment_num_) {
                     char** new_data = (char**)mem_ctx_.reallocate(
-                        data_, sizeof(char*) * segment_num_, sizeof(char*) * seg);
+                        data_, sizeof(char*) * segment_num_, sizeof(char*) * seg, true);
                     if (new_data == nullptr) {
                         return false;
                     }
-                    memset(new_data + segment_num_, 0, sizeof(char*) * (seg - segment_num_));
                     data_ = new_data;
                     segment_num_ = seg;
                 }
                 for (size_t i = allocated_segment_num_; i < seg; ++i) {
-                    data_[i] = (char*)mem_ctx_.allocate(element_size_ * kResizeStep);
+                    data_[i] = (char*)mem_ctx_.allocate(element_size_ * kResizeStep, setZero);
                     if (data_[i] == nullptr) {
                         return false;
                     }
@@ -237,7 +236,7 @@ class HierarchicalNSW {
     static const uint32_t kStorageV1 = 1;
     static const uint32_t kStorageCurVer = kStorageV1;
 
-    mongo::vector_index::VectorIndexMemoryContext mem_ctx_;
+    VectorIndexMemoryContext mem_ctx_;
     HNSWLabelManager label_manager_;
 
     size_t max_elements_{0};
@@ -276,9 +275,12 @@ class HierarchicalNSW {
     std::vector<uint16_t> element_levels_;  // keeps level of each element
     std::vector<size_t> level_counts_;
 
+    bool sparse_{false};  // whether the vector is sparse
+    std::atomic<size_t> allocated_sparse_memory_{0};
+
     size_t data_size_{0};
 
-    mongo::vector_index::SpaceInterface *space_;
+    SpaceInterface *space_;
 
     std::default_random_engine level_generator_;
     std::default_random_engine update_probability_generator_;
@@ -298,7 +300,8 @@ class HierarchicalNSW {
     std::atomic<tableint> dirty_count_{0};
 
     HierarchicalNSW(
-        mongo::vector_index::SpaceInterface *space,
+        SpaceInterface *space,
+        bool isSparse,
         size_t max_elements,
         size_t M = 16,
         size_t ef_construction = 200,
@@ -311,7 +314,12 @@ class HierarchicalNSW {
         space_ = space;
         allow_replace_deleted_ = allow_replace_deleted;
         num_deleted_ = 0;
-        data_size_ = space->getDataSize();
+        sparse_ = isSparse;
+        if (sparse_) {
+            data_size_ = sizeof(void*);
+        } else {
+            data_size_ = space->getDataSize();
+        }
         if ( M <= 10000 ) {
             M_ = M;
         } else {
@@ -361,10 +369,19 @@ class HierarchicalNSW {
         linkLists_ = nullptr;
         linkLists_capacity_ = 0;
         element_levels_.clear();
+        if (sparse_) {
+            for (tableint i = 0; i < cur_element_count_; i++) {
+                char* res = *(char**)(get_internal_data(i) + data_offset_);
+                if (res) {
+                    free(res);
+                }
+            }
+        }
         data_level0_segments_.clear();
         cur_element_count_ = 0;
         current_version_ = 1;
         dirty_count_ = 0;
+        allocated_sparse_memory_ = 0;
         mem_ctx_.releaseAllMemory();
     }
 
@@ -478,10 +495,26 @@ class HierarchicalNSW {
     }
 
     inline char *getDataByInternalId(tableint internal_id) {
+        if (sparse_) {
+            char* res = *(char**)(get_internal_data(internal_id) + data_offset_);
+            if (res) {
+                return res;
+            }
+            static const uint32_t _empty = 0;
+            return (char*)(&_empty);
+        }
         return (get_internal_data(internal_id) + data_offset_);
     }
 
     inline const char *getDataByInternalId(tableint internal_id) const {
+        if (sparse_) {
+            const char* res = *(const char**)(get_internal_data(internal_id) + data_offset_);
+            if (res) {
+                return res;
+            }
+            static const uint32_t _empty = 0;
+            return (const char*)(&_empty);
+        }
         return (get_internal_data(internal_id) + data_offset_);
     }
 
@@ -513,6 +546,10 @@ class HierarchicalNSW {
 
     size_t getLevel0MemorySize() {
         return max_elements_ * size_data_per_element_;
+    }
+
+    size_t getSparseVectorMemorySize() {
+        return allocated_sparse_memory_;
     }
 
     size_t getLevelCounts(size_t level) {
@@ -558,7 +595,7 @@ class HierarchicalNSW {
     std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst>
     searchBaseLayer(
         tableint ep_id,
-        const mongo::vector_index::VectorView& vector,
+        const VectorView& vector,
         int layer
     ) {
         roaring::Roaring vistedSet;
@@ -677,7 +714,7 @@ class HierarchicalNSW {
     std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst>
     searchBaseLayerST(
         tableint ep_id,
-        const mongo::vector_index::VectorView& vector,
+        const VectorView& vector,
         size_t ef,
         const std::set<tableint>& createdNodeIDSet,
         const std::set<tableint>& deletedNodeIDSet,
@@ -737,7 +774,7 @@ class HierarchicalNSW {
 
 #ifdef USE_SSE
             for (size_t j = 1; j <= size; j++) {
-                _mm_prefetch(get_internal_data(*(data + j)) + data_offset_, _MM_HINT_T0);  ////////////
+                _mm_prefetch(getDataByInternalId(*(data + j)), _MM_HINT_T0);  ////////////
             }
 #endif
 
@@ -884,7 +921,7 @@ class HierarchicalNSW {
     }
 
     tableint mutuallyConnectNewElement(
-        const mongo::vector_index::VectorView& vector,
+        const VectorView& vector,
         tableint cur_c,
         std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst> &top_candidates,
         int level,
@@ -1040,6 +1077,7 @@ class HierarchicalNSW {
         size_links_level0_ = maxM0_ * sizeof(tableint) + sizeof(linklistsizeint);
         size_links_per_element_ = maxM_ * sizeof(tableint) + sizeof(linklistsizeint);
         if (kStorageV0 == storage_format_) {
+            data_offset_ = 0;
             size_vector_per_element_ =
                 data_size_ +
                 sizeof(labeltype) +
@@ -1062,9 +1100,9 @@ class HierarchicalNSW {
             get_level_func_ = getLevelV0;
             set_level_func_ = setLevelV0;
         } else {
+            data_offset_ = sizeof(uint32_t) + sizeof(labeltype);
             size_vector_per_element_ =
-                sizeof(uint32_t) +
-                sizeof(labeltype) +
+                data_offset_ +
                 data_size_;
             links_level0_with_version_size_ =
                 sizeof(tableint) +
@@ -1101,7 +1139,7 @@ class HierarchicalNSW {
 
     void prepareLoadData() {
         size_t max_elements = data_level0_segments_.calcMinSize(cur_element_count_);
-        _allocMemory(max_elements);
+        _allocMemory(max_elements, true);
     }
 
 
@@ -1151,7 +1189,28 @@ class HierarchicalNSW {
 
 
     void loadDataV1(tableint i, const void* data) {
-        memcpy(get_internal_data(i), data, size_vector_per_element_);
+        if (sparse_) {
+            const char* src = (const char*)data;
+            char* ptr = get_internal_data(i);
+            memcpy(ptr, data, data_offset_);
+            src += data_offset_;
+            ptr += data_offset_;
+            uint32_t nonZeroDim = *(uint32_t*)src;
+            if (nonZeroDim > 0) {
+                size_t dataSize = SparseVectorView::calcDataSize(space_->getType(), nonZeroDim);
+                void *dataPtr = mem_ctx_.allocate(dataSize);
+                if (dataPtr == nullptr) {
+                    throw std::runtime_error("Not enough memory for sparse vector");
+                }
+                memcpy(dataPtr, src, dataSize);
+                *(void**)ptr = dataPtr;
+                allocated_sparse_memory_ += dataSize;
+            } else {
+                *(void**)ptr = nullptr;
+            }
+        } else {
+            memcpy(get_internal_data(i), data, size_vector_per_element_);
+        }
     }
 
 
@@ -1310,7 +1369,7 @@ class HierarchicalNSW {
     * If replacement of deleted elements is enabled: replaces previously deleted point if any, updating it with new point
     */
     tableint addPoint(
-        const mongo::vector_index::VectorView& vector,
+        const VectorView& vector,
         labeltype label,
         bool replace_deleted = false,
         bool replace_on_duplicated = false,
@@ -1320,7 +1379,7 @@ class HierarchicalNSW {
     }
 
     tableint _addPoint(
-        const mongo::vector_index::VectorView& vector,
+        const VectorView& vector,
         labeltype label,
         bool replace_deleted = false,
         bool replace_on_duplicated = false,
@@ -1363,7 +1422,7 @@ class HierarchicalNSW {
         return internal_id_replaced;
     }
 
-    bool replacePoint(const mongo::vector_index::VectorView& vector, labeltype label, timestamp created_ts = kInvalidTimestamp) {
+    bool replacePoint(const VectorView& vector, labeltype label, timestamp created_ts = kInvalidTimestamp) {
         // lock all operations with element by label
         std::unique_lock <std::mutex> lock_label(getLabelOpMutex(label));
 
@@ -1381,7 +1440,7 @@ class HierarchicalNSW {
     }
 
     void updatePoint(
-        const mongo::vector_index::VectorView& vector,
+        const VectorView& vector,
         tableint internalId,
         float updateNeighborProbability,
         timestamp created_ts,
@@ -1391,14 +1450,32 @@ class HierarchicalNSW {
         // update the feature vector associated with existing point with new vector
         {
             std::unique_lock <std::mutex> lock(link_list_locks_[internalId]);
+            if (sparse_) {
+                size_t newDataSize = vector.getDataSize();
+                void* sparsePtr = mem_ctx_.allocate(newDataSize);
+                if (sparsePtr == nullptr) {
+                    throw std::runtime_error("Not enough memory for sparse vector");
+                }
+                memcpy(sparsePtr, vector.getRawData(), newDataSize);
+                void* ptr = *(void**)(get_internal_data(internalId) + data_offset_);
+                *(void**)(get_internal_data(internalId) + data_offset_) = sparsePtr;
+                allocated_sparse_memory_ += newDataSize;
+                if (ptr) {
+                    size_t oldDataSize = SparseVectorView::calcDataSize(space_->getType(), ptr);
+                    free(ptr);
+                    mem_ctx_.releaseMemory(oldDataSize);
+                    allocated_sparse_memory_ -= oldDataSize;
+                }
+            } else {
+                memcpy(
+                    getDataByInternalId(internalId),
+                    vector.getRawData(),
+                    data_size_
+                );
+            }
             _setDeletedTS(internalId, deleted_ts);
             _setCreatedTS(internalId, created_ts);
             resetFlag(internalId, flag);
-            memcpy(
-                getDataByInternalId(internalId),
-                vector.getRawData(),
-                data_size_
-            );
         }
 
         int maxLevelCopy = maxlevel_;
@@ -1480,7 +1557,7 @@ class HierarchicalNSW {
 
 
     void repairConnectionsForUpdate(
-        const mongo::vector_index::VectorView& vector,
+        const VectorView& vector,
         tableint entryPointInternalId,
         tableint dataPointInternalId,
         int dataPointLevel,
@@ -1501,12 +1578,11 @@ class HierarchicalNSW {
                     int size = getListCount(data);
                     tableint *datal = (tableint *) (data + 1);
 #ifdef USE_SSE
-                    _mm_prefetch(getDataByInternalId(*datal), _MM_HINT_T0);
+                    for (int i = 0; i < size; ++i) {
+                        _mm_prefetch(getDataByInternalId(*(datal + i)), _MM_HINT_T0);
+                    }
 #endif
-                    for (int i = 0; i < size; i++) {
-#ifdef USE_SSE
-                        _mm_prefetch(getDataByInternalId(*(datal + i + 1)), _MM_HINT_T0);
-#endif
+                    for (int i = 0; i < size; ++i) {
                         tableint cand = datal[i];
                         float d = space_->calcDist(
                             vector.getRawData(),
@@ -1590,7 +1666,7 @@ class HierarchicalNSW {
     };
 
     tableint addPointToLevel(
-        const mongo::vector_index::VectorView& vector,
+        const VectorView& vector,
         labeltype label,
         int level,
         bool replace_on_duplicated,
@@ -1607,11 +1683,27 @@ class HierarchicalNSW {
                 auto search = getLabelLookup().find(label);
                 if (search != getLabelLookup().end()) {
                     tableint existingInternalId = search->second;
-                    bool needUpdate = 0 != memcmp(
-                        getDataByInternalId(existingInternalId),
-                        vector.getRawData(),
-                        data_size_
-                    );
+                    bool needUpdate = false;
+                    if (sparse_) {
+                        SparseVectorView curVector(space_->getType(), getDataByInternalId(existingInternalId));
+                        SparseVectorView inputVector(vector);
+                        if (curVector.getNonZeroDim() == inputVector.getNonZeroDim()) {
+                            size_t dataSize = inputVector.getDataSize();
+                            needUpdate = 0 != memcmp(
+                                curVector.getRawData(),
+                                inputVector.getRawData(),
+                                dataSize
+                            );
+                        } else {
+                            needUpdate = true;
+                        }
+                    } else {
+                        needUpdate = 0 != memcmp(
+                            getDataByInternalId(existingInternalId),
+                            vector.getRawData(),
+                            data_size_
+                        );
+                    }
                     lock_table.unlock();
                     if (needUpdate) {
                         updatePoint(vector, existingInternalId, 1.0, created_ts);
@@ -1649,26 +1741,38 @@ class HierarchicalNSW {
         tableint currObj = enterpoint_node_;
         tableint enterpoint_copy = enterpoint_node_;
 
-        setLevel(cur_c, curlevel);
+        setLevel(cur_c, 0);
         resetFlag(cur_c, flag);
 
         // Initialisation of the data and label
         memcpy(getExternalLabeLp(cur_c), &label, sizeof(labeltype));
-        memcpy(getDataByInternalId(cur_c), vector.getRawData(), data_size_);
-
         // Initialisation of the create_ts and deleted_ts
         memcpy(getCreateTS(cur_c), &created_ts, sizeof(timestamp));
         memcpy(getDeletedTS(cur_c), &deleted_ts, sizeof(timestamp));
         // Initialization of the version
         initLinkVersion(cur_c);
-
         memset(get_linklist0(cur_c), 0, size_links_level0_);
+        if (sparse_) {
+            size_t newDataSize = vector.getDataSize();
+            void** dstPtr = (void**)(get_internal_data(cur_c) + data_offset_);
+            *dstPtr = nullptr;
+            void* sparsePtr = mem_ctx_.allocate(newDataSize);
+            if (sparsePtr == nullptr) {
+                throw std::runtime_error("Not enough memory for sparse vector");
+            }
+            memcpy(sparsePtr, vector.getRawData(), newDataSize);
+            *dstPtr = sparsePtr;
+            allocated_sparse_memory_ += newDataSize;
+        } else {
+            memcpy(getDataByInternalId(cur_c), vector.getRawData(), data_size_);
+        }
+
         if (curlevel) {
-            linkLists_[cur_c] = (char*)mem_ctx_.allocate(size_links_per_element_ * curlevel + 1);
+            linkLists_[cur_c] = (char*)mem_ctx_.allocate(size_links_per_element_ * curlevel + 1, true);
             if (linkLists_[cur_c] == nullptr)
                 throw std::runtime_error("Not enough memory for link list of new node");
-            memset(linkLists_[cur_c], 0, size_links_per_element_ * curlevel + 1);
         }
+        setLevel(cur_c, curlevel);
 
         if ((signed)currObj != -1) {
             if (curlevel < maxlevelcopy) {
@@ -1782,7 +1886,7 @@ class HierarchicalNSW {
 
     std::priority_queue<std::tuple<float, labeltype>>
     searchKnn(
-        const mongo::vector_index::VectorView& vector,
+        const VectorView& vector,
         size_t k,
         const std::set<tableint>& createdNodeIDSet,
         const std::set<tableint>& deletedNodeIDSet,
@@ -1854,7 +1958,7 @@ class HierarchicalNSW {
 
     std::vector<std::pair<float, labeltype >>
     searchStopConditionClosest(
-        const mongo::vector_index::VectorView& vector,
+        const VectorView& vector,
         BaseSearchStopCondition& stop_condition,
         const std::set<tableint>& createdNodeIDSet,
         const std::set<tableint>& deletedNodeIDSet,
@@ -1918,7 +2022,7 @@ class HierarchicalNSW {
 
     std::priority_queue<std::tuple<float, labeltype>>
     searchKnnBF(
-        const mongo::vector_index::VectorView& vector,
+        const VectorView& vector,
         size_t k,
         const std::set<tableint>& createdNodeIDSet,
         const std::set<tableint>& deletedNodeIDSet,
@@ -1984,6 +2088,58 @@ class HierarchicalNSW {
             std::cout << "Min inbound: " << min1 << ", Max inbound:" << max1 << "\n";
         }
         std::cout << "integrity ok, checked " << connections_checked << " connections\n";
+    }
+
+
+    std::vector<size_t>
+    countUnreachableVectors() {
+        std::vector<size_t> result;
+        tableint currObj = enterpoint_node_;
+        std::vector<tableint> start_points;
+        start_points.push_back(currObj);
+        std::vector<bool> visited;
+        for (int level = maxlevel_; level >= 0; level--) {
+            visited = std::vector<bool>(cur_element_count_, false);
+            std::vector<tableint> touched;
+            for (auto start_point : start_points) {
+                if (visited[start_point])
+                    continue;
+                std::queue<tableint> q;
+                q.push(start_point);
+                visited[start_point] = true;
+                if (level > 0)
+                    touched.push_back(start_point);
+                while (!q.empty()) {
+                    tableint j = q.front();
+                    q.pop();
+                    unsigned int* data;
+                    data = (unsigned int*)get_linklist_at_level(j, level);
+                    size_t size = getListCount((linklistsizeint*)data);
+                    tableint* datal = (tableint*)(data + 1);
+                    for (size_t k = 0; k < size; k++) {
+                        tableint cand = datal[k];
+                        if (!visited[cand]) {
+                            visited[cand] = true;
+                            q.push(cand);
+                            if (level > 0)
+                                touched.push_back(cand);
+                        }
+                    }
+                }
+            }
+            start_points = touched;
+
+            size_t count = 0;
+            for (tableint i = 0; i < cur_element_count_; ++i) {
+                if (getLevel(i) >= level) {
+                    if (!visited[i]) {
+                        count++;
+                    }
+                }
+            }
+            result.push_back(count);
+        }
+        return result;
     }
 
 
@@ -2090,7 +2246,16 @@ class HierarchicalNSW {
                 }
             }
         }
-        mongo::vector_index::VectorView vector(space_->getType(), space_->getDim(), curData);
+        VectorView vector;
+        if (sparse_) {
+            SparseVectorView sparse(
+                space_->getType(), curData);
+            vector = sparse;
+        } else {
+            DenseVectorView dense(
+                space_->getType(), space_->getDim(), curData);
+            vector = dense;
+        }
         std::priority_queue<std::pair<float, tableint>, std::vector<std::pair<float, tableint>>, CompareByFirst>
             candidates = searchBaseLayer(currObj, vector, level);
 
@@ -2134,8 +2299,8 @@ class HierarchicalNSW {
     }
 
 protected:
-    void _allocMemory(size_t new_max_elements) {
-        if (!data_level0_segments_.reserve(new_max_elements)) {
+    void _allocMemory(size_t new_max_elements, bool setZero = false) {
+        if (!data_level0_segments_.reserve(new_max_elements, setZero)) {
             throw std::runtime_error("Not enough memory for data level0 segments");
         }
         if (linkLists_capacity_ < new_max_elements) {
@@ -2148,13 +2313,12 @@ protected:
             } else {
                 old_size = sizeof(char*) * linkLists_capacity_;
                 new_size = sizeof(char*) * new_max_elements;
-                new_linkLists = (char**)mem_ctx_.reallocate(linkLists_, old_size, new_size);
+                new_linkLists = (char**)mem_ctx_.reallocate(linkLists_, old_size, new_size, true);
             }
             if (new_linkLists == nullptr) {
                 throw std::runtime_error("Not enough memory for link lists");
             }
             linkLists_ = new_linkLists;
-            memset(linkLists_ + linkLists_capacity_, 0, new_size - old_size);
             linkLists_capacity_ = new_max_elements;
         }
         if (kStorageV0 == storage_format_) {

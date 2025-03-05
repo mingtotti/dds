@@ -60,6 +60,7 @@ public:
     static const char kIndexValGeo2DSphere[];
     static const char kIndexValHashed[];
     static const char kIndexValVector[];
+    static const char kIndexValSparseVector[];
 
     /** Create a new IndexSpec. */
     IndexSpec();

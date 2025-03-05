@@ -30,6 +30,7 @@
 #pragma once
 
 #include "mongo/db/index/vector_index/util/hardware.h"
+#include "mongo/db/index/vector_index/util/scalar.h"
 
 #include <limits>
 #include <math.h>
@@ -90,6 +91,41 @@ NormScalarProductI8(const void* p1, const void* p2, size_t qty) {
     return _normScalarProductResultFix((float)sum, (float)norm1, (float)norm2);
 }
 
+static float
+NormScalarProductSparse(const void* p1, const void* p2, size_t qty) {
+    const SparseVectorDataFloat* pVect1 =
+        reinterpret_cast<const SparseVectorDataFloat*>(p1);
+    const SparseVectorDataFloat* pVect2 =
+        reinterpret_cast<const SparseVectorDataFloat*>(p2);
+    float sum = 0;
+    float norm1 = 0;
+    float norm2 = 0;
+    uint32_t i1 = 0, i2 = 0;
+    while (i1 < pVect1->nonZeroDim && i2 < pVect2->nonZeroDim) {
+        if (pVect1->data[i1].index == pVect2->data[i2].index) {
+            sum += pVect1->data[i1].value * pVect2->data[i2].value;
+            norm1 += pVect1->data[i1].value * pVect1->data[i1].value;
+            norm2 += pVect2->data[i2].value * pVect2->data[i2].value;
+            ++i1;
+            ++i2;
+        } else if (pVect1->data[i1].index < pVect2->data[i2].index) {
+            norm1 += pVect1->data[i1].value * pVect1->data[i1].value;
+            ++i1;
+        } else {
+            norm2 += pVect2->data[i2].value * pVect2->data[i2].value;
+            ++i2;
+        }
+    }
+    while (i1 < pVect1->nonZeroDim) {
+        norm1 += pVect1->data[i1].value * pVect1->data[i1].value;
+        ++i1;
+    }
+    while (i2 < pVect2->nonZeroDim) {
+        norm2 += pVect2->data[i2].value * pVect2->data[i2].value;
+        ++i2;
+    }
+    return _normScalarProductResultFix(sum, norm1, norm2);
+}
 
 // inner product similarity
 
@@ -119,6 +155,28 @@ InnerProductI8(const void* p1, const void* p2, size_t qty) {
         ++pVect2;
     }
     return (float)res;
+}
+
+static float
+InnerProductSparse(const void* p1, const void* p2, size_t qty) {
+    const SparseVectorDataFloat* pVect1 =
+        reinterpret_cast<const SparseVectorDataFloat*>(p1);
+    const SparseVectorDataFloat* pVect2 =
+        reinterpret_cast<const SparseVectorDataFloat*>(p2);
+    float res = 0;
+    uint32_t i1 = 0, i2 = 0;
+    while (i1 < pVect1->nonZeroDim && i2 < pVect2->nonZeroDim) {
+        if (pVect1->data[i1].index == pVect2->data[i2].index) {
+            res += pVect1->data[i1].value * pVect2->data[i2].value;
+            ++i1;
+            ++i2;
+        } else if (pVect1->data[i1].index < pVect2->data[i2].index) {
+            ++i1;
+        } else {
+            ++i2;
+        }
+    }
+    return res;
 }
 
 // l2 similarity
@@ -153,6 +211,40 @@ L2SquareI8(const void* p1, const void* p2, size_t qty) {
     return (float)res;
 }
 
+
+static float
+L2SquareSparse(const void* p1, const void* p2, size_t qty) {
+    const SparseVectorDataFloat* pVect1 =
+        reinterpret_cast<const SparseVectorDataFloat*>(p1);
+    const SparseVectorDataFloat* pVect2 =
+        reinterpret_cast<const SparseVectorDataFloat*>(p2);
+    float res = 0;
+    uint32_t i1 = 0, i2 = 0;
+    while (i1 < pVect1->nonZeroDim && i2 < pVect2->nonZeroDim) {
+        if (pVect1->data[i1].index == pVect2->data[i2].index) {
+            float t = pVect1->data[i1].value - pVect2->data[i2].value;
+            res += t * t;
+            ++i1;
+            ++i2;
+        } else if (pVect1->data[i1].index < pVect2->data[i2].index) {
+            res += pVect1->data[i1].value * pVect1->data[i1].value;
+            ++i1;
+        } else {
+            res += pVect2->data[i2].value * pVect2->data[i2].value;
+            ++i2;
+        }
+    }
+    while (i1 < pVect1->nonZeroDim) {
+        res += pVect1->data[i1].value * pVect1->data[i1].value;
+        ++i1;
+    }
+    while (i2 < pVect2->nonZeroDim) {
+        res += pVect2->data[i2].value * pVect2->data[i2].value;
+        ++i2;
+    }
+    return res;
+}
+
 // normalization
 
 static float
@@ -163,6 +255,17 @@ NormalizeSquare(const void* p, size_t qty) {
     while (pVect < pEnd) {
         res += (*pVect) * (*pVect);
         ++pVect;
+    }
+    return res;
+}
+
+static float
+NormalizeSquareSparse(const void* p, size_t qty) {
+    const SparseVectorDataFloat* pVect =
+        reinterpret_cast<const SparseVectorDataFloat*>(p);
+    float res = 0;
+    for (uint32_t i = 0; i < pVect->nonZeroDim; ++i) {
+        res += pVect->data[i].value * pVect->data[i].value;
     }
     return res;
 }

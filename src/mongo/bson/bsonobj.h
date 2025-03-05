@@ -739,6 +739,10 @@ struct BSONArray : BSONObj {
     // Don't add anything other than forwarding constructors!!!
     BSONArray() : BSONObj() {}
     explicit BSONArray(const BSONObj& obj) : BSONObj(obj) {}
+
+    static BSONArray getArrayOwned(const BSONArray& arr) {
+        return BSONArray(arr.getOwned());
+    }
 };
 
 /**

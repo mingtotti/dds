@@ -158,5 +158,14 @@ public:
     virtual ~CosineSpaceI8() = default;
 };
 
+class CosineSpaceSparse : public CosineSpaceInterface {
+public:
+    CosineSpaceSparse()
+    : CosineSpaceInterface(ScalarType::kFloat, 0, NormScalarProductSparse) {
+    }
+
+    virtual ~CosineSpaceSparse() = default;
+};
+
 } // namespace vector_index
 } // namespace mongo

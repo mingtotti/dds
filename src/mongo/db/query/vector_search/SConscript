@@ -25,6 +25,7 @@ env.Library(
     target='document_source_list_vector_indexes',
     source=[
         'document_source_list_vector_indexes.cpp',
+        'document_source_list_vector_indexes.idl',
     ],
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/db/catalog/collection_query_info',

@@ -145,7 +145,7 @@ protected:
     virtual void _endTrainImpl() override;
 
     virtual void _trainImpl(
-        const VectorView& vec,
+        const DenseVectorView& vec,
         ClusterTrainTaskResult& result
     ) override;
 

@@ -116,10 +116,11 @@ public:
 
     boost::optional<Document> getIndexStats(
         OperationContext* opCtx,
-        const RecordId& catalogId,
+        const NamespaceString& ns,
         const std::string& indexName,
         StringData host,
-        bool addShardName
+        bool addShardName,
+        bool diagnostic
     ) override {
         MONGO_UNREACHABLE;
     }

@@ -155,5 +155,14 @@ public:
     virtual ~L2SquareSpaceI8() = default;
 };
 
+class L2SquareSpaceSparse : public L2SquareSpaceInterface {
+public:
+    L2SquareSpaceSparse()
+    : L2SquareSpaceInterface(ScalarType::kFloat, 0, L2SquareSparse) {
+    }
+
+    virtual ~L2SquareSpaceSparse() = default;
+};
+
 } // namespace vector_index
 } // namespace mongo

@@ -31,7 +31,6 @@
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kQuery
 
 #include "mongo/db/query/vector_search/document_source_vector_search.h"
-#include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
 
 #include <memory>
 
@@ -118,7 +117,7 @@ Value DocumentSourceVectorSearch::serialize(const SerializationOptions& opts) co
     return Value(Document{{kStageName, baseObj}});
 }
 
-boost::optional<BSONObj> DocumentSourceVectorSearch::getNext() {
+boost::optional<BSONObj> DocumentSourceVectorSearch::_getNext() {
     try {
         boost::optional<BSONObj> obj;
         while (_results && !_results->empty() && _collCursor && _searchContext->needFetch()) {
@@ -188,10 +187,11 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
                                 << pExpCtx->ns.toString() << " is not a vector index",
                     vectorAccessMethod);
             if (!_searchContext) {
-                auto definition = vectorAccessMethod->getDefinition();
                 // generate query vector
-                const std::vector<double>& origVec = _request.getQueryVector();
-                auto res = vectorAccessMethod->generateVector(origVec, true, false);
+                auto res = vectorAccessMethod->generateVector(
+                    VectorSearchSpec::kQueryVectorFieldName,
+                    _request.getQueryVector(), true, false
+                );
                 uassert(res.getStatus().code(),
                         str::stream() << "Failed to generate vector from BSON object: "
                                       << res.getStatus().reason(),
@@ -220,7 +220,7 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
             _collCursor = coll->getCursor(pExpCtx->opCtx);
         }
 
-        auto response = getNext();
+        auto response = _getNext();
         if (!response) {
             if (_request.getFilter() &&
                 _results &&

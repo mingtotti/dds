@@ -79,7 +79,7 @@ public:
         return _numData > 0;
     }
 
-    void addData(const VectorView& vec) {
+    void addData(const DenseVectorView& vec) {
         _datas.setRowAsVector(_numData, vec);
         ++_numData;
     }
@@ -149,12 +149,12 @@ public:
         _endTrainImpl();
     }
 
-    void train(const VectorView& vec) {
+    void train(const DenseVectorView& vec) {
         _waitPool();
         _trainImpl(vec, _result);
     }
 
-    void trainParallel(const VectorView& vec) {
+    void trainParallel(const DenseVectorView& vec) {
         _startPool();
         if (!_task) {
             _task = _createTask();
@@ -203,7 +203,7 @@ protected:
     virtual void _startTrainImpl() = 0;
     virtual void _endTrainImpl() = 0;
     virtual void _trainImpl(
-        const VectorView& vec,
+        const DenseVectorView& vec,
         ClusterTrainTaskResult& result
     ) = 0;
 

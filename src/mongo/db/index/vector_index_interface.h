@@ -43,6 +43,7 @@
 #include "mongo/db/index/vector_index/vector_index_trainer.h"
 #include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
 #include "mongo/db/storage/key_string.h"
+#include "mongo/platform/int128.h"
 
 namespace mongo {
 
@@ -247,7 +248,8 @@ public:
     virtual bool isCacheEmpty() const = 0;
     void getStats(
         OperationContext* opCtx,
-        MutableDocument& res
+        MutableDocument& res,
+        bool diagnostic
     );
 
     VectorIndexMetadata getIndexMetadata(
@@ -280,28 +282,86 @@ public:
 
     StatusWith<vector_index::Vector>
     generateVector(
-        const std::vector<double>& vector,
-        bool normalize = true,
-        bool quantize = true
-    ) const;
-    StatusWith<vector_index::Vector>
-    generateVector(
         const BSONObj& doc,
-        const std::string& keyPath,
+        const StringData& keyPath,
         bool normalize = true,
         bool quantize = true
     ) const;
     StatusWith<vector_index::Vector>
     generateVector(
+        const StringData& arrayName,
+        const BSONArray& array,
+        bool normalize = true,
+        bool quantize = true
+    ) const;
+    StatusWith<vector_index::Vector>
+    generateVectorFromRecord(
         const BSONObj& doc,
         bool normalize = true,
         bool quantize = true
     ) const {
         return generateVector(doc, _keyPath, normalize, quantize);
     }
+
+    StatusWith<vector_index::DenseVector>
+    generateDenseVector(
+        const BSONObj& doc,
+        const StringData& keyPath,
+        bool normalize = true,
+        bool quantize = true
+    ) const;
+    StatusWith<vector_index::DenseVector>
+    generateDenseVector(
+        const StringData& arrayName,
+        const BSONArray& array,
+        bool normalize = true,
+        bool quantize = true
+    ) const;
+    StatusWith<vector_index::DenseVector>
+    generateDenseVectorFromRecord(
+        const BSONObj& doc,
+        bool normalize = true,
+        bool quantize = true
+    ) const {
+        return generateDenseVector(doc, _keyPath, normalize, quantize);
+    }
+
+    StatusWith<vector_index::SparseVector>
+    generateSparseVector(
+        const BSONObj& doc,
+        const StringData& keyPath,
+        bool normalize = true,
+        bool quantize = true
+    ) const;
+    StatusWith<vector_index::SparseVector>
+    generateSparseVector(
+        const StringData& arrayName,
+        const BSONArray& array,
+        bool normalize = true,
+        bool quantize = true
+    ) const;
+    StatusWith<vector_index::SparseVector>
+    generateSparseVectorFromRecord(
+        const BSONObj& doc,
+        bool normalize = true,
+        bool quantize = true
+    ) const {
+        return generateSparseVector(doc, _keyPath, normalize, quantize);
+    }
+
     Status checkVector(const BSONObj& doc, const std::string& keyPath) const;
     Status checkVector(const BSONObj& doc) const {
         return checkVector(doc, _keyPath);
+    }
+
+    Status checkDenseVector(const BSONObj& doc, const std::string& keyPath) const;
+    Status checkDenseVector(const BSONObj& doc) const {
+        return checkDenseVector(doc, _keyPath);
+    }
+
+    Status checkSparseVector(const BSONObj& doc, const std::string& keyPath) const;
+    Status checkSparseVector(const BSONObj& doc) const {
+        return checkSparseVector(doc, _keyPath);
     }
 
     const IndexDescriptor* getDescriptor() const { return _entry->descriptor(); }
@@ -481,7 +541,8 @@ protected:
 
     virtual void _getStatsImpl(
         OperationContext* opCtx,
-        MutableDocument& res
+        MutableDocument& res,
+        bool diagnostic
     ) = 0;
 
     virtual boost::optional<VectorIndexClusterMetadata> _getIndexMetadataImpl(
@@ -499,16 +560,69 @@ protected:
         bool firstPass
     ) const = 0;
 
+    class SparseVectorStats {
+    public:
+        SparseVectorStats() = default;
+        ~SparseVectorStats() = default;
+
+        void onInsert(uint32_t dimensions, uint32_t nonZeroCount) {
+            std::unique_lock lock(_mutex);
+            _maxDimensions = std::max(_maxDimensions, dimensions);
+            ++_records;
+            _nonZeroCount += nonZeroCount;
+        }
+
+        void onDelete(uint32_t dimensions, uint32_t nonZeroCount) {
+            std::unique_lock lock(_mutex);
+            --_records;
+            _nonZeroCount -= nonZeroCount;
+        }
+
+        void onUpdate(
+            uint32_t oldDimensions, uint32_t newDimensions,
+            uint32_t oldNonZeroCount, uint32_t newNonZeroCount
+        ) {
+            std::unique_lock lock(_mutex);
+            _maxDimensions = std::max(_maxDimensions, newDimensions);
+            _nonZeroCount += newNonZeroCount;
+            _nonZeroCount -= oldNonZeroCount;
+        }
+
+        void getStats(
+            OperationContext* opCtx,
+            MutableDocument& res,
+            bool diagnostic
+        ) {
+            std::shared_lock lock(_mutex);
+            BSONObjBuilder builder;
+            builder.append("maxDimensions", static_cast<long long>(_maxDimensions));
+            double avgDensity = 0.0;
+            if (_records > 0 && _maxDimensions > 0) {
+                avgDensity = static_cast<double>(_nonZeroCount) / _records / _maxDimensions;
+            }
+            builder.append("avgDensity", avgDensity);
+            res["sparseVectorStats"] = Value(builder.obj());
+        }
+
+    protected:
+        std::shared_mutex _mutex;
+        uint32_t _maxDimensions{0};
+        uint64_t _records{0};
+        uint128_t _nonZeroCount{0};
+    };
+
 protected:
     const IndexCatalogEntry* const _entry;
     const VectorSearchDefinition& _definition;
     std::string _keyPath;
+    IndexType _indexType = IndexType::INDEX_VECTOR;
 
     std::unique_ptr<vector_index::Normalizer> _normalizer;
     std::unique_ptr<vector_index::SpaceInterface> _space;
     std::unique_ptr<vector_index::QuantizerInterface> _quantizer;
 
     bool _metadataReady = false;
+    SparseVectorStats _sparseVectorStats;
 };
 
 }  // namespace mongo

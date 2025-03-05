@@ -55,7 +55,9 @@ public:
     virtual bool needCache() const override {
         return true;
     }
-    virtual void getStats(OperationContext* opCtx, MutableDocument& res) override;
+    virtual void getStats(
+        OperationContext* opCtx, MutableDocument& res, bool diagnostic
+    ) override;
     virtual bool validateExtraKey(
         const KeyString::Value& keyString,
         IndexExtraValidateResult* result,
@@ -85,11 +87,13 @@ public:
 
     StatusWith<vector_index::Vector>
     generateVector(
-        const std::vector<double>& vector,
+        const StringData& arrayName,
+        const BSONArray& array,
         bool normalize = true,
         bool quantize = true
     ) {
-        return _index->generateVector(vector, normalize, quantize);
+        return _index->generateVector(
+            arrayName, array, normalize, quantize);
     }
 
     VectorIndexInterface::SearchResult searchKnn(OperationContext* opCtx,

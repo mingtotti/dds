@@ -37,10 +37,49 @@ for (let vecType of vecTypes) {
     assert(cmdRes.ok === 1, tojson(cmdRes));
 }
 
+var c = assertDropAndRecreateCollection(testDB, testName + "_sparse");
+collections.push(c);
+for(var i=0;i<5;i++) {
+    var data = createSparseVectorData(1000, i * 1000, 1000, 32);
+    assert.commandWorked(c.insert(data));
+}
+var cmdRes = testDB.runCommand({
+    createIndexes: testName + "_sparse",
+    indexes: [{
+        key: {a:"sparseVector"},
+        name: "a",
+        vectorSearchDefinition:{
+            similarity:"cosine",
+            type:"HNSW"
+        }
+    }]
+});
+assert(cmdRes.ok === 1, tojson(cmdRes));
+
+var c = assertDropAndRecreateCollection(testDB, testName + "_sparse_normalize");
+collections.push(c);
+for(var i=0;i<5;i++) {
+    var data = createSparseVectorData(1000, i * 1000, 1000, 32);
+    assert.commandWorked(c.insert(data));
+}
+var cmdRes = testDB.runCommand({
+    createIndexes: testName + "_sparse_normalize",
+    indexes: [{
+        key: {a:"sparseVector"},
+        name: "a",
+        vectorSearchDefinition:{
+            similarity:"cosine",
+            type:"HNSW",
+            normalize: true
+        }
+    }]
+});
+assert(cmdRes.ok === 1, tojson(cmdRes));
+
 var res = testDB.aggregate([
     {$listVectorIndexes:1},
     {$match:{ns: {$regex:"^"+testName+"."+testName+"_"}}}
 ]).toArray();
-assert.eq(res.length, vecTypes.length);
+assert.eq(res.length, collections.length);
 
 }());

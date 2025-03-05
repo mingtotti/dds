@@ -42,7 +42,7 @@ public:
     SpaceInterface(ScalarType type, size_t dim)
     : _type(type),
       _dim(dim),
-      _dataSize(dim * getScalarSize(type)) {
+      _dataSize(dim > 0 ? dim * getScalarSize(type) : 0) {
     }
 
     virtual ~SpaceInterface() = default;
@@ -61,7 +61,7 @@ public:
         return _dim;
     }
 
-    inline float calcDist(const VectorView& vec1, const VectorView& vec2) {
+    inline float calcDist(const DenseVectorView& vec1, const DenseVectorView& vec2) {
         dassert(vec1.getType() == _type);
         dassert(vec2.getType() == _type);
         dassert(vec1.getDim() == _dim);
@@ -73,7 +73,7 @@ public:
         return fixup(_calcDist(pVect1, pVect2));
     }
 
-    inline float calcDistWithoutFixup(const VectorView& vec1, const VectorView& vec2) {
+    inline float calcDistWithoutFixup(const DenseVectorView& vec1, const DenseVectorView& vec2) {
         dassert(vec1.getType() == _type);
         dassert(vec2.getType() == _type);
         dassert(vec1.getDim() == _dim);

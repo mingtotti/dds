@@ -81,20 +81,20 @@ public:
         return _quantizedSize;
     }
 
-    void encode(Vector& vector) const {
+    void encode(DenseVector& vector) const {
         dassert(vector.getType() == _type);
         dassert(vector.getDim() == _dim);
         if (_canEncodeOnSelf()) {
             _encode(vector.getRawData(), vector.getRawData());
             vector.force(_quantizedType, _quantizedDim);
         } else {
-            Vector quantized(_quantizedType, _quantizedDim);
+            DenseVector quantized(_quantizedType, _quantizedDim);
             _encode(vector.getRawData(), quantized.getRawData());
             vector = std::move(quantized);
         }
     }
 
-    void encode(Vector& vector, Vector& quantized) const {
+    void encode(DenseVector& vector, DenseVector& quantized) const {
         dassert(vector.getType() == _type);
         dassert(vector.getDim() == _dim);
         dassert(quantized.getType() == _quantizedType);
@@ -174,7 +174,9 @@ public:
 
     virtual void getStats(
         OperationContext* opCtx,
-        MutableDocument& res) {
+        MutableDocument& res,
+        bool diagnostic
+    ) {
     }
 
     virtual boost::optional<VectorIndexClusterMetadata> getClusterMetadata(

@@ -233,10 +233,11 @@ public:
 
     virtual boost::optional<Document> getIndexStats(
         OperationContext* opCtx,
-        const RecordId& catalogId,
+        const NamespaceString& ns,
         const std::string& indexName,
         StringData host,
-        bool addShardName
+        bool addShardName,
+        bool diagnostic
     ) = 0;
 
     virtual std::list<BSONObj> getIndexSpecs(OperationContext* opCtx,

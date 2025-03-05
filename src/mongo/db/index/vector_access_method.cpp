@@ -307,11 +307,13 @@ void VectorAccessMethod::onBackup(OperationContext* opCtx) {
     SortedDataIndexAccessMethod::onBackup(opCtx);
 }
 
-void VectorAccessMethod::getStats(OperationContext* opCtx, MutableDocument& res) {
+void VectorAccessMethod::getStats(
+    OperationContext* opCtx, MutableDocument& res, bool diagnostic
+) {
     if (_index->isMetadataReady()) {
-        _index->getStats(opCtx, res);
+        _index->getStats(opCtx, res, diagnostic);
     }
-    SortedDataIndexAccessMethod::getStats(opCtx, res);
+    SortedDataIndexAccessMethod::getStats(opCtx, res, diagnostic);
 }
 
 bool VectorAccessMethod::validateExtraKey(
@@ -410,7 +412,7 @@ Status VectorAccessMethod::_onInsert(
     const InsertDeleteOptions& options
 ) {
     if (_index->needCacheConsist()) {
-        auto data = _index->generateVector(doc);
+        auto data = _index->generateVectorFromRecord(doc);
         if (!data.isOK()) {
             auto status = data.getStatus();
             if (status.code() == ErrorCodes::TypeMismatch) {
@@ -450,7 +452,7 @@ Status VectorAccessMethod::_onUpdate(OperationContext* opCtx,
     if (_index->needCacheConsist()) {
         auto status = Status::OK();
         auto oldDocStatus = _index->checkVector(oldDoc);
-        auto newDocVector = _index->generateVector(newDoc);
+        auto newDocVector = _index->generateVectorFromRecord(newDoc);
         if (oldDocStatus.isOK() && newDocVector.isOK()) {
             // Update vector index record
             status = _index->update(
@@ -529,7 +531,7 @@ Status VectorAccessMethod::insertForRebuild(OperationContext* opCtx,
                                             const BSONObj& obj,
                                             const RecordId& loc,
                                             bool replaceOnDuplicated) {
-    auto data = _index->generateVector(obj);
+    auto data = _index->generateVectorFromRecord(obj);
     if (!data.isOK()) {  // Change report error code for create index operation
         auto status = data.getStatus();
         if (status.code() == ErrorCodes::TypeMismatch) {

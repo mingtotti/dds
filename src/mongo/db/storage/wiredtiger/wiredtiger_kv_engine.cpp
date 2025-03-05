@@ -2624,7 +2624,8 @@ std::unique_ptr<SortedDataInterface> WiredTigerKVEngine::getSortedDataInterface(
             opCtx, _uri(ident), ident, desc, WiredTigerUtil::useTableLogging(nss), _readOnly);
     }
     auto keyFormat = (collOptions.clusteredIndex) ? KeyFormat::String : KeyFormat::Long;
-    if (INDEX_VECTOR == desc->getIndexType()) {
+    if (INDEX_VECTOR == desc->getIndexType() ||
+        INDEX_SPARSE_VECTOR == desc->getIndexType()) {
         return std::make_unique<WiredTigerIndexVector>(opCtx,
                                                        _uri(ident),
                                                        ident,

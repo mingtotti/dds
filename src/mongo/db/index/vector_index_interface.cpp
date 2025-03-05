@@ -31,6 +31,7 @@
 
 #include "mongo/db/index/vector_index_interface.h"
 
+#include "mongo/db/bson/dotted_path_support.h"
 #include "mongo/db/catalog/collection.h"
 #include "mongo/db/index/vector_index_gen.h"
 #include "mongo/db/index/vector_index/space/space.h"
@@ -108,9 +109,10 @@ VectorIndexInterface::VectorIndexInterface(const IndexCatalogEntry* entry,
     // key path
     auto keyPattern = _entry->descriptor()->keyPattern();
     _keyPath = keyPattern.firstElementFieldName();
+    _indexType = _entry->descriptor()->getIndexType();
     // parameters
     VectorSimilarityEnum similarity = _definition.getSimilarity();
-    size_t dimensions = _definition.getNumDimensions();
+    size_t dimensions = _definition.getNumDimensions().get_value_or(0);
     // create normalizer
     if (_definition.getNormalize().get_value_or(false)) {
         _normalizer =
@@ -165,6 +167,8 @@ VectorIndexInterface::VectorIndexInterface(const IndexCatalogEntry* entry,
             similarity,
             gExpectedVectorHardwareSupport
         );
+    } else if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+        _space = vector_index::SpaceFactory::createSpaceSparse(similarity);
     } else {
         _space = vector_index::SpaceFactory::createSpaceF32(
             similarity,
@@ -776,11 +780,15 @@ Status VectorIndexInterface::_saveMetadata(
 
 void VectorIndexInterface::getStats(
     OperationContext* opCtx,
-    MutableDocument& res
+    MutableDocument& res,
+    bool diagnostic
 ) {
-    _getStatsImpl(opCtx, res);
+    _getStatsImpl(opCtx, res, diagnostic);
     if (_quantizer) {
-        _quantizer->getStats(opCtx, res);
+        _quantizer->getStats(opCtx, res, diagnostic);
+    }
+    if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+        _sparseVectorStats.getStats(opCtx, res, diagnostic);
     }
 }
 
@@ -874,59 +882,84 @@ bool VectorIndexInterface::validateExtraKey(
 
 StatusWith<vector_index::Vector>
 VectorIndexInterface::generateVector(
-    const std::vector<double>& vector,
+    const BSONObj& doc,
+    const StringData& keyPath,
     bool normalize,
     bool quantize
 ) const {
-    size_t dimensions = _definition.getNumDimensions();
-    if (vector.size() != dimensions) {
-        return {
-            ErrorCodes::InternalError,
-            str::stream()
-                    << "Data in query dimension " << vector.size()
-                    << " is not equal to dimension " << dimensions << " in "
-                    << IndexDescriptor::kVectorSearchDefinitionFieldName
-        };
+    if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+        return generateSparseVector(doc, keyPath, normalize, quantize);
     }
-    vector_index::Vector vec(dimensions);
-    for (size_t i = 0; i < dimensions; ++i) {
-        vec.setScalarAs<float>(i, static_cast<float>(vector[i]));
-    }
-    if (normalize && _normalizer) {
-        _normalizer->normalize(vec);
-    }
-    if (quantize && _quantizer) {
-        _quantizer->encode(vec);
-    }
-    return {std::move(vec)};
+    return generateDenseVector(doc, keyPath, normalize, quantize);
 }
 
 StatusWith<vector_index::Vector>
 VectorIndexInterface::generateVector(
-    const BSONObj& doc,
-    const std::string& keyPath,
+    const StringData& arrayName,
+    const BSONArray& array,
     bool normalize,
     bool quantize
 ) const {
-    BSONElement ele = doc.getField(keyPath);
+    if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+        return generateSparseVector(arrayName, array, normalize, quantize);
+    }
+    return generateDenseVector(arrayName, array, normalize, quantize);
+}
+
+StatusWith<vector_index::DenseVector>
+VectorIndexInterface::generateDenseVector(
+    const BSONObj& doc,
+    const StringData& keyPath,
+    bool normalize,
+    bool quantize
+) const {
+    BSONElement ele = dotted_path_support::extractElementAtPath(doc, keyPath);
     if (ele.eoo()) {
         return {
             ErrorCodes::TypeMismatch,
             str::stream() << "Field " << keyPath << " not found in record"
         };
-    }
-
-    if (ele.type() != BSONType::Array) {
+    } else if (ele.type() != BSONType::Array) {
         return {
             ErrorCodes::TypeMismatch,
             str::stream() << "Field " << keyPath << " is not an array"
         };
     }
+    return generateDenseVector(
+        keyPath, BSONArray(ele.embeddedObject()), normalize, quantize);
+}
 
-    size_t dimensions = _definition.getNumDimensions();
-    vector_index::Vector vec(dimensions);
+StatusWith<vector_index::DenseVector>
+VectorIndexInterface::generateDenseVector(
+    const StringData& arrayName,
+    const BSONArray& array,
+    bool normalize,
+    bool quantize
+) const {
+    dassert(_definition.getNumDimensions());
+    size_t dimensions = _definition.getNumDimensions().get_value_or(1);
+    vector_index::DenseVector vec(vector_index::ScalarType::kFloat, dimensions);
     size_t count = 0;
-    for (auto elem : ele.embeddedObject()) {
+    for (auto elem : array) {
+        if (MONGO_unlikely(kDebugBuild)) {
+            const auto arrayFieldName = elem.fieldNameStringData();
+            std::uint32_t fieldNumber;
+            Status status = NumberParser{}(arrayFieldName, &fieldNumber);
+            if (!status.isOK()) {
+                return {
+                    ErrorCodes::TypeMismatch,
+                    str::stream() << "Field " << arrayFieldName
+                                  << " is not a number"
+                };
+            }
+            if (fieldNumber != count) {
+                return {
+                    ErrorCodes::TypeMismatch,
+                    str::stream() << "Field " << arrayFieldName
+                                  << " is not in order"
+                };
+            }
+        }
         if (!elem.isNumber()) {
             return {
                 ErrorCodes::TypeMismatch,
@@ -943,7 +976,7 @@ VectorIndexInterface::generateVector(
         return {
             ErrorCodes::TypeMismatch,
             str::stream()
-                    << "Data in Field " << keyPath
+                    << "Data in Field " << arrayName
                     << " dimension " << count << " is not equal to dimension "
                     << dimensions << " in "
                     << IndexDescriptor::kVectorSearchDefinitionFieldName
@@ -958,11 +991,166 @@ VectorIndexInterface::generateVector(
     return {std::move(vec)};
 }
 
+StatusWith<vector_index::SparseVector>
+VectorIndexInterface::generateSparseVector(
+    const BSONObj& doc,
+    const StringData& keyPath,
+    bool normalize,
+    bool quantize
+) const {
+    BSONElement ele = dotted_path_support::extractElementAtPath(doc, keyPath);
+    if (ele.eoo()) {
+        return {
+            ErrorCodes::TypeMismatch,
+            str::stream() << "Field " << keyPath << " not found in record"
+        };
+    } else if (ele.type() != BSONType::Array) {
+        return {
+            ErrorCodes::TypeMismatch,
+            str::stream() << "Field " << keyPath << " is not an array"
+        };
+    }
+    return generateSparseVector(
+        keyPath, BSONArray(ele.embeddedObject()), normalize, quantize);
+}
+
+StatusWith<vector_index::SparseVector>
+VectorIndexInterface::generateSparseVector(
+    const StringData& arrayName,
+    const BSONArray& array,
+    bool normalize,
+    bool quantize
+) const {
+    vector_index::SparseVector vec(vector_index::ScalarType::kFloat);
+    size_t count = 0;
+    uint32_t lastIndex = 0;
+    bool needSort = false;
+    for (auto elem : array) {
+        if (MONGO_unlikely(kDebugBuild)) {
+            const auto arrayFieldName = elem.fieldNameStringData();
+            std::uint32_t fieldNumber;
+            Status status = NumberParser{}(arrayFieldName, &fieldNumber);
+            if (!status.isOK()) {
+                return {
+                    ErrorCodes::TypeMismatch,
+                    str::stream() << "Field " << arrayFieldName
+                                  << " is not a number"
+                };
+            }
+            if (fieldNumber != count) {
+                return {
+                    ErrorCodes::TypeMismatch,
+                    str::stream() << "Field " << arrayFieldName
+                                  << " is not in order"
+                };
+            }
+        }
+        if (elem.type() != BSONType::Array) {
+            return {
+                ErrorCodes::TypeMismatch,
+                str::stream()
+                    << "sub element of sparse vector " << count << " "
+                    << elem << " is not an array"
+            };
+        }
+        uint32_t valueIndex = 0;
+        float value = 0.0;
+        BSONObjIterator iter(elem.embeddedObject());
+        if (iter.more()) {
+            BSONElement indexElem = iter.next();
+            if (indexElem.type() == BSONType::NumberInt) {
+                auto intValue = indexElem._numberInt();
+                if (intValue < 0) {
+                    return {
+                        ErrorCodes::TypeMismatch,
+                        str::stream()
+                            << "sparse vector " << count << " index "
+                            << indexElem << " should be greater than 0"
+                    };
+                }
+                valueIndex = static_cast<uint32_t>(indexElem._numberInt());
+            } else if (indexElem.type() == BSONType::NumberLong) {
+                auto longValue = indexElem._numberLong();
+                if (longValue < 0) {
+                    return {
+                        ErrorCodes::TypeMismatch,
+                        str::stream()
+                            << "sparse vector " << count << " index "
+                            << indexElem << " should be greater than 0"
+                    };
+                } else if (longValue > std::numeric_limits<uint32_t>::max()) {
+                    return {
+                        ErrorCodes::TypeMismatch,
+                        str::stream()
+                            << "sparse vector " << count << " index "
+                            << indexElem << " is out of range"
+                    };
+                }
+                valueIndex = static_cast<uint32_t>(indexElem._numberLong());
+            } else {
+                return {
+                    ErrorCodes::TypeMismatch,
+                    str::stream() << "sparse vector " << count << " index " <<
+                        indexElem << " is not a number integer"
+                };
+            }
+        } else {
+            return {
+                ErrorCodes::TypeMismatch,
+                str::stream() << "sparse vector" << count << " index is not found"
+            };
+        }
+        if (iter.more()) {
+            BSONElement valueElem = iter.next();
+            if (!valueElem.isNumber()) {
+                return {
+                    ErrorCodes::TypeMismatch,
+                    str::stream() << "sparse vector " << count << " value " <<
+                        valueElem << " is not a number"
+                };
+            }
+            value = static_cast<float>(valueElem.numberDouble());
+        } else {
+            return {
+                ErrorCodes::TypeMismatch,
+                str::stream() << "sparse vector " << count << " value is not found"
+            };
+        }
+        if (!needSort) {
+            if (count > 0 && valueIndex <= lastIndex) {
+                needSort = true;
+            } else {
+                lastIndex = valueIndex;
+            }
+        }
+        vec.appendScalarAs<float>(valueIndex, value);
+        ++count;
+    }
+    auto status = vec.doneAppendAs<float>(needSort);
+    if (!status.isOK()) {
+        return status;
+    }
+    if (normalize && _normalizer) {
+        _normalizer->normalize(vec);
+    }
+    return {std::move(vec)};
+}
+
 Status VectorIndexInterface::checkVector(
     const BSONObj& doc,
     const std::string& keyPath
 ) const {
-    BSONElement ele = doc.getField(keyPath);
+    if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+        return checkSparseVector(doc, keyPath);
+    }
+    return checkDenseVector(doc, keyPath);
+}
+
+Status VectorIndexInterface::checkDenseVector(
+    const BSONObj& doc,
+    const std::string& keyPath
+) const {
+    BSONElement ele = dotted_path_support::extractElementAtPath(doc, keyPath);
     if (ele.eoo()) {
         return {
             ErrorCodes::TypeMismatch,
@@ -996,6 +1184,89 @@ Status VectorIndexInterface::checkVector(
                     << _definition.getNumDimensions() << " in "
                     << IndexDescriptor::kVectorSearchDefinitionFieldName
         };
+    }
+    return Status::OK();
+}
+
+Status VectorIndexInterface::checkSparseVector(
+    const BSONObj& doc,
+    const std::string& keyPath
+) const {
+    BSONElement ele = dotted_path_support::extractElementAtPath(doc, keyPath);
+    if (ele.eoo()) {
+        return {
+            ErrorCodes::TypeMismatch,
+            str::stream() << "Field " << keyPath << " not found in record"
+        };
+    }
+
+    if (ele.type() != BSONType::Array) {
+        return {
+            ErrorCodes::TypeMismatch,
+            str::stream() << "Field " << keyPath << " is not an array"
+        };
+    }
+
+    int32_t count = 0;
+    for (auto elem : ele.embeddedObject()) {
+        BSONObjIterator iter(elem.embeddedObject());
+        if (iter.more()) {
+            BSONElement indexElem = iter.next();
+            if (indexElem.type() == BSONType::NumberInt) {
+                auto intValue = indexElem._numberInt();
+                if (intValue < 0) {
+                    return {
+                        ErrorCodes::TypeMismatch,
+                        str::stream()
+                            << "sparse vector " << count << " index "
+                            << indexElem << " should be greater than 0"
+                    };
+                }
+            } else if (indexElem.type() == BSONType::NumberLong) {
+                auto longValue = indexElem._numberLong();
+                if (longValue < 0) {
+                    return {
+                        ErrorCodes::TypeMismatch,
+                        str::stream()
+                            << "sparse vector " << count << " index "
+                            << indexElem << " should be greater than 0"
+                    };
+                } else if (longValue > std::numeric_limits<uint32_t>::max()) {
+                    return {
+                        ErrorCodes::TypeMismatch,
+                        str::stream()
+                            << "sparse vector " << count << " index "
+                            << indexElem << " is out of range"
+                    };
+                }
+            } else {
+                return {
+                    ErrorCodes::TypeMismatch,
+                    str::stream() << "sparse vector " << count << " index " <<
+                        indexElem << " is not a number integer"
+                };
+            }
+        } else {
+            return {
+                ErrorCodes::TypeMismatch,
+                str::stream() << "sub element " << count << " index is not found"
+            };
+        }
+        if (iter.more()) {
+            BSONElement valueElem = iter.next();
+            if (!valueElem.isNumber()) {
+                return {
+                    ErrorCodes::TypeMismatch,
+                    str::stream() << "sub element " << count << " value " <<
+                        valueElem << " is not a number"
+                };
+            }
+        } else {
+            return {
+                ErrorCodes::TypeMismatch,
+                str::stream() << "sub element " << count << " value is not found"
+            };
+        }
     }
     return Status::OK();
 }

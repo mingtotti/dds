@@ -200,7 +200,8 @@ protected:
 
     virtual void _getStatsImpl(
         OperationContext* opCtx,
-        MutableDocument& res
+        MutableDocument& res,
+        bool diagnostic
     ) override;
 
     virtual boost::optional<VectorIndexClusterMetadata> _getIndexMetadataImpl(
@@ -235,6 +236,13 @@ protected:
     ) const;
 
     bool _validateExtraKeyVectorV1(
+        const KeyString::Value& keyString,
+        hnswlib::tableint nodeID,
+        IndexExtraValidateResult* result,
+        bool firstPass
+    ) const;
+
+    bool _validateExtraKeySparseVectorV1(
         const KeyString::Value& keyString,
         hnswlib::tableint nodeID,
         IndexExtraValidateResult* result,
@@ -543,7 +551,8 @@ protected:
     void _buildIndexStats(
         BSONObjBuilder& builder,
         std::unique_ptr<HNSWIndex>& index,
-        boost::optional<DurationContext>& durationContextSnapshot
+        boost::optional<DurationContext>& durationContextSnapshot,
+        bool diagnostic
     );
 
 protected:

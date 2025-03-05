@@ -66,7 +66,7 @@ void SlicedClusterKMeansTrainer::_endTrainImpl() {
         for (size_t j = 0; j < cluster->getNumClusters(); ++j) {
             uint64_t count = countVec.getScalarAs<uint64_t>(j);
             if (count > 0) {
-                VectorView nextCentroid = _nextCentroids.getRowAsVector(j);
+                DenseVectorView nextCentroid = _nextCentroids.getRowAsVector(j);
                 const double* adjust =
                     _slicer.getSlice(
                         i,
@@ -142,7 +142,7 @@ void SlicedClusterKMeansTrainer::_endTrainImpl() {
 }
 
 void SlicedClusterKMeansTrainer::_trainImpl(
-    const VectorView& vec,
+    const DenseVectorView& vec,
     ClusterTrainTaskResult& result
 ) {
     SlicedClusterKMeansTrainTaskResult& kmeansResult =
@@ -152,9 +152,9 @@ void SlicedClusterKMeansTrainer::_trainImpl(
         if (clusterPtr->isReady()) {
             continue;
         }
-        VectorView newVec = _slicer.getSlice(i, vec);
+        DenseVectorView newVec = _slicer.getSlice(i, vec);
         auto [nearest, dist] = clusterPtr->getNearest(newVec);
-        VectorView adjustVec = _slicer.getSlice(i, kmeansResult.getAdjusts().getRowAsVector(nearest));
+        DenseVectorView adjustVec = _slicer.getSlice(i, kmeansResult.getAdjusts().getRowAsVector(nearest));
         switch (newVec.getType()) {
             case ScalarType::kFloat:
                 for (size_t j = 0; j < clusterPtr->getDim(); ++j) {
@@ -191,8 +191,8 @@ void SlicedClusterKMeansTrainer::_advanceCentroids() {
             continue;
         }
         for (size_t j = 0; j < clusterPtr->getNumClusters(); ++j) {
-            VectorView vec = _nextCentroids.getRowAsVector(j);
-            VectorView newVec = _slicer.getSlice(i, vec);
+            DenseVectorView vec = _nextCentroids.getRowAsVector(j);
+            DenseVectorView newVec = _slicer.getSlice(i, vec);
             clusterPtr->setCentroid(j, newVec);
         }
     }

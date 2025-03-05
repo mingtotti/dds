@@ -155,5 +155,14 @@ public:
     virtual ~InnerProductSpaceI8() = default;
 };
 
+class InnerProductSpaceSparse : public InnerProductSpaceInterface {
+public:
+    InnerProductSpaceSparse()
+    : InnerProductSpaceInterface(ScalarType::kFloat, 0, InnerProductSparse) {
+    }
+
+    virtual ~InnerProductSpaceSparse() = default;
+};
+
 } // namespace vector_index
 } // namespace mongo

@@ -286,7 +286,7 @@ res = db.runCommand({
         }
     }]
 });
-assert.eq(res.code, 40414);
+assert.eq(res.code, 67);
 
 // invalid m
 res = db.runCommand({
@@ -534,4 +534,17 @@ listRes = listVectorIndexStats(coll, "vector_index");
 hnswStats = listRes[0]['hnswStats'];
 assert.eq(hnswStats['totalRecords'], 11);
 assert.eq(hnswStats['markedDeletedRecords'], 5);
+
+assert.commandFailedWithCode(
+    coll.runCommand("aggregate", {pipeline: [{
+        $vectorSearch: {
+            queryVector: [[NumberInt(1), 0.1], [NumberInt(3), 0.2], [NumberInt(15), 0.3]],
+            path: "embeddings",
+            index: "vector_index",
+            limit: 100,
+        }
+    }], cursor:{}}),
+    14
+);
+
 }());

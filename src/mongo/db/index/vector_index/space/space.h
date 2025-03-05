@@ -108,6 +108,29 @@ public:
         }
         return nullptr;
     }
+
+    static std::unique_ptr<vector_index::SpaceInterface>
+    createSpaceSparse(
+        VectorSimilarityEnum similarity
+    ) {
+        std::unique_ptr<vector_index::SpaceInterface> space;
+        switch (similarity) {
+        case VectorSimilarityEnum::EUCLIDEAN:
+            space = std::make_unique<vector_index::L2SquareSpaceSparse>();
+            break;
+        case VectorSimilarityEnum::COSINE:
+            space = std::make_unique<vector_index::CosineSpaceSparse>();
+            break;
+        case VectorSimilarityEnum::DOT_PRODUCT:
+            space = std::make_unique<vector_index::InnerProductSpaceSparse>();
+            break;
+        default:
+            uassert(ErrorCodes::InternalError, "unknown similarity function", false);
+            break;
+        }
+        return space;
+    }
+
 };
 
 } // namespace vector_index

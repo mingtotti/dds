@@ -139,7 +139,7 @@ public:
         return _centroids.getRawRow(index);
     }
 
-    VectorView getCentroid(size_t index) {
+    DenseVectorView getCentroid(size_t index) {
         return _centroids.getRowAsVector(index);
     }
 
@@ -147,7 +147,7 @@ public:
         _centroids.setRawRow(index, centroid);
     }
 
-    void setCentroid(size_t index, const VectorView& vector) {
+    void setCentroid(size_t index, const DenseVectorView& vector) {
         _centroids.setRowAsVector(index, vector);
     }
 
@@ -173,7 +173,7 @@ public:
         _centroids.copy(centroids);
     }
 
-    std::pair<int32_t, float> getNearest(const VectorView& vec) {
+    std::pair<int32_t, float> getNearest(const DenseVectorView& vec) {
         dassert(vec.getType() == _space->getType());
         dassert(vec.getDim() == _space->getDim());
         int32_t nearest = 0;
@@ -188,7 +188,7 @@ public:
         return std::make_pair(nearest, minDist);
     }
 
-    std::vector<std::pair<int32_t, float>> getClustersByDist(const VectorView& vec) {
+    std::vector<std::pair<int32_t, float>> getClustersByDist(const DenseVectorView& vec) {
         dassert(vec.getType() == _space->getType());
         dassert(vec.getDim() == _space->getDim());
         std::vector<std::pair<int32_t, float>> result;

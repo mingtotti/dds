@@ -273,10 +273,22 @@ Status VectorIndexHNSW::insert(
         invariant(change);
         change->addCreatedNodeID(_entry, nodeID);
     }
-
     auto res = _insertVectorToDisk(opCtx, loc, nodeID, interface);
     if (!res.isOK()) {
         return res;
+    }
+    if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+        vector_index::SparseVectorView sparseView(vec);
+        uint32_t maxDim = sparseView.getMaxDim();
+        uint32_t nonZeroDim = sparseView.getNonZeroDim();
+        _sparseVectorStats.onInsert(maxDim, nonZeroDim);
+        if (isRUActive) {
+            opCtx->recoveryUnit()->onRollback(
+                [this, maxDim, nonZeroDim]() {
+                    _sparseVectorStats.onDelete(maxDim, nonZeroDim);
+                }
+            );
+        }
     }
 
     if (MONGO_unlikely(afterInsertHNSWVectorIndex.shouldFail())) {
@@ -305,6 +317,12 @@ Status VectorIndexHNSW::insertForRebuild(
     auto res = _insertVectorToDisk(opCtx, loc, nodeID, interface);
     if (!res.isOK()) {
         return res;
+    }
+    if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+        vector_index::SparseVectorView sparseView(vec);
+        uint32_t maxDim = sparseView.getMaxDim();
+        uint32_t nonZeroDim = sparseView.getNonZeroDim();
+        _sparseVectorStats.onInsert(maxDim, nonZeroDim);
     }
     return Status::OK();
 }
@@ -405,6 +423,20 @@ void VectorIndexHNSW::remove(
     if (!status.isOK()) {
         return;
     }
+    if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+        vector_index::SparseVectorView sparseView(
+            _space->getType(), _index->getDataByInternalId(nodeID));
+        uint32_t maxDim = sparseView.getMaxDim();
+        uint32_t nonZeroDim = sparseView.getNonZeroDim();
+        _sparseVectorStats.onDelete(maxDim, nonZeroDim);
+        if (isRUActive) {
+            opCtx->recoveryUnit()->onRollback(
+                [this, maxDim, nonZeroDim]() {
+                    _sparseVectorStats.onInsert(maxDim, nonZeroDim);
+                }
+            );
+        }
+    }
     ++_innerVersion;
     if (MONGO_unlikely(afterRemoveHNSWVectorIndex.shouldFail())) {
         uassert(ErrorCodes::InternalError,
@@ -426,12 +458,19 @@ Status VectorIndexHNSW::update(
     bool isRUActive = opCtx->recoveryUnit()->isActive();
     hnswlib::timestamp createdTS = isRUActive ? hnswlib::kInvalidTimestamp : hnswlib::kMinTimestamp;
     hnswlib::timestamp deletedTS = isRUActive ? hnswlib::kInvalidTimestamp : hnswlib::kMinTimestamp;
+    uint32_t oldMaxDim = 0, oldNonZeroDim = 0;
     std::shared_lock<std::shared_mutex> sLock(_writeLock);
     while (true) {
         try {
             deletedNodeID = _index->getLabelManager().getInternalId(loc.getLong());
-            if (isRUActive &&
-                createdIDSet.count(deletedNodeID) > 0) {
+            if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+                vector_index::SparseVectorView sparseView(
+                    _space->getType(),
+                    _index->getDataByInternalId(deletedNodeID));
+                oldMaxDim = sparseView.getMaxDim();
+                oldNonZeroDim = sparseView.getNonZeroDim();
+            }
+            if (isRUActive && createdIDSet.count(deletedNodeID) > 0) {
                 // node is created by current recovery unit
                 if (_index->replacePoint(vector_index::VectorView(vec), loc.getLong())) {
                     inplaceUpdate = true;
@@ -484,6 +523,21 @@ Status VectorIndexHNSW::update(
             return status;
         }
     }
+    if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+        vector_index::SparseVectorView sparseView(vec);
+        uint32_t newMaxDim = sparseView.getMaxDim();
+        uint32_t newNonZeroDim = sparseView.getNonZeroDim();
+        _sparseVectorStats.onUpdate(
+            oldMaxDim, newMaxDim, oldNonZeroDim, newNonZeroDim);
+        if (isRUActive) {
+            opCtx->recoveryUnit()->onRollback(
+                [this, oldMaxDim, newMaxDim, oldNonZeroDim, newNonZeroDim]() {
+                    _sparseVectorStats.onUpdate(
+                        newMaxDim, oldMaxDim, newNonZeroDim, oldNonZeroDim);
+                }
+            );
+        }
+    }
     ++_innerVersion;
     if (MONGO_unlikely(afterUpdateHNSWVectorIndex.shouldFail())) {
         return Status(ErrorCodes::InternalError,
@@ -498,15 +552,22 @@ VectorIndexHNSW::createSearchContext(
     const VectorSearchSpec& request,
     long long limit
 ) {
+    std::unique_ptr<VectorSearchContext> res;
     if (_quantizer) {
-        _quantizer->encode(query);
+        dassert(_indexType == IndexType::INDEX_VECTOR);
+        dassert(_definition.getNumDimensions());
+        vector_index::DenseVector denseQuery(
+            std::move(query), _definition.getNumDimensions().get_value_or(1));
+        _quantizer->encode(denseQuery);
+        res = std::make_unique<VectorSearchContextHNSW>(
+            std::move(denseQuery), request, limit);
+    } else {
+        res = std::make_unique<VectorSearchContextHNSW>(
+            std::move(query), request, limit);
     }
-    std::unique_ptr<VectorSearchContext> res(
-        new VectorSearchContextHNSW(std::move(query), request, limit)
-    );
     uassert(ErrorCodes::InternalError,
-            str::stream() << "Out of memory while creating HNSW search context",
-            res);
+        str::stream() << "Out of memory while creating HNSW search context",
+        res);
     return res;
 }
 
@@ -830,13 +891,14 @@ bool VectorIndexHNSW::isCacheEmpty() const {
 
 void VectorIndexHNSW::_getStatsImpl(
     OperationContext* opCtx,
-    MutableDocument& res
+    MutableDocument& res,
+    bool diagnostic
 ) {
     auto durationContextSnapshot = _getDurationContextSnapshot();
     std::shared_lock<std::shared_mutex> lockRead(_readLock);
     try {
         BSONObjBuilder builder;
-        _buildIndexStats(builder, _index, durationContextSnapshot);
+        _buildIndexStats(builder, _index, durationContextSnapshot, diagnostic);
         res["hnswStats"] = Value(builder.obj());
     } catch (std::exception &e) {
         LOGV2_ERROR(5000003,
@@ -925,6 +987,14 @@ bool VectorIndexHNSW::_validateExtraKeyV0(
                    "status"_attr = resLL.getStatus());
         return false;
     }
+    if (!reader.atEof()) {
+        LOGV2_INFO(7000339,
+                   "Invalid extra data for HNSW index, unexpected extra data",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
+                   "keyString"_attr = keyString.toString());
+        return false;
+    }
     return true;
 }
 
@@ -966,6 +1036,9 @@ bool VectorIndexHNSW::_validateExtraKeyV1(
     }
     switch (keyPrefix) {
         case kVectorPrefixKey: {
+            if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+                return _validateExtraKeySparseVectorV1(keyString, id, result, firstPass);
+            }
             return _validateExtraKeyVectorV1(keyString, id, result, firstPass);
         }
         case kLinksPrefixKey: {
@@ -984,6 +1057,7 @@ bool VectorIndexHNSW::_validateExtraKeyVectorV1(
     IndexExtraValidateResult* result,
     bool firstPass
 ) const {
+    invariant(_indexType == IndexType::INDEX_VECTOR);
     invariant(_index->storage_format_ == HNSWIndex::kStorageV1);
 
     // get data
@@ -998,6 +1072,71 @@ bool VectorIndexHNSW::_validateExtraKeyVectorV1(
                    "storageFormat"_attr = _index->storage_format_,
                    "keyString"_attr = keyString.toString(),
                    "status"_attr = resL0.getStatus());
+        return false;
+    }
+
+    if (!reader.atEof()) {
+        LOGV2_INFO(7000340,
+                   "Invalid vector data for HNSW index, unexpected extra data",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
+                   "keyString"_attr = keyString.toString());
+        return false;
+    }
+
+    return true;
+}
+
+bool VectorIndexHNSW::_validateExtraKeySparseVectorV1(
+    const KeyString::Value& keyString,
+    hnswlib::tableint nodeID,
+    IndexExtraValidateResult* result,
+    bool firstPass
+) const {
+    invariant(_indexType == IndexType::INDEX_SPARSE_VECTOR);
+    invariant(_index->storage_format_ == HNSWIndex::kStorageV1);
+
+    // get data
+    auto reader = keyString.getExtraInfo();
+
+    // load sparse vector data
+    auto resL0 = reader.skipNoThrow(_index->data_offset_);
+    if (!resL0.isOK()) {
+        LOGV2_INFO(7000343,
+                   "Invalid sparse vector data for HNSW index",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
+                   "keyString"_attr = keyString.toString(),
+                   "status"_attr = resL0.getStatus());
+        return false;
+    }
+    // get non-zero dimension
+    if (reader.remaining() < sizeof(uint32_t)) {
+        LOGV2_INFO(7000344,
+                   "Invalid sparse vector data for HNSW index",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
+                   "keyString"_attr = keyString.toString());
+        return false;
+    }
+    size_t dataSize = vector_index::SparseVectorView::calcDataSize(_space->getType(), reader.pos());
+    auto resData = reader.skipNoThrow(dataSize);
+    if (!resData.isOK()) {
+        LOGV2_INFO(7000345,
+                    "Invalid sparse vector data for HNSW index",
+                    "index"_attr = _entry->descriptor()->indexName(),
+                    "storageFormat"_attr = _index->storage_format_,
+                    "keyString"_attr = keyString.toString(),
+                    "status"_attr = resData.getStatus());
+        return false;
+    }
+
+    if (!reader.atEof()) {
+        LOGV2_INFO(7000342,
+                   "Invalid sparse vector data for HNSW index, unexpected extra data",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
+                   "keyString"_attr = keyString.toString());
         return false;
     }
 
@@ -1037,6 +1176,14 @@ bool VectorIndexHNSW::_validateExtraKeyLinksV1(
                    "storageFormat"_attr = _index->storage_format_,
                    "keyString"_attr = keyString.toString(),
                    "status"_attr = resLL.getStatus());
+        return false;
+    }
+    if (!reader.atEof()) {
+        LOGV2_INFO(7000341,
+                   "Invalid link list data for HNSW index, unexpected extra data",
+                   "index"_attr = _entry->descriptor()->indexName(),
+                   "storageFormat"_attr = _index->storage_format_,
+                   "keyString"_attr = keyString.toString());
         return false;
     }
     return true;
@@ -1130,17 +1277,20 @@ VectorIndexHNSW::_createIndex(const VectorSearchDefinition& definition) {
 
     uint32_t storageVersion = HNSWIndex::kStorageV1;
     if (MONGO_unlikely(useHNSWStorageFormat0.shouldFail())) {
-        LOGV2_INFO(
-            7000326,
-            "Use HNSW storage format 0",
-            "index"_attr = _entry->descriptor()->indexName()
-        );
-        storageVersion = HNSWIndex::kStorageV0;
+        if (_indexType == IndexType::INDEX_VECTOR) {
+            LOGV2_INFO(
+                7000326,
+                "Use HNSW storage format 0",
+                "index"_attr = _entry->descriptor()->indexName()
+            );
+            storageVersion = HNSWIndex::kStorageV0;
+        }
     }
     try {
         // Initialize index
         res = std::make_unique<HNSWIndex>(
             _space.get(),
+            _indexType == IndexType::INDEX_SPARSE_VECTOR,
             max_elements,
             M,
             ef_construction,
@@ -1787,7 +1937,8 @@ Status VectorIndexHNSW::_loadVectorV1(
     BSONObj startPosition = BSON("" << kVectorPrefixKey << "" << 0);
     BSONObj endPosition = BSON("" << kVectorPrefixKey << "" << (long long)durationCount);
 
-    auto loadFunc = [this, &index = _index, &markDeletedSet](
+    auto loadFunc = [
+        this, &index = _index, &markDeletedSet, &sparseVectorStats = _sparseVectorStats](
         const KeyString::Value& keyString,
         const RecordId& loc,
         const BSONObj& key
@@ -1800,18 +1951,52 @@ Status VectorIndexHNSW::_loadVectorV1(
 
         // get data
         auto reader = keyString.getExtraInfo();
-
-        // load data
-        auto resL0 = reader.skipNoThrow(index->size_vector_per_element_);
+        auto resL0 = reader.skipNoThrow(index->data_offset_);
         if (!resL0.isOK()) {
             return resL0.getStatus();
         }
         const char* data = (const char*)(resL0.getValue());
         uint16_t level = *(uint16_t*)(data + index->level_offset_);
         uint8_t flag = *(uint8_t*)(data + index->flag_offset_);
+
+        // load data
+        if (index->sparse_) {
+            if (reader.remaining() < sizeof(uint32_t)) {
+                return Status(
+                    ErrorCodes::InternalError,
+                    str::stream() << "Invalid sparse data size " <<
+                        reader.remaining() << " for HNSW index"
+                );
+            }
+            size_t sparseDataSize =
+                vector_index::SparseVectorView::calcDataSize(
+                    index->space_->getType(), reader.pos());
+            if (reader.remaining() < sparseDataSize) {
+                return Status(
+                    ErrorCodes::InternalError,
+                    str::stream() << "Not enough sparse data size " <<
+                        reader.remaining() << " HNSW index, expected " <<
+                        sparseDataSize
+                );
+            }
+        } else {
+            auto resData = reader.skipNoThrow(index->data_size_);
+            if (!resData.isOK()) {
+                return resData.getStatus();
+            }
+        }
         index->loadDataV1(id, data);
         if (index->isMarkedDeleted(id)) {
             markDeletedSet.insert(id);
+        }
+        if (index->sparse_ &&
+            !(flag & HNSWIndex::ROLLBACK_MARK || flag & HNSWIndex::DELETE_MARK)) {
+            vector_index::SparseVectorView sparseView(
+                index->space_->getType(),
+                index->getDataByInternalId(id));
+            uint32_t maxDim = sparseView.getMaxDim();
+            uint32_t nonZeroDim = sparseView.getNonZeroDim();
+            sparseVectorStats.onInsert(maxDim, nonZeroDim);
         }
         LOGV2_DEBUG(
             7000325,
@@ -1925,6 +2110,14 @@ Status VectorIndexHNSW::_loadIncrementalDelVectorV1(
     size_t count = 0;
     for (auto nodeID : markDeletedSet) {
         _index->setDeletedTS(nodeID, hnswlib::kMinTimestamp);
+        if (_index->sparse_) {
+            vector_index::SparseVectorView sparseView(
+                _index->space_->getType(),
+                _index->getDataByInternalId(nodeID));
+            uint32_t maxDim = sparseView.getMaxDim();
+            uint32_t nonZeroDim = sparseView.getNonZeroDim();
+            _sparseVectorStats.onDelete(maxDim, nonZeroDim);
+        }
         ++count;
     }
     if (count > 0) {
@@ -1943,7 +2136,7 @@ Status VectorIndexHNSW::_loadIncrementalVectorV1(
     BSONObj startPosition = BSON("" << kVectorPrefixKey << "" << (long long)durationCount);
     BSONObj endPosition = BSON("" << (kVectorPrefixKey + 1));
 
-    auto loadFunc = [this, &index = _index](
+    auto loadFunc = [this, &index = _index, &sparseVectorStats = _sparseVectorStats](
         const KeyString::Value& keyString,
         const RecordId& loc,
         const BSONObj& key
@@ -1985,24 +2178,39 @@ Status VectorIndexHNSW::_loadIncrementalVectorV1(
         }
         const char* data = (const char*)(resL0.getValue());
         const char* vectorData = (const char*)(reader.pos());
-        vector_index::VectorView vec(
-            _space->getType(),
-            _space->getDim(),
-            vectorData
-        );
+        uint32_t maxDim = 0, nonZeroDim = 0;
+        bool needUpdateStat = false;
+        vector_index::VectorView vec;
+        if (index->sparse_) {
+            vector_index::SparseVectorView sparseView(
+                index->space_->getType(),
+                vectorData
+            );
+            maxDim = sparseView.getMaxDim();
+            nonZeroDim = sparseView.getNonZeroDim();
+            vec = sparseView;
+        } else {
+            vector_index::DenseVectorView denseView(
+                index->space_->getType(),
+                index->space_->getDim(),
+                vectorData
+            );
+            vec = denseView;
+        }
         uint16_t level = *(uint16_t*)(data + index->level_offset_);
         uint8_t flag = *(uint8_t*)(data + index->flag_offset_);
+        hnswlib::timestamp createdTS =
+        (flag & HNSWIndex::ROLLBACK_MARK) ?
+        hnswlib::kInvalidTimestamp :
+        hnswlib::kMinTimestamp;
+        hnswlib::timestamp deletedTS =
+            (flag & HNSWIndex::DELETE_MARK) ?
+            hnswlib::kMinTimestamp:
+            hnswlib::kInvalidTimestamp;
+        needUpdateStat = !(flag & HNSWIndex::ROLLBACK_MARK || flag & HNSWIndex::DELETE_MARK);
         auto label = loc.getLong();
         while (true) {
             try {
-                hnswlib::timestamp createdTS =
-                    (flag & HNSWIndex::ROLLBACK_MARK) ?
-                    hnswlib::kInvalidTimestamp :
-                    hnswlib::kMinTimestamp;
-                hnswlib::timestamp deletedTS =
-                    (flag & HNSWIndex::DELETE_MARK) ?
-                    hnswlib::kMinTimestamp:
-                    hnswlib::kInvalidTimestamp;
                 hnswlib::tableint newID = _index->addPointToLevel(
                     vec, label, level, false, createdTS, deletedTS, flag);
                 if (newID != id) {
@@ -2019,6 +2227,9 @@ Status VectorIndexHNSW::_loadIncrementalVectorV1(
                 continue;
             }
             break;
+        }
+        if (index->sparse_ && needUpdateStat) {
+            sparseVectorStats.onInsert(maxDim, nonZeroDim);
         }
         LOGV2_DEBUG(
             7000304,
@@ -2248,14 +2459,30 @@ StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveVectorV1Routine(
     bool useUpdate
 ) {
     invariant(index->storage_format_ == HNSWIndex::kStorageV1);
-    auto saveFunc = [&index = index](
+    auto saveFunc = [indexType = _indexType, &index = index](
         KeyString::PooledBuilder& keyBuilder,
         hnswlib::tableint nodeID
     ) {
-        keyBuilder.appendExtraInfo(
-            index->get_internal_data(nodeID),
-            index->size_vector_per_element_
-        );
+        if (indexType == IndexType::INDEX_SPARSE_VECTOR) {
+            const char* ptr = index->get_internal_data(nodeID);
+            keyBuilder.appendExtraInfo(ptr, index->data_offset_);
+            ptr += index->data_offset_;
+            void* data = *(void**)(ptr);
+            if (data) {
+                keyBuilder.appendExtraInfo(
+                    data,
+                    vector_index::SparseVectorView::calcDataSize(
+                        index->space_->getType(), data)
+                );
+            } else {
+                keyBuilder.appendExtraInfo(0, sizeof(uint32_t));
+            }
+        } else {
+            keyBuilder.appendExtraInfo(
+                index->get_internal_data(nodeID),
+                index->size_vector_per_element_
+            );
+        }
     };
     return _saveDataRoutine(
         _entry->descriptor(),
@@ -2407,10 +2634,27 @@ Status VectorIndexHNSW::_insertVectorToDiskV1(
     keyBuilder.appendNumberInt(kVectorPrefixKey);
     keyBuilder.appendNumberLong(nodeID);
     keyBuilder.appendRecordId(recordID);
-    keyBuilder.appendExtraInfo(
-        _index->get_internal_data(nodeID),
-        _index->size_vector_per_element_
-    );
+    if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+        const char* ptr = _index->get_internal_data(nodeID);
+        keyBuilder.appendExtraInfo(ptr, _index->data_offset_);
+        ptr += _index->data_offset_;
+        void* data = *(void**)(ptr);
+        if (data) {
+            keyBuilder.appendExtraInfo(
+                data,
+                vector_index::SparseVectorView::calcDataSize(
+                    _index->space_->getType(), data)
+            );
+        } else {
+            static const uint32_t zero = 0;
+            keyBuilder.appendExtraInfo(&zero, sizeof(uint32_t));
+        }
+    } else {
+        keyBuilder.appendExtraInfo(
+            _index->get_internal_data(nodeID),
+            _index->size_vector_per_element_
+        );
+    }
     Status res = writeContext._bulkBuilder->addKey(keyBuilder.release());
     if (!res.isOK()) {
         return res;
@@ -2453,10 +2697,27 @@ Status VectorIndexHNSW::_updateVectorToDiskV1(
     keyBuilder.appendNumberInt(kVectorPrefixKey);
     keyBuilder.appendNumberLong(nodeID);
     keyBuilder.appendRecordId(recordID);
-    keyBuilder.appendExtraInfo(
-        _index->get_internal_data(nodeID),
-        _index->size_vector_per_element_
-    );
+    if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+        const char* ptr = _index->get_internal_data(nodeID);
+        keyBuilder.appendExtraInfo(ptr, _index->data_offset_);
+        ptr += _index->data_offset_;
+        void* data = *(void**)(ptr);
+        if (data) {
+            keyBuilder.appendExtraInfo(
+                data,
+                vector_index::SparseVectorView::calcDataSize(
+                    _index->space_->getType(), data)
+            );
+        } else {
+            static const uint32_t zero = 0;
+            keyBuilder.appendExtraInfo(&zero, sizeof(uint32_t));
+        }
+    } else {
+        keyBuilder.appendExtraInfo(
+            _index->get_internal_data(nodeID),
+            _index->size_vector_per_element_
+        );
+    }
     Status res = writeContext._bulkBuilder->updateKey(keyBuilder.release());
     if (!res.isOK()) {
         return res;
@@ -2512,7 +2773,8 @@ VectorIndexHNSW::_getDurationContextSnapshot() {
 void VectorIndexHNSW::_buildIndexStats(
     BSONObjBuilder& builder,
     std::unique_ptr<HNSWIndex>& index,
-    boost::optional<DurationContext>& durationContextSnapshot
+    boost::optional<DurationContext>& durationContextSnapshot,
+    bool diagnostic
 ) {
     builder.append("totalRecords",
                    (long long) index->getCurrentElementCount());
@@ -2524,6 +2786,9 @@ void VectorIndexHNSW::_buildIndexStats(
     builder.append("maxLevel", (long long)(maxLevel >= 0 ? maxLevel : 0));
     builder.append("recordSize", (long long)index->getElementMemorySize());
     builder.append("maxLevel0RecordsSize", (long long)index->getLevel0MemorySize());
+    if (_indexType == IndexType::INDEX_SPARSE_VECTOR) {
+        builder.append("sparseVectorRecordsSize", (long long)(index->getSparseVectorMemorySize()));
+    }
     builder.append("memoryUsed", (long long)(index->mem_ctx_.getReservedMemory()));
     if (maxLevel >= 0) {
         BSONArrayBuilder levelBuilder(builder.subarrayStart("levels"));
@@ -2542,29 +2807,49 @@ void VectorIndexHNSW::_buildIndexStats(
         levelObjBuilder.doneFast();
         levelBuilder.doneFast();
     }
-    BSONObjBuilder subBuilder(builder.subobjStart("storageInfo"));
-    subBuilder.append("storageFormat", (long long)(index->storage_format_));
-    subBuilder.append("durationVersion", (long long)(index->duration_version_));
-    subBuilder.append("durationCount", (long long)(index->duration_count_));
-    subBuilder.append("currentVersion", (long long)(index->current_version_));
-    subBuilder.append("dirtyCount", (long long)(index->dirty_count_));
-    if (durationContextSnapshot) {
-        const auto& durationContext = durationContextSnapshot.get();
-        BSONObjBuilder durationBuilder(subBuilder.subobjStart("durationProcess"));
-        durationBuilder.append("processingVersion", (long long)(durationContext._targetVersion));
-        durationBuilder.append("needProcessCount", (long long)(durationContext._targetCount));
-        durationBuilder.append("estimatedNeedFlushCount", (long long)(durationContext._targetDirtyCount));
-        durationBuilder.append("processedCount",
-            (durationContext.isFinished() ?
-                (long long)(durationContext._targetCount) :
-                (long long)(durationContext._pausedCount)));
-        durationBuilder.append("flushedCount",
-            (durationContext.isFinished() ?
-                (long long)(durationContext._targetDirtyCount) :
-                (long long)(durationContext._pausedDirtyCount)));
-        durationBuilder.doneFast();
+    {
+        BSONObjBuilder subBuilder(builder.subobjStart("storageInfo"));
+        subBuilder.append("storageFormat", (long long)(index->storage_format_));
+        subBuilder.append("durationVersion", (long long)(index->duration_version_));
+        subBuilder.append("durationCount", (long long)(index->duration_count_));
+        subBuilder.append("currentVersion", (long long)(index->current_version_));
+        subBuilder.append("dirtyCount", (long long)(index->dirty_count_));
+        if (durationContextSnapshot) {
+            const auto& durationContext = durationContextSnapshot.get();
+            BSONObjBuilder durationBuilder(subBuilder.subobjStart("durationProcess"));
+            durationBuilder.append("processingVersion", (long long)(durationContext._targetVersion));
+            durationBuilder.append("needProcessCount", (long long)(durationContext._targetCount));
+            durationBuilder.append("estimatedNeedFlushCount", (long long)(durationContext._targetDirtyCount));
+            durationBuilder.append("processedCount",
+                (durationContext.isFinished() ?
+                    (long long)(durationContext._targetCount) :
+                    (long long)(durationContext._pausedCount)));
+            durationBuilder.append("flushedCount",
+                (durationContext.isFinished() ?
+                    (long long)(durationContext._targetDirtyCount) :
+                    (long long)(durationContext._pausedDirtyCount)));
+            durationBuilder.doneFast();
+        }
+        subBuilder.doneFast();
     }
-    subBuilder.doneFast();
+    if (diagnostic) {
+        auto counts = _index->countUnreachableVectors();
+        BSONArrayBuilder uBuilder(builder.subarrayStart("unreachableRecords"));
+        if (counts.size() > 0) {
+            for (size_t i = 0; i < counts.size(); ++i) {
+                BSONObjBuilder levelObjBuilder(uBuilder.subobjStart());
+                levelObjBuilder.append("level", (long long)i);
+                levelObjBuilder.append("records", (long long)counts[i]);
+                levelObjBuilder.doneFast();
+            }
+        } else {
+            BSONObjBuilder levelObjBuilder(uBuilder.subobjStart());
+            levelObjBuilder.append("level", (long long)0);
+            levelObjBuilder.append("records", (long long)0);
+            levelObjBuilder.doneFast();
+        }
+        uBuilder.doneFast();
+    }
 }
 
 }  // namespace mongo

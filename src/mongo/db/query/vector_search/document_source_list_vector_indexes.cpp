@@ -31,6 +31,7 @@
 
 #include "mongo/bson/bsonobj.h"
 #include "mongo/db/index/index_cache_manager.h"
+#include "mongo/db/storage/durable_catalog.h"
 #include "mongo/platform/basic.h"
 #include "mongo/util/net/socket_utils.h"
 
@@ -43,19 +44,31 @@ REGISTER_DOCUMENT_SOURCE(
     AllowedWithApiStrict::kNeverInVersion1
 );
 
+DocumentSourceListVectorIndexes::DocumentSourceListVectorIndexes(
+    ListVectorIndexesSpec&& spec,
+    const boost::intrusive_ptr<ExpressionContext>& pExpCtx
+) : DocumentSource(kStageName, pExpCtx),
+    _processName(getHostNameCachedAndPort()),
+    _spec(std::move(spec)) {
+}
+
 Value DocumentSourceListVectorIndexes::serialize(const SerializationOptions& opts) const {
     return Value(DOC(getSourceName() << Document()));
 }
 
-boost::intrusive_ptr<DocumentSource> DocumentSourceListVectorIndexes::createFromBson(
-    BSONElement elem, const boost::intrusive_ptr<ExpressionContext>& pExpCtx) {
-    return new DocumentSourceListVectorIndexes(pExpCtx);
+boost::intrusive_ptr<DocumentSource> DocumentSourceListVectorIndexes::clone(
+    const boost::intrusive_ptr<ExpressionContext>& newExpCtx) const {
+    auto expCtx = newExpCtx ? newExpCtx : pExpCtx;
+    return new DocumentSourceListVectorIndexes(ListVectorIndexesSpec(_spec), expCtx);
 }
 
-DocumentSourceListVectorIndexes::DocumentSourceListVectorIndexes(
-    const boost::intrusive_ptr<ExpressionContext>& pExpCtx
-) : DocumentSource(kStageName, pExpCtx),
-    _processName(getHostNameCachedAndPort()) {
+boost::intrusive_ptr<DocumentSource> DocumentSourceListVectorIndexes::createFromBson(
+    BSONElement elem, const boost::intrusive_ptr<ExpressionContext>& pExpCtx) {
+    ListVectorIndexesSpec spec;
+    if (elem.type() == BSONType::Object) {
+        spec = ListVectorIndexesSpec::parse(IDLParserErrorContext(kStageName), elem.Obj());
+    }
+    return new DocumentSourceListVectorIndexes(std::move(spec), pExpCtx);
 }
 
 DocumentSource::GetNextResult DocumentSourceListVectorIndexes::doGetNext() {
@@ -74,12 +87,36 @@ DocumentSource::GetNextResult DocumentSourceListVectorIndexes::doGetNext() {
         RecordId catalogId = _indexes[_index].first;
         std::string indexName = _indexes[_index].second;
         ++_index;
+        auto entryRes = DurableCatalog::get(pExpCtx->opCtx)->checkAndGetEntry(catalogId);
+        if (!entryRes) {
+            continue;
+        }
+        auto ns = entryRes->nss;
+        if (_spec.getNs()) {
+            const auto& nsSpec = _spec.getNs();
+            if (nsSpec->getDb()) {
+                if (ns.db() != nsSpec->getDb()->toString()) {
+                    continue;
+                }
+            }
+            if (nsSpec->getColl()) {
+                if (ns.coll() != nsSpec->getColl()->toString()) {
+                    continue;
+                }
+            }
+        }
+        if (_spec.getIndex()) {
+            if (indexName != _spec.getIndex()->toString()) {
+                continue;
+            }
+        }
         auto docRes = pExpCtx->mongoProcessInterface->getIndexStats(
             pExpCtx->opCtx,
-            catalogId,
+            ns,
             indexName,
             _processName,
-            serverGlobalParams.clusterRole != ClusterRole::None
+            serverGlobalParams.clusterRole != ClusterRole::None,
+            _spec.getDiagnostic()
         );
         if (docRes) {
             return std::move(docRes.value());

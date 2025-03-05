@@ -205,6 +205,7 @@ function _test_curd(
     dataset,
     dim,
     sim,
+    embedded
 ) {
     var collname = "test_" + sim + "_" + type + "_" + dim;
     if (normalize) {
@@ -215,16 +216,33 @@ function _test_curd(
     }
     var coll = assertDropAndRecreateCollection(db, collname);
     for (let insert of dataset.insert_before) {
-        var data = {_id: insert._id, a: insert.a.slice(0, dim)};
-        coll.insert(data);
-    }
-    var def = {
-        key:{a:"vector"},
-        name:"a",
-        vectorSearchDefinition:{
-            numDimensions:NumberInt(dim),
-            similarity:sim,
+        if (embedded) {
+            var data = {_id: insert._id, a: {b: insert.a.slice(0, dim)}};
+            coll.insert(data);
+        } else {
+            var data = {_id: insert._id, a: insert.a.slice(0, dim)};
+            coll.insert(data);
         }
+    }
+    var def = {}
+    if (embedded) {
+        def = {
+            key:{"a.b":"vector"},
+            name:"a",
+            vectorSearchDefinition:{
+                numDimensions:NumberInt(dim),
+                similarity:sim,
+            }
+        };
+    } else {
+        def = {
+            key:{a:"vector"},
+            name:"a",
+            vectorSearchDefinition:{
+                numDimensions:NumberInt(dim),
+                similarity:sim,
+            }
+        };
     }
     if (normalize) {
         def.vectorSearchDefinition.normalize = normalize;
@@ -240,8 +258,13 @@ function _test_curd(
     });
     assert(cmdRes.ok === 1, tojson(cmdRes));
     for (let insert of dataset.insert_after) {
-        var data = {_id: insert._id, a: insert.a.slice(0, dim)};
-        coll.insert(data);
+        if (embedded) {
+            var data = {_id: insert._id, a: {b: insert.a.slice(0, dim)}};
+            coll.insert(data);
+        } else {
+            var data = {_id: insert._id, a: insert.a.slice(0, dim)};
+            coll.insert(data);
+        }
     }
     for (let query of dataset.query_after_insert) {
         var vec = query.a.slice(0, dim);
@@ -256,7 +279,11 @@ function _test_curd(
     }
     for (let update of dataset.update_after) {
         var vec = update.a.slice(0, dim);
-        coll.update({_id:update._id}, {$set:{a:vec}});
+        if (embedded) {
+            coll.update({_id:update._id}, {$set:{a:{b:vec}}});
+        } else {
+            coll.update({_id:update._id}, {$set:{a:vec}});
+        }
     }
     for (let query of dataset.query_after_update) {
         var vec = query.a.slice(0, dim);
@@ -287,11 +314,14 @@ function test_curd(
     quantizers,
 ) {
     if (!mustNormalize) {
-        _test_curd(db, type, false, null, dataset, dim, sim)
+        _test_curd(db, type, false, null, dataset, dim, sim, false);
+        _test_curd(db, type, false, null, dataset, dim, sim, true);
     }
-    _test_curd(db, type, true, null, dataset, dim, sim)
+    _test_curd(db, type, true, null, dataset, dim, sim, false);
+    _test_curd(db, type, true, null, dataset, dim, sim, true);
     for (let quantizer of quantizers) {
-        _test_curd(db, type, true, quantizer, dataset, dim, sim)
+        _test_curd(db, type, true, quantizer, dataset, dim, sim, false);
+        _test_curd(db, type, true, quantizer, dataset, dim, sim, true);
     }
 
     var norm_dataset = {
@@ -324,10 +354,13 @@ function test_curd(
     for (let query of dataset.query_after_update) {
         norm_dataset.query_after_update.push({_id:query._id, a:query.a});
     }
-    _test_curd(db, type, false, null, norm_dataset, dim, sim)
-    _test_curd(db, type, true, null, norm_dataset, dim, sim)
+    _test_curd(db, type, false, null, norm_dataset, dim, sim, false);
+    _test_curd(db, type, false, null, norm_dataset, dim, sim, true);
+    _test_curd(db, type, true, null, norm_dataset, dim, sim, false);
+    _test_curd(db, type, true, null, norm_dataset, dim, sim, true);
     for (let quantizer of quantizers) {
-        _test_curd(db, type, true, quantizer, norm_dataset, dim, sim)
+        _test_curd(db, type, true, quantizer, norm_dataset, dim, sim, false);
+        _test_curd(db, type, true, quantizer, norm_dataset, dim, sim, true);
     }
 }
 
@@ -855,4 +888,197 @@ function test_initial_sync(
     testForNode(secondarySync, testName, vecTypes, 5000, 128, 8, 256);
 
     rst.stopSet();
+}
+
+function testRandomSearchForLargeCase(db, coll, indexName, expectedCount) {
+    for (var i = 0; i < 10; i++) {
+        var queryVec=[]
+        for(var j=0;j<128;j++) {
+            queryVec.push(Math.random())
+        }
+        var res = coll.aggregate([
+            {
+                $vectorSearch: {
+                    queryVector: queryVec,
+                    path: "a",
+                    index: "a",
+                    limit: 10,
+                }
+            },
+            {
+                $project: {
+                    _id: 1,
+                    score: {$meta: "vectorSearchScore"}
+                }
+            }
+        ])
+        var arr = res.toArray();
+        if (arr.length != expectedCount) {
+            var statRes = db.aggregate([
+                {
+                    $listVectorIndexes: {
+                        ns: {db: coll.getDB().getName(), coll: coll.getName()},
+                        index: indexName,
+                        diagnostic: true
+                    }
+                }
+            ]).toArray();
+            assert(false, coll.getName() + " length " + arr.length +
+                " expected " + expectedCount + " query " + tojson(queryVec) +
+                " result " + tojson(arr));
+        }
+    }
+}
+
+function createSparseVector(maxDimensions, maxNonZeroCount, needReorder = false) {
+    const vector = new Array(maxDimensions).fill(0);
+    const nonZeroPositions = new Set();
+    while (nonZeroPositions.size < maxNonZeroCount) {
+        nonZeroPositions.add(Math.floor(Math.random() * maxDimensions));
+    }
+    const sparseVector = [];
+    if (!needReorder) {
+        nonZeroPositions.forEach(pos => {
+            if (Math.random() > 0.5) {
+                vector[pos] = Math.random();
+            }
+        });
+        for (let j = 0; j < maxDimensions; j++) {
+            if (vector[j] !== 0) {
+                sparseVector.push([NumberInt(j), vector[j]]);
+            }
+        }
+    } else {
+        nonZeroPositions.forEach(pos => {
+            if (Math.random() > 0.5) {
+                sparseVector.push([NumberInt(pos), Math.random()]);
+            }
+        });
+    }
+    return sparseVector;
+}
+
+function createSparseVectorData(count, startIndex, maxDimensions, maxNonZeroCount, needReorder = false) {
+    const data = [];
+    for (let i = 0; i < count; i++) {
+        data.push({
+            _id: i + startIndex,
+            a: createSparseVector(maxDimensions, maxNonZeroCount, needReorder)
+        });
+    }
+    return data;
+}
+
+function testSparseSearch(
+    coll, indexName, expectedRecords, expectedResults,
+    needReorder = false, queryVec = null, queryID = null
+) {
+    res = assert.commandWorked(coll.validate());
+    assert(res.valid, "collection: " + coll.getName() + " is invalid: " + tojson(res));
+    res = coll.aggregate([
+        {
+            $indexStats: {}
+        },
+        {
+            $match: {
+                name: indexName
+            }
+        }
+    ]).toArray();
+    assert(
+        res.length == 1,
+        "collection: " + coll.getName() + " index: " + indexName + " not found"
+    );
+    assert(
+        res[0]["hnswStats"]["totalRecords"] == expectedRecords,
+        "collection: " + coll.getName() + " index: " + indexName + " totalRecords: " + res[0]["hnswStats"]["totalRecords"] + " result: " + tojson(res)
+    );
+    var vec = createSparseVector(1000, 32, needReorder);
+    var res = coll.aggregate([{
+        $vectorSearch: {
+            queryVector: vec,
+            path: "a",
+            numCandidates: 10,
+            index: indexName,
+            limit: 10
+        }
+    }]);
+    assert(res.toArray().length == expectedResults, coll.getName() + " length " + res.toArray().length);
+    var res = coll.aggregate([{
+        $vectorSearch: {
+            queryVector: vec,
+            path: "a",
+            numCandidates: 10,
+            index: indexName,
+            limit: 10,
+            exact: true
+        }
+    }]);
+    assert(res.toArray().length == expectedResults, coll.getName() + " length " + res.toArray().length);
+    var res = coll.aggregate([{
+        $vectorSearch: {
+            queryVector: [],
+            path: "a",
+            numCandidates: 10,
+            index: indexName,
+            limit: 10
+        }
+    }]);
+    assert(res.toArray().length == expectedResults, coll.getName() + " length " + res.toArray().length);
+    var res = coll.aggregate([{
+        $vectorSearch: {
+            queryVector: [],
+            path: "a",
+            numCandidates: 10,
+            index: indexName,
+            limit: 10,
+            exact: true
+        }
+    }]);
+    assert(res.toArray().length == expectedResults, coll.getName() + " length " + res.toArray().length);
+    if (queryVec != null) {
+        var res = coll.aggregate([
+            {
+                $vectorSearch: {
+                    queryVector: queryVec,
+                    path: "a",
+                    numCandidates: 100,
+                    index: indexName,
+                    limit: 10
+                },
+            },
+            {
+                $project: {
+                    _id: 1,
+                    score: {$meta: "vectorSearchScore"}
+                }
+            }
+        ]);
+        assert(res.toArray().length == expectedResults, coll.getName() + " length " + res.toArray().length);
+        if (expectedResults > 0) {
+            assert(res.toArray()[0]._id == queryID, coll.getName() + " expected query ID " + queryID + " got " + tojson(res.toArray()));
+        }
+        var res = coll.aggregate([
+            {
+                $vectorSearch: {
+                    queryVector: queryVec,
+                    path: "a",
+                    numCandidates: 100,
+                    index: indexName,
+                    limit: 10,
+                    exact: true
+                }
+            },
+            {
+                $project: {
+                    _id: 1,
+                    score: {$meta: "vectorSearchScore"}
+                }
+            }
+        ]);
+        assert(res.toArray().length == expectedResults, coll.getName() + " length " + res.toArray().length);
+        if (expectedResults > 0) {
+            assert(res.toArray()[0]._id == queryID, coll.getName() + " expected query ID " + queryID + " got " + tojson(res.toArray()));
+        }
+    }
 }

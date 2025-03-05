@@ -41,6 +41,7 @@ const char IndexSpec::kIndexValGeo2D[] = "2d";
 const char IndexSpec::kIndexValGeo2DSphere[] = "2dsphere";
 const char IndexSpec::kIndexValHashed[] = "hashed";
 const char IndexSpec::kIndexValVector[] = "vector";
+const char IndexSpec::kIndexValSparseVector[] = "sparseVector";
 
 namespace {
 
@@ -52,7 +53,8 @@ const char* const kIndexTypeStrings[] = {nullptr,
                                          IndexSpec::kIndexValGeo2D,
                                          IndexSpec::kIndexValGeo2DSphere,
                                          IndexSpec::kIndexValHashed,
-                                         IndexSpec::kIndexValVector};
+                                         IndexSpec::kIndexValVector,
+                                         IndexSpec::kIndexValSparseVector};
 
 const char kDuplicateKey[] = "duplicate key added to index descriptor";
 const char kDuplicateOption[] = "duplicate option added to index descriptor";

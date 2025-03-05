@@ -50,6 +50,7 @@ enum IndexType {
     INDEX_HASHED,
     INDEX_WILDCARD,
     INDEX_VECTOR,
+    INDEX_SPARSE_VECTOR,
 };
 
 /**
@@ -67,6 +68,7 @@ public:
     static const std::string TEXT;
     static const std::string WILDCARD;
     static const std::string VECTOR;
+    static const std::string SPARSE_VECTOR;
 
     /**
      * Return the first std::string value in the provided object.  For an index key pattern,
