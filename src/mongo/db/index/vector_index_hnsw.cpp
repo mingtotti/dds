@@ -593,15 +593,19 @@ bool VectorIndexHNSW::flushCache(
     DurationContext durationContext = _getOrCreateDurationContext(restart);
     if (!durationContext.hasChanges()) {
         _commitDurationContext(opCtx, durationContext);
-        LOGV2_INFO(7000047,
-                   "Skip flush unchanged HNSW index cache",
-                   "index"_attr = _entry->descriptor()->indexName(),
-                   "definition"_attr = _entry->descriptor()->getVectorSearchDefinition(),
-                   "oplog timestamp"_attr = _oplogTimestamp);
+        LOGV2_DEBUG(
+            7000347,
+            1,
+            "Skip flush unchanged HNSW index cache",
+            "index"_attr = _entry->descriptor()->indexName(),
+            "definition"_attr = _entry->descriptor()->getVectorSearchDefinition(),
+           "oplog timestamp"_attr = _oplogTimestamp
+        );
         return true;
     }
-    LOGV2_INFO(
-        7000048,
+    LOGV2_DEBUG(
+        7000348,
+        1,
         "Begin to flush HNSW index cache",
         "index"_attr = _entry->descriptor()->indexName(),
         "storageFormat"_attr = _index->storage_format_
@@ -644,8 +648,9 @@ bool VectorIndexHNSW::flushCache(
         isFinished = false;
     }
 
-    LOGV2_INFO(
-        7000049,
+    LOGV2_DEBUG(
+        7000349,
+        2,
         "Finished to flush HNSW index cache",
         "index"_attr = _entry->descriptor()->indexName(),
         "storageFormat"_attr = _index->storage_format_,
@@ -1657,8 +1662,9 @@ StatusWith<VectorIndexHNSW::SaveResult> VectorIndexHNSW::_saveDataRoutine(
         result.isFinished = true;
     }
     wunit.commit();
-    LOGV2_INFO(
+    LOGV2_DEBUG(
         7000305,
+        1,
         "Finished to save data for HNSW index",
         "index"_attr = descriptor->indexName(),
         "routine"_attr = routineName,
