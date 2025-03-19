@@ -930,7 +930,10 @@ function testRandomSearchForLargeCase(db, coll, indexName, expectedCount) {
     }
 }
 
-function createSparseVector(maxDimensions, maxNonZeroCount, needReorder = false) {
+function createSparseVector(
+    maxDimensions, maxNonZeroCount,
+    needReorder = false, useNumberLong = false
+) {
     const vector = new Array(maxDimensions).fill(0);
     const nonZeroPositions = new Set();
     while (nonZeroPositions.size < maxNonZeroCount) {
@@ -945,25 +948,36 @@ function createSparseVector(maxDimensions, maxNonZeroCount, needReorder = false)
         });
         for (let j = 0; j < maxDimensions; j++) {
             if (vector[j] !== 0) {
-                sparseVector.push([NumberInt(j), vector[j]]);
+                if (useNumberLong) {
+                    sparseVector.push([NumberLong(j), vector[j]]);
+                } else {
+                    sparseVector.push([NumberInt(j), vector[j]]);
+                }
             }
         }
     } else {
         nonZeroPositions.forEach(pos => {
             if (Math.random() > 0.5) {
-                sparseVector.push([NumberInt(pos), Math.random()]);
+                if (useNumberLong) {
+                    sparseVector.push([NumberLong(pos), Math.random()]);
+                } else {
+                    sparseVector.push([NumberInt(pos), Math.random()]);
+                }
             }
         });
     }
     return sparseVector;
 }
 
-function createSparseVectorData(count, startIndex, maxDimensions, maxNonZeroCount, needReorder = false) {
+function createSparseVectorData(
+    count, startIndex, maxDimensions, maxNonZeroCount,
+    needReorder = false, useNumberLong = false
+) {
     const data = [];
     for (let i = 0; i < count; i++) {
         data.push({
             _id: i + startIndex,
-            a: createSparseVector(maxDimensions, maxNonZeroCount, needReorder)
+            a: createSparseVector(maxDimensions, maxNonZeroCount, needReorder, useNumberLong)
         });
     }
     return data;
@@ -971,7 +985,7 @@ function createSparseVectorData(count, startIndex, maxDimensions, maxNonZeroCoun
 
 function testSparseSearch(
     coll, indexName, expectedRecords, expectedResults,
-    needReorder = false, queryVec = null, queryID = null
+    needReorder = false, queryVec = null, queryID = null, useNumberLong = false
 ) {
     res = assert.commandWorked(coll.validate());
     assert(res.valid, "collection: " + coll.getName() + " is invalid: " + tojson(res));
@@ -993,7 +1007,7 @@ function testSparseSearch(
         res[0]["hnswStats"]["totalRecords"] == expectedRecords,
         "collection: " + coll.getName() + " index: " + indexName + " totalRecords: " + res[0]["hnswStats"]["totalRecords"] + " result: " + tojson(res)
     );
-    var vec = createSparseVector(1000, 32, needReorder);
+    var vec = createSparseVector(1000, 32, needReorder, useNumberLong);
     var res = coll.aggregate([{
         $vectorSearch: {
             queryVector: vec,

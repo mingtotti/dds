@@ -1068,7 +1068,7 @@ VectorIndexInterface::generateSparseVector(
                             << indexElem << " should be greater than 0"
                     };
                 }
-                valueIndex = static_cast<uint32_t>(indexElem._numberInt());
+                valueIndex = static_cast<uint32_t>(intValue);
             } else if (indexElem.type() == BSONType::NumberLong) {
                 auto longValue = indexElem._numberLong();
                 if (longValue < 0) {
@@ -1086,7 +1086,7 @@ VectorIndexInterface::generateSparseVector(
                             << indexElem << " is out of range"
                     };
                 }
-                valueIndex = static_cast<uint32_t>(indexElem._numberLong());
+                valueIndex = static_cast<uint32_t>(longValue);
             } else {
                 return {
                     ErrorCodes::TypeMismatch,
