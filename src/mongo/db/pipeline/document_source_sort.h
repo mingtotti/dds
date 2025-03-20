@@ -85,6 +85,21 @@ public:
         return {GetModPathsReturn::Type::kFiniteSet, OrderedPathSet{}, {}};
     }
 
+    /**
+     * Requests that this stage should output the sort key metadata with each result.
+     */
+    void pleaseOutputSortKeyMetadata() {
+        _outputSortKeyMetadata = true;
+    }
+
+    /**
+     * Returns true if the output documents of this $sort stage are supposed to have the sort key
+     * metadata field populated.
+     */
+     bool shouldSetSortKeyMetadata() const {
+        return _outputSortKeyMetadata || pExpCtx->needsMerge;
+    }
+
     StageConstraints constraints(Pipeline::SplitState) const final {
         StageConstraints constraints(StreamType::kBlocking,
                                      PositionRequirement::kNone,
@@ -98,6 +113,7 @@ public:
 
         // Can't swap with a $match if a limit has been absorbed, as $match can't swap with $limit.
         constraints.canSwapWithMatch = !_sortExecutor->hasLimit();
+        constraints.noFieldModifications = true;
         return constraints;
     }
 
@@ -257,6 +273,9 @@ private:
     boost::optional<SortExecutor<Document>> _sortExecutor;
 
     boost::optional<SortKeyGenerator> _sortKeyGen;
+
+    // Whether to include metadata including the sort key in the output documents from this stage.
+    bool _outputSortKeyMetadata = false;
 
     using TimeSorterInterface = BoundedSorterInterface<SortableDate, Document>;
     std::unique_ptr<TimeSorterInterface> _timeSorter;

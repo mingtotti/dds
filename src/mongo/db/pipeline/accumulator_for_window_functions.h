@@ -99,6 +99,10 @@ public:
         return Value::createIntOrLong(_lastRank);
     }
 
+    static bool needSort() {
+        return true;
+    }
+
 protected:
     long long _lastRank = 0;
     boost::optional<Value> _lastInput = boost::none;
@@ -146,6 +150,26 @@ public:
     explicit AccumulatorDenseRank(ExpressionContext* const expCtx) : AccumulatorRankBase(expCtx) {}
     void processInternal(const Value& input, bool merging) final;
     static boost::intrusive_ptr<AccumulatorState> create(ExpressionContext* expCtx);
+};
+
+class AccumulatorNativeRank : public AccumulatorRankBase {
+public:
+    static constexpr auto kName = "$denseRank"_sd;
+
+    const char* getOpName() const final {
+        return kName.rawData();
+    }
+
+    explicit AccumulatorNativeRank(ExpressionContext* const expCtx) : AccumulatorRankBase(expCtx) {}
+    void processInternal(const Value& input, bool merging) final;
+    static boost::intrusive_ptr<AccumulatorState> create(ExpressionContext* expCtx);
+
+    static bool needSort() {
+        return false;
+    }
+
+private:
+    size_t _numSameRank = 1;
 };
 
 class AccumulatorIntegral : public AccumulatorForWindowFunctions {

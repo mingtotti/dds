@@ -3144,72 +3144,15 @@ Expression::ComputedPaths ExpressionMap::getComputedPaths(const std::string& exp
 
 /* ------------------------- ExpressionMeta ----------------------------- */
 
-REGISTER_STABLE_EXPRESSION(meta, ExpressionMeta::parse);
-
-namespace {
-const std::string textScoreName = "textScore";
-const std::string randValName = "randVal";
-const std::string searchScoreName = "searchScore";
-const std::string searchHighlightsName = "searchHighlights";
-const std::string geoNearDistanceName = "geoNearDistance";
-const std::string geoNearPointName = "geoNearPoint";
-const std::string recordIdName = "recordId";
-const std::string indexKeyName = "indexKey";
-const std::string sortKeyName = "sortKey";
-const std::string searchScoreDetailsName = "searchScoreDetails";
-const std::string searchSequenceTokenName = "searchSequenceToken";
-const std::string timeseriesBucketMinTimeName = "timeseriesBucketMinTime";
-const std::string timeseriesBucketMaxTimeName = "timeseriesBucketMaxTime";
-const std::string vectorSearchScoreName = "vectorSearchScore";
-
 using MetaType = DocumentMetadataFields::MetaType;
-const StringMap<DocumentMetadataFields::MetaType> kMetaNameToMetaType = {
-    {vectorSearchScoreName, MetaType::kVectorSearchScore},
-    {geoNearDistanceName, MetaType::kGeoNearDist},
-    {geoNearPointName, MetaType::kGeoNearPoint},
-    {indexKeyName, MetaType::kIndexKey},
-    {randValName, MetaType::kRandVal},
-    {recordIdName, MetaType::kRecordId},
-    {searchHighlightsName, MetaType::kSearchHighlights},
-    {searchScoreName, MetaType::kSearchScore},
-    {searchScoreDetailsName, MetaType::kSearchScoreDetails},
-    {searchSequenceTokenName, MetaType::kSearchSequenceToken},
-    {sortKeyName, MetaType::kSortKey},
-    {textScoreName, MetaType::kTextScore},
-    {timeseriesBucketMinTimeName, MetaType::kTimeseriesBucketMinTime},
-    {timeseriesBucketMaxTimeName, MetaType::kTimeseriesBucketMaxTime},
-};
 
-const stdx::unordered_map<DocumentMetadataFields::MetaType, StringData> kMetaTypeToMetaName = {
-    {MetaType::kVectorSearchScore, vectorSearchScoreName},
-    {MetaType::kGeoNearDist, geoNearDistanceName},
-    {MetaType::kGeoNearPoint, geoNearPointName},
-    {MetaType::kIndexKey, indexKeyName},
-    {MetaType::kRandVal, randValName},
-    {MetaType::kRecordId, recordIdName},
-    {MetaType::kSearchHighlights, searchHighlightsName},
-    {MetaType::kSearchScore, searchScoreName},
-    {MetaType::kSearchScoreDetails, searchScoreDetailsName},
-    {MetaType::kSearchSequenceToken, searchSequenceTokenName},
-    {MetaType::kSortKey, sortKeyName},
-    {MetaType::kTextScore, textScoreName},
-    {MetaType::kTimeseriesBucketMinTime, timeseriesBucketMinTimeName},
-    {MetaType::kTimeseriesBucketMaxTime, timeseriesBucketMaxTimeName},
-};
-
-}  // namespace
+REGISTER_STABLE_EXPRESSION(meta, ExpressionMeta::parse);
 
 intrusive_ptr<Expression> ExpressionMeta::parse(ExpressionContext* const expCtx,
                                                 BSONElement expr,
                                                 const VariablesParseState& vpsIn) {
     uassert(17307, "$meta only supports string arguments", expr.type() == String);
-
-    const auto iter = kMetaNameToMetaType.find(expr.valueStringData());
-    if (iter != kMetaNameToMetaType.end()) {
-        return new ExpressionMeta(expCtx, iter->second);
-    } else {
-        uasserted(17308, "Unsupported argument to $meta: " + expr.String());
-    }
+    return new ExpressionMeta(expCtx, DocumentMetadataFields::parseMetaType(expr.valueStringData()));
 }
 
 ExpressionMeta::ExpressionMeta(ExpressionContext* const expCtx, MetaType metaType)
@@ -3218,9 +3161,7 @@ ExpressionMeta::ExpressionMeta(ExpressionContext* const expCtx, MetaType metaTyp
 }
 
 Value ExpressionMeta::serialize(const SerializationOptions& options) const {
-    const auto nameIter = kMetaTypeToMetaName.find(_metaType);
-    invariant(nameIter != kMetaTypeToMetaName.end());
-    return Value(DOC("$meta" << nameIter->second));
+    return Value(DOC("$meta" << DocumentMetadataFields::serializeMetaType(_metaType)));
 }
 
 Value ExpressionMeta::evaluate(const Document& root, Variables* variables) const {
@@ -3274,6 +3215,10 @@ Value ExpressionMeta::evaluate(const Document& root, Variables* variables) const
             return metadata.hasTimeseriesBucketMaxTime()
                 ? Value(metadata.getTimeseriesBucketMaxTime())
                 : Value();
+        case DocumentMetadataFields::MetaType::kScore:
+            return metadata.hasScore() ? Value(metadata.getScore()) : Value();
+        case DocumentMetadataFields::MetaType::kScoreDetails:
+            return metadata.hasScoreDetails() ? metadata.getScoreDetails() : Value();
         default:
             MONGO_UNREACHABLE;
     }
@@ -4577,6 +4522,39 @@ intrusive_ptr<Expression> ExpressionNormalizeVector::optimize() {
         return optimized;
     }
     return this;
+}
+
+/* ----------------------- ExpressionInternalRawSortKey ---------------- */
+
+REGISTER_EXPRESSION_CONDITIONALLY(
+    _internalSortKey,
+    ExpressionInternalRawSortKey::parse,
+    AllowedWithApiStrict::kInternal,
+    AllowedWithClientType::kInternal,
+    // No feature flag.
+    boost::none,
+    true);  // The 'condition' is always true - we just wanted to restrict to internal.
+
+intrusive_ptr<Expression> ExpressionInternalRawSortKey::parse(ExpressionContext* const expCtx,
+                                                              BSONElement expr,
+                                                              const VariablesParseState& vpsIn) {
+    uassert(9182101,
+            "No known arguments - must be an empty object",
+            expr.type() == BSONType::Object && expr.Obj().isEmpty());
+    return make_intrusive<ExpressionInternalRawSortKey>(expCtx);
+}
+
+Value ExpressionInternalRawSortKey::serialize(const SerializationOptions& options) const {
+    return Value(Document{{kName, Document{}}});
+}
+
+Value ExpressionInternalRawSortKey::evaluate(const Document& root, Variables* variables) const {
+    return root.metadata().getSortKey();
+}
+
+void ExpressionInternalRawSortKey::_doAddDependencies(DepsTracker* deps) const {
+    // We need to add a dependency on the sort key.
+    deps->setNeedsMetadata(DocumentMetadataFields::MetaType::kSortKey, true);
 }
 
 /* ----------------------- ExpressionIfNull ---------------------------- */

@@ -54,7 +54,7 @@ public:
     }
 
     StageConstraints constraints(Pipeline::SplitState pipeState) const final {
-        return {StreamType::kStreaming,
+        StageConstraints constraints{StreamType::kStreaming,
                 PositionRequirement::kNone,
                 HostTypeRequirement::kNone,
                 DiskUseRequirement::kNoDiskUse,
@@ -63,6 +63,8 @@ public:
                 LookupRequirement::kAllowed,
                 UnionRequirement::kAllowed,
                 ChangeStreamRequirement::kAllowlist};
+        constraints.noFieldModifications = true;
+        return constraints;
     }
 
     boost::optional<DistributedPlanLogic> distributedPlanLogic() final {

@@ -106,7 +106,7 @@ Value DocumentSourceVectorSearch::serialize(const SerializationOptions& opts) co
 
     // We don't want mongos to make a remote call to mongot even though it can generate explain
     // output.
-    if (pExpCtx->inMongos) {
+    if (!opts.verbosity || pExpCtx->inMongos) {
         return Value(Document{{kStageName, baseObj}});
     }
 
@@ -231,19 +231,15 @@ DocumentSource::GetNextResult DocumentSourceVectorSearch::doGetNext() {
             }
             return DocumentSource::GetNextResult::makeEOF();
         }
-        // Populate $sortKey metadata field so that mongos can properly merge sort the document stream.
-        if (pExpCtx->needsMerge) {
-            // Metadata can't be changed on a Document. Create a MutableDocument to set the sortKey.
-            MutableDocument output(Document::fromBsonWithMetaData(response.value()));
+        // Metadata can't be changed on a Document. Create a MutableDocument to set the sortKey.
+        MutableDocument output(Document::fromBsonWithMetaData(response.value()));
 
-            tassert(7828500,
-                    "Expected vector search distance to be present",
-                    output.metadata().hasVectorSearchScore());
-            output.metadata().setSortKey(Value{output.metadata().getVectorSearchScore()},
-                                         true /* isSingleElementKey */);
-            return output.freeze();
-        }
-        return Document::fromBsonWithMetaData(response.value());
+        tassert(7828500,
+                "Expected vector search distance to be present",
+                output.metadata().hasVectorSearchScore());
+        output.metadata().setSortKey(Value{output.metadata().getVectorSearchScore()},
+                                     true /* isSingleElementKey */);
+        return output.freeze();
     }
 }
 

@@ -414,16 +414,22 @@ public:
             str::stream()
                 << accumulatorName
                 << " must be specified with a top level sortBy expression with exactly one element",
-            sortBy && sortBy->isSingleElementKey());
-        auto sortPatternPart = sortBy.get()[0];
-        if (sortPatternPart.fieldPath) {
-            auto sortExpression = ExpressionFieldPath::createPathFromString(
-                expCtx, sortPatternPart.fieldPath->fullPath(), expCtx->variablesParseState);
-            return make_intrusive<ExpressionFromRankAccumulator<RankType>>(
-                expCtx, accumulatorName->toString(), std::move(sortExpression), std::move(bounds));
+            (!RankType::needSort()) || (sortBy && sortBy->isSingleElementKey()));
+        if (RankType::needSort()) {
+            auto sortPatternPart = sortBy.get()[0];
+            if (sortPatternPart.fieldPath) {
+                auto sortExpression = ExpressionFieldPath::createPathFromString(
+                    expCtx, sortPatternPart.fieldPath->fullPath(), expCtx->variablesParseState);
+                return make_intrusive<ExpressionFromRankAccumulator<RankType>>(
+                    expCtx, accumulatorName->toString(), std::move(sortExpression), std::move(bounds));
+            } else {
+                return make_intrusive<ExpressionFromRankAccumulator<RankType>>(
+                    expCtx, accumulatorName->toString(), sortPatternPart.expression, std::move(bounds));
+            }
         } else {
+            auto internalExpression = make_intrusive<ExpressionInternalRawSortKey>(expCtx);
             return make_intrusive<ExpressionFromRankAccumulator<RankType>>(
-                expCtx, accumulatorName->toString(), sortPatternPart.expression, std::move(bounds));
+                expCtx, accumulatorName->toString(), std::move(internalExpression), std::move(bounds));
         }
     }
 

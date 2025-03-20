@@ -383,20 +383,22 @@ Pipeline::SourceContainer::iterator DocumentSourceSort::doOptimizeAt(
     // Since $sort is not guaranteed to be stable, we can blindly remove the first $sort only when
     // there's no limit on the current sort.
     auto nextSort = dynamic_cast<DocumentSourceSort*>((*nextStage).get());
-    if (!limit && nextSort) {
-        container->erase(itr);
-        return nextStage;
-    }
-
-    if (limit && nextSort) {
-        // If there's a limit between two adjacent sorts with the same key pattern it's safe to
-        // merge the two sorts and take the minimum of the limits.
-        if (dynamic_cast<DocumentSourceSort*>((*itr).get())->getSortKeyPattern() ==
-            nextSort->getSortKeyPattern()) {
-            // When coalescing subsequent $sort stages, the existing/lower limit is retained in
-            // 'setLimit'.
-            nextSort->_sortExecutor->setLimit(*limit);
+    if (nextSort) {
+        // Ensure that we don't accidentally erase the request to output the sort key metadata.
+        nextSort->_outputSortKeyMetadata |= _outputSortKeyMetadata;
+        if (!limit) {
             container->erase(itr);
+            return nextStage;
+        } else {
+            // If there's a limit between two adjacent sorts with the same key pattern it's safe to
+            // merge the two sorts and take the minimum of the limits.
+            if (dynamic_cast<DocumentSourceSort*>((*itr).get())->getSortKeyPattern() ==
+                nextSort->getSortKeyPattern()) {
+                // When coalescing subsequent $sort stages, the existing/lower limit is retained in
+                // 'setLimit'.
+                nextSort->_sortExecutor->setLimit(*limit);
+                container->erase(itr);
+            }
         }
     }
     return nextStage;
@@ -616,7 +618,7 @@ bool DocumentSourceSort::usedDisk() {
 std::pair<Value, Document> DocumentSourceSort::extractSortKey(Document&& doc) const {
     Value sortKey = _sortKeyGen->computeSortKeyFromDocument(doc);
 
-    if (pExpCtx->needsMerge) {
+    if (shouldSetSortKeyMetadata()) {
         // If this sort stage is part of a merged pipeline, make sure that each Document's sort key
         // gets saved with its metadata.
         MutableDocument toBeSorted(std::move(doc));
@@ -633,7 +635,7 @@ std::pair<Date_t, Document> DocumentSourceSort::extractTime(Document&& doc) cons
     uassert(6369909, "$_internalBoundedSort only handles Date values", time.getType() == Date);
     auto date = time.getDate();
 
-    if (pExpCtx->needsMerge) {
+    if (shouldSetSortKeyMetadata()) {
         // If this sort stage is part of a merged pipeline, make sure that each Document's sort key
         // gets saved with its metadata.
         Value sortKey = _sortKeyGen->computeSortKeyFromDocument(doc);

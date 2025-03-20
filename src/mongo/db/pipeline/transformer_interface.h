@@ -53,6 +53,7 @@ public:
         kComputedProjection,
         kReplaceRoot,
         kGroupFromFirstDocument,
+        kSetMetadata,
     };
     virtual ~TransformerInterface() = default;
     virtual Document applyTransformation(const Document& input) = 0;
@@ -60,6 +61,14 @@ public:
     virtual void optimize() = 0;
     virtual DepsTracker::State addDependencies(DepsTracker* deps) const = 0;
     virtual DocumentSource::GetModPathsReturn getModifiedPaths() const = 0;
+
+    /**
+     * Method used to toggle the 'noFieldModifications' stage constraint. True only if guaranteed
+     * this transformation will not modify any document fields (although it may modify metadata).
+     */
+     virtual bool noFieldModifications() const {
+        return false;
+    }
 
     /**
      * Returns a document describing this transformation. For example, this function will return

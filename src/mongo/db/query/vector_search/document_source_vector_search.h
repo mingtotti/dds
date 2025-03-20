@@ -88,9 +88,10 @@ public:
                                      FacetRequirement::kNotAllowed,
                                      TransactionRequirement::kNotAllowed,
                                      LookupRequirement::kNotAllowed,
-                                     UnionRequirement::kNotAllowed,
+                                     UnionRequirement::kAllowed,
                                      ChangeStreamRequirement::kDenylist);
         constraints.requiresInputDocSource = false;
+        constraints.noFieldModifications = true;
         return constraints;
     };
 

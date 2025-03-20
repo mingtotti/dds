@@ -50,7 +50,7 @@ public:
     }
 
     StageConstraints constraints(Pipeline::SplitState pipeState) const final {
-        return {StreamType::kStreaming,
+        StageConstraints constraints{StreamType::kStreaming,
                 PositionRequirement::kCustom,
                 HostTypeRequirement::kAnyShard,
                 DiskUseRequirement::kNoDiskUse,
@@ -58,6 +58,8 @@ public:
                 TransactionRequirement::kAllowed,
                 LookupRequirement::kAllowed,
                 UnionRequirement::kAllowed};
+        constraints.noFieldModifications = (!includeLocs && !distanceField);
+        return constraints;
     }
 
     void validatePipelinePosition(bool alreadyOptimized,

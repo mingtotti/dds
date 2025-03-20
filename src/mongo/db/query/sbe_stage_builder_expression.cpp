@@ -484,6 +484,7 @@ public:
     void visit(const ExpressionEuclideanDistance* expr) final {}
     void visit(const ExpressionEuclideanDistanceSparseVec* expr) final {}
     void visit(const ExpressionNormalizeVector* expr) final {}
+    void visit(const ExpressionInternalRawSortKey* expr) final {}
     void visit(const ExpressionInternalKeyStringValue* expr) final {}
 
 private:
@@ -725,6 +726,7 @@ public:
     void visit(const ExpressionEuclideanDistance* expr) final {}
     void visit(const ExpressionEuclideanDistanceSparseVec* expr) final {}
     void visit(const ExpressionNormalizeVector* expr) final {}
+    void visit(const ExpressionInternalRawSortKey* expr) final {}
     void visit(const ExpressionInternalKeyStringValue* expr) final {}
 
 private:
@@ -3115,6 +3117,10 @@ public:
     }
 
     void visit(const ExpressionNormalizeVector* expr) final {
+        unsupportedExpression(expr->getOpName());
+    }
+
+    void visit(const ExpressionInternalRawSortKey* expr) override final {
         unsupportedExpression(expr->getOpName());
     }
 

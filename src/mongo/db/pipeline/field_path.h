@@ -48,6 +48,11 @@ public:
     /**
      * Throws a AssertionException if a field name does not pass validation.
      */
+     static Status validateFieldName(StringData fieldName);
+
+    /**
+     * Throws a AssertionException if a field name does not pass validation.
+     */
     static void uassertValidFieldName(StringData fieldName);
 
     /**

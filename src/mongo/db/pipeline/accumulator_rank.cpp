@@ -52,6 +52,9 @@ REGISTER_STABLE_WINDOW_FUNCTION(
 REGISTER_STABLE_WINDOW_FUNCTION(
     documentNumber,
     mongo::window_function::ExpressionFromRankAccumulator<AccumulatorDocumentNumber>::parse);
+REGISTER_STABLE_WINDOW_FUNCTION(
+    nativeRank,
+    mongo::window_function::ExpressionFromRankAccumulator<AccumulatorNativeRank>::parse);
 
 void AccumulatorRank::processInternal(const Value& input, bool merging) {
     tassert(5417001, "$rank can't be merged", !merging);
@@ -82,6 +85,19 @@ void AccumulatorDenseRank::processInternal(const Value& input, bool merging) {
     }
 }
 
+void AccumulatorNativeRank::processInternal(const Value& input, bool merging) {
+    tassert(5417001, "$nativeRank can't be merged", !merging);
+    if (!_lastInput ||
+        getExpressionContext()->getValueComparator().compare(_lastInput.get(), input) != 0) {
+        _lastRank += _numSameRank;
+        _numSameRank = 1;
+        _lastInput = input;
+        _memUsageBytes = sizeof(*this) + _lastInput->getApproximateSize() - sizeof(Value);
+    } else {
+        ++_numSameRank;
+    }
+}
+
 intrusive_ptr<AccumulatorState> AccumulatorRank::create(ExpressionContext* const expCtx) {
     return new AccumulatorRank(expCtx);
 }
@@ -92,6 +108,10 @@ intrusive_ptr<AccumulatorState> AccumulatorDenseRank::create(ExpressionContext* 
 
 intrusive_ptr<AccumulatorState> AccumulatorDocumentNumber::create(ExpressionContext* const expCtx) {
     return new AccumulatorDocumentNumber(expCtx);
+}
+
+intrusive_ptr<AccumulatorState> AccumulatorNativeRank::create(ExpressionContext* const expCtx) {
+    return new AccumulatorNativeRank(expCtx);
 }
 
 AccumulatorRankBase::AccumulatorRankBase(ExpressionContext* const expCtx)

@@ -70,10 +70,21 @@ public:
         kSearchSortValues,
         kVectorSearchScore,
         kSearchSequenceToken,
+        kScore,
+        kScoreDetails,
 
         // New fields must be added before the kNumFields sentinel.
         kNumFields
     };
+
+    /**
+     * Parses the MetaType from a given type name.
+     *
+     * Throws a user exception if the provided name is not a recognized name as argument to $meta.
+     */
+    static DocumentMetadataFields::MetaType parseMetaType(StringData name);
+
+    static StringData serializeMetaType(DocumentMetadataFields::MetaType type);
 
     /**
      * Reads serialized metadata out of 'buf', and uses it to populate 'out'. Expects 'buf' to have
@@ -141,6 +152,17 @@ public:
         return static_cast<bool>(_holder);
     }
 
+    /**
+     * Sets the given MetaType field to the Value provided.
+     *
+     * Throws a user exception if the type of the Value is not compatible with the type held in the
+     * metadata holder.
+     *
+     * The sort key cannot be set using this method since it must also be specified if the sort key
+     * is a single element sort key.
+     */
+    void setMetaFieldFromValue(MetaType type, Value val);
+
     bool hasTextScore() const {
         return _holder && _holder->metaFields.test(MetaType::kTextScore);
     }
@@ -153,6 +175,7 @@ public:
     void setTextScore(double score) {
         _setCommon(MetaType::kTextScore);
         _holder->textScore = score;
+        setScore(score);
     }
 
     bool hasRandVal() const {
@@ -228,6 +251,7 @@ public:
     void setSearchScore(double score) {
         _setCommon(MetaType::kSearchScore);
         _holder->searchScore = score;
+        setScore(score);
     }
 
     bool hasSearchHighlights() const {
@@ -284,6 +308,9 @@ public:
     void setSearchScoreDetails(BSONObj details) {
         _setCommon(MetaType::kSearchScoreDetails);
         _holder->searchScoreDetails = details.getOwned();
+        // The 'scoreDetails' metadata field is also set. The Value constructor takes an owned copy
+        // of details.
+        setScoreDetails(Value(details));
     }
 
     bool hasTimeseriesBucketMinTime() const {
@@ -344,6 +371,7 @@ public:
     void setVectorSearchScore(double vectorSearchScore) {
         _setCommon(MetaType::kVectorSearchScore);
         _holder->vectorSearchScore = vectorSearchScore;
+        setScore(vectorSearchScore);
     }
 
     bool hasSearchSequenceToken() const {
@@ -359,6 +387,45 @@ public:
         _setCommon(MetaType::kSearchSequenceToken);
         _holder->searchSequenceToken = details;
     }
+
+    bool hasScore() const {
+        return _holder && _holder->metaFields.test(MetaType::kScore);
+    }
+
+    double getScore() const {
+        tassert(9484100, "score must be present in metadata", hasScore());
+        return _holder->score;
+    }
+
+    void setScore(double score) {
+        _setCommon(MetaType::kScore);
+        _holder->score = score;
+    }
+
+    bool hasScoreDetails() const {
+        return _holder && _holder->metaFields.test(MetaType::kScoreDetails);
+    }
+
+    Value getScoreDetails() const {
+        tassert(9679301, "score details must be present in metadata", hasScoreDetails());
+        return _holder->scoreDetails;
+    }
+
+    void setScoreDetails(Value scoreDetails) {
+        _setCommon(MetaType::kScoreDetails);
+        _holder->scoreDetails = std::move(scoreDetails);
+    }
+
+    /**
+     * This sets 'scoreDetails' and retrieves the "value" field from 'scoreDetails' to set the
+     * 'score' meta field as well.
+     *
+     * This is the default way to set 'scoreDetails' (for example, this is used for
+     * {$setMetadata: kScoreDetails}), and will tassert if the "value" field isn't present.
+     * However, setting 'scoreDetails' via 'searchScoreDetails' will just go through
+     * setScoreDetails() without setting the 'score' too.
+     */
+    void setScoreAndScoreDetails(Value scoreDetails);
 
     void serializeForSorter(BufBuilder& buf) const;
 
@@ -408,6 +475,10 @@ private:
         BSONObj searchSortValues;
         double vectorSearchScore{0.0};
         Value searchSequenceToken;
+        double score{0.0};
+        // scoreDetails expects a Document as the underlying type, but to avoid dependency cycles,
+        // it's easier to store as Value.
+        Value scoreDetails;
     };
 
     // Null until the first setter is called, at which point a MetadataHolder struct is allocated.
