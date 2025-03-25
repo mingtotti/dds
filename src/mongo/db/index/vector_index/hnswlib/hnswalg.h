@@ -656,7 +656,9 @@ class HierarchicalNSW {
                     vector.getRawData(),
                     currObj1
                 );
-                if (top_candidates.size() < ef_construction_ || lowerBound > dist1) {
+                if (top_candidates.size() < ef_construction_ ||
+                    lowerBound > dist1 ||
+                    (sparse_ && lowerBound >= dist1)) {
                     candidateSet.emplace(-dist1, candidate_id);
 #ifdef USE_SSE
                     _mm_prefetch(getDataByInternalId(candidateSet.top().second), _MM_HINT_T0);
@@ -794,7 +796,10 @@ class HierarchicalNSW {
                     if (!bare_bone_search && stop_condition) {
                         flag_consider_candidate = stop_condition->should_consider_candidate(dist, lowerBound);
                     } else {
-                        flag_consider_candidate = top_candidates.size() < ef || lowerBound > dist;
+                        flag_consider_candidate =
+                            (top_candidates.size() < ef ||
+                             lowerBound > dist ||
+                             (sparse_ && lowerBound >= dist));
                     }
 
                     if (flag_consider_candidate) {
