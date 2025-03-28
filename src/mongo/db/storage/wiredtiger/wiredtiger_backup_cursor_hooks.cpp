@@ -116,21 +116,6 @@ BackupCursorState WiredTigerBackupCursorHooks::openBackupCursor(
         }
     }
 
-    // wait oplog committed
-    if (!oplogEnd.isNull()) {
-        auto* replCoord = repl::ReplicationCoordinator::get(opCtx->getServiceContext());
-        if (replCoord->isReplEnabled()) {
-            Timestamp ts = oplogEnd.getTimestamp() ;
-            if (auto status = replCoord->awaitTimestampCommitted(opCtx, ts); !status.isOK()) {
-                LOGV2_ERROR_OPTIONS(7000043,
-                                    {logv2::UserAssertAfterLog(status.code())},
-                                    "Wait for target timestamp has failed",
-                                    "reason"_attr = status,
-                                    "timestamp"_attr = ts);
-            }
-        }
-    }
-
     auto* engine = opCtx->getServiceContext()->getStorageEngine();
     engine->onBackup(opCtx);
 
