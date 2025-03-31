@@ -30,6 +30,7 @@ PASSED_CONFIG_FILE=
 IS_ALL_PORT="false"
 REMOVE_ALL_NODES="false"
 STOP_BY_FORCE="false"
+KEEP_GUARD="false"
 ROLE=
 MODE=
 DDS_USER=
@@ -398,7 +399,7 @@ function start(){
                 pid=`ps -ef | grep "${yaml}" | grep -v "grep" | awk '{print $2}'`
                 if [ "${pid}" == "" ]; then
                     echo "[ERROR] Failed to start node \"${PORT}\"" >&2
-                    remove_guard "${yaml}"
+                    keep_or_remove_guard "${yaml}"
                     exit 7
                 else
                     echo "[INFO] \"${PORT}\" is successfully started"
@@ -412,7 +413,7 @@ function start(){
             else
                 wait ${JOB_PIDS[0]}
                 rc=$?
-                test $rc -ne 0 && echo "[ERROR] Failed to start node \"${PORT}\", rc: ${rc}" >&2 && remove_guard "${yaml}" && exit 7
+                test $rc -ne 0 && echo "[ERROR] Failed to start node \"${PORT}\", rc: ${rc}" >&2 && keep_or_remove_guard "${yaml}" && exit 7
                 echo "[INFO] \"${PORT}\" is successfully started"
                 break
             fi
@@ -450,7 +451,7 @@ function start(){
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         start_one "${yaml}"
-        test $? -ne 0 && echo "[ERROR] Failed to start config node with ${yaml}" >&2 && remove_guard "${yaml}" && rc=7
+        test $? -ne 0 && echo "[ERROR] Failed to start config node with ${yaml}" >&2 && keep_or_remove_guard "${yaml}" && rc=7
     done
 
     sleep $wait_time
@@ -468,7 +469,7 @@ function start(){
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         start_one "${yaml}"
-        test $? -ne 0 && echo "[ERROR] Failed to start shard node with ${yaml}" >&2 && remove_guard "${yaml}" && rc=7
+        test $? -ne 0 && echo "[ERROR] Failed to start shard node with ${yaml}" >&2 && keep_or_remove_guard "${yaml}" && rc=7
     done
 
     sleep $wait_time
@@ -486,7 +487,7 @@ function start(){
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         start_one "${yaml}"
-        test $? -ne 0 && echo "[ERROR] Failed to start router node with ${yaml}" >&2 && remove_guard "${yaml}" && rc=7
+        test $? -ne 0 && echo "[ERROR] Failed to start router node with ${yaml}" >&2 && keep_or_remove_guard "${yaml}" && rc=7
     done
 
     sleep $wait_time
@@ -504,7 +505,7 @@ function start(){
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         start_one "${yaml}"
-        test $? -ne 0 && echo "[ERROR] Failed to start replset node with ${yaml}" >&2 && remove_guard "${yaml}" && rc=7
+        test $? -ne 0 && echo "[ERROR] Failed to start replset node with ${yaml}" >&2 && keep_or_remove_guard "${yaml}" && rc=7
     done
 
     sleep $wait_time
@@ -522,7 +523,7 @@ function start(){
         PORT_ARRAY[$PORT_COUNT]="${fname%%.yaml*}"
         PORT_COUNT=$((PORT_COUNT + 1))
         start_one "${yaml}"
-        test $? -ne 0 && echo "[ERROR] Failed to start standalone node with ${yaml}" >&2 && remove_guard "${yaml}" && rc=7
+        test $? -ne 0 && echo "[ERROR] Failed to start standalone node with ${yaml}" >&2 && keep_or_remove_guard "${yaml}" && rc=7
     done
 
     sleep $wait_time
@@ -537,7 +538,7 @@ function start(){
             if [ "${pid}" == "" ]; then
                 echo "[ERROR] Failed to start node \"${port}\"" >&2
                 echo "[ERROR] Please check you user and run \"sdb_dds_ctl start --port=${port}\" to get more informations" >&2
-                remove_guard "${yaml}"
+                keep_or_remove_guard "${yaml}"
                 rc=7
                 continue
             else
@@ -561,7 +562,7 @@ function start(){
         if [ $tmprc -ne 0 ]; then
             echo "[ERROR] Failed to start node \"${port}\", rc: ${tmprc}" >&2
             echo "[ERROR] Please check you user and run \"sdb_dds_ctl start --port=${port}\" to get more informations" >&2
-            remove_guard "${CONF_LOCAL_PATH}/${port}.yaml"
+            keep_or_remove_guard "${CONF_LOCAL_PATH}/${port}.yaml"
             rc=7
             continue
         fi
@@ -570,7 +571,7 @@ function start(){
         if [ "${pid}" == "" ]; then
             echo "[ERROR] Failed to start node \"${port}\"" >&2
             echo "[ERROR] Please check you user and run \"sdb_dds_ctl start --port=${port}\" to get more informations" >&2
-            remove_guard "${CONF_LOCAL_PATH}/${port}.yaml"
+            keep_or_remove_guard "${CONF_LOCAL_PATH}/${port}.yaml"
             rc=7
         else
             echo "[INFO] \"${port}\" is successfully started"
@@ -640,6 +641,14 @@ function remove_guard(){
         return 6
     fi
     return 0
+}
+
+function keep_or_remove_guard(){
+    if [ "${KEEP_GUARD}" == "true" ]; then
+        return 0
+    fi
+    remove_guard "${1}"
+    return $?
 }
 
 function restore_guard(){
@@ -2809,6 +2818,7 @@ bindip_first_use="true"
 configdb_first_use="true"
 all_first_use="true"
 force_first_use="true"
+keep_guard_first_use="true"
 shardsvr_first_use="true"
 configsvr_first_use="true"
 allnodes_first_use="true"
@@ -2883,7 +2893,7 @@ function exit_flock(){
 PARAMETER_COUNT=$#
 test $# -eq 0 && { show_help && exit 1; }
 
-ARGS=`getopt -o hvl --long all,configfile:,force,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,logszlimitmb:,lognumlimit:,cpu:,memory-mb:,memory-mb-soft:,io-read-max-mbps:,io-write-max-mbps:,deploy-version:,deploy-tag:,help,version,long -n "${ME}" -- "$@"`
+ARGS=`getopt -o hvl --long all,configfile:,force,keep-guard,port:,dbpath:,replname:,bindip:,shardsvr,configsvr,configdb:,all-nodes,logszlimitmb:,lognumlimit:,cpu:,memory-mb:,memory-mb-soft:,io-read-max-mbps:,io-write-max-mbps:,deploy-version:,deploy-tag:,help,version,long -n "${ME}" -- "$@"`
 rc=$?
 test $rc -ne 0 && exit $rc
 
@@ -2920,6 +2930,10 @@ do
                                             ;;
         --force )                           STOP_BY_FORCE="true"
                                             check_first_use "force"
+                                            shift 1
+                                            ;;
+        --keep-guard )                      KEEP_GUARD="true"
+                                            check_first_use "keep_guard"
                                             shift 1
                                             ;;
         --port )                            PORT="${2}"

@@ -145,11 +145,20 @@ function keep_node_alive(){
                 continue
             fi
             print_log "LOG" "Node \"${port}\" process doesn't exist, try to start it."
-            "${CTL_PATH}" start --port="${port}" > /dev/null 2>&1
-            if [ $? -eq 0 ]; then
+            "${CTL_PATH}" start --port="${port}" --keep-guard > /dev/null 2>&1
+            rc=$?
+            if [ $rc -eq 0 ]; then
                 print_log "LOG" "\"${port}\" is successfully started"
+            elif [ $rc -eq 1 ]; then
+                "${CTL_PATH}" start --port="${port}" > /dev/null 2>&1
+                rc=$?
+                if [ $rc -eq 0 ]; then
+                    print_log "LOG" "\"${port}\" is successfully started"
+                else
+                    print_log "ERROR" "Failed to start node \"${port}\", rc: \"${rc}\""
+                fi
             else
-                print_log "ERROR" "Failed to start node \"${port}\""
+                print_log "ERROR" "Failed to start node \"${port}\" with --keep-guard, rc: \"${rc}\""
             fi
         fi
     done
