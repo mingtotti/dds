@@ -30,7 +30,6 @@
 #pragma once
 
 #include "mongo/base/error_codes.h"
-#include "mongo/bson/util/builder.h"
 #include "mongo/util/assert_util.h"
 #include "mongo/db/index/vector_index/util/scalar.h"
 #include "mongo/util/bufreader.h"
@@ -94,6 +93,11 @@ public:
 
     void setRawData(const void* data) {
         _data = const_cast<void*>(data);
+    }
+
+    void reset() {
+        _data = nullptr;
+        _dataSize = 0;
     }
 
 protected:
@@ -186,6 +190,11 @@ public:
         return VectorView(*this);
     }
 
+    std::unique_ptr<char[]> release() {
+        VectorView::reset();
+        return std::move(_ownedData);
+    }
+
 protected:
     void _resize(size_t dataSize) {
         if (dataSize == _dataSize) {
@@ -228,6 +237,11 @@ public:
     DenseVectorView(const DenseVectorView& other)
     : VectorView(other),
       _dim(other._dim) {
+    }
+
+    DenseVectorView(const VectorView& other, size_t dim)
+    : VectorView(other),
+      _dim(dim) {
     }
 
     DenseVectorView& operator =(const DenseVectorView& other) {
@@ -423,6 +437,18 @@ public:
             );
         }
         return 0;
+    }
+
+    template<typename T>
+    inline SparseScalar<T>& getSparseScalarRefAs(size_t index) {
+        dassert(index < getNonZeroDim());
+        return *(_getSparseDataAs<T>(_data) + index);
+    }
+
+    template<typename T>
+    inline const SparseScalar<T>& getSparseScalarRefAs(size_t index) const {
+        dassert(index < getNonZeroDim());
+        return *(_getSparseDataAs<T>(_data) + index);
     }
 
     inline static uint32_t getNonZeroDim(const void* data) {

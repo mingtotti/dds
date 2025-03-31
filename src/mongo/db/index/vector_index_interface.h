@@ -401,6 +401,21 @@ public:
         return VectorSimilarityEnum::EUCLIDEAN;
     }
 
+    static vector_index::SimilarityType getSimilarityType(
+        VectorSimilarityEnum similarity
+    ) {
+        switch (similarity) {
+            case VectorSimilarityEnum::EUCLIDEAN:
+                return vector_index::SimilarityType::EUCLIDEAN;
+            case VectorSimilarityEnum::COSINE:
+                return vector_index::SimilarityType::COSINE;
+            case VectorSimilarityEnum::DOT_PRODUCT:
+                return vector_index::SimilarityType::DOT_PRODUCT;
+            default:
+                uasserted(ErrorCodes::InternalError, "unknown similarity function");
+        }
+    }
+
 protected:
     virtual void _truncateImpl(
         OperationContext* opCtx,

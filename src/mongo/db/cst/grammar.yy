@@ -219,6 +219,7 @@
     INDEX_OF_BYTES
     INDEX_OF_CP
     INNERPRODUCT_DISTANCE
+    INNERPRODUCT_DISTANCE_SPARSE_VEC
     INT_NEGATIVE_ONE "-1 (int)"
     INT_ONE "1 (int)"
     INT_ZERO "zero (int)"
@@ -244,6 +245,7 @@
     MULTIPLY
     NE
     NOR
+    NORMALIZE_SPARSE_VECTOR
     NORMALIZE_VECTOR
     NOT
     OR
@@ -374,7 +376,11 @@
 %nterm <CNode> isoDayOfWeek isoWeek isoWeekYear millisecond minute month second week year
 %nterm <CNode> typeExpression convert toBool toDate toDecimal toDouble toInt toLong
 %nterm <CNode> toObjectId toString type
-%nterm <CNode> abs ceil divide exponent floor ln log logten mod multiply pow round sqrt subtract trunc cosineDistance cosineDistanceSparseVec innerProductDistance innerProductDistanceSparseVec euclideanDistance euclideanDistanceSparseVec normalizeVector
+%nterm <CNode> abs ceil divide exponent floor ln log logten mod multiply pow round sqrt subtract trunc
+%nterm <CNode> cosineDistance cosineDistanceSparseVec
+%nterm <CNode> innerProductDistance innerProductDistanceSparseVec
+%nterm <CNode> euclideanDistance euclideanDistanceSparseVec
+%nterm <CNode> normalizeVector normalizeSparseVector
 %nterm <CNode> arrayExps arrayElemAt arrayToObject concatArrays filter first in indexOfArray isArray
 %nterm <std::pair<CNode::Fieldname, CNode>> onErrorArg onNullArg
 %nterm <std::pair<CNode::Fieldname, CNode>> asArg
@@ -1404,7 +1410,7 @@ aggExprAsUserFieldname:
     }
     | INNERPRODUCT_DISTANCE_SPARSE_VEC {
         $$ = UserFieldname{"$innerProductDistanceSparseVec"};
-    } 
+    }
     | EUCLIDEAN_DISTANCE {
         $$ = UserFieldname{"$euclideanDistance"};
     }
@@ -1413,6 +1419,9 @@ aggExprAsUserFieldname:
     }
     | NORMALIZE_VECTOR {
         $$ = UserFieldname{"$normalizeVector"};
+    }
+    | NORMALIZE_SPARSE_VECTOR {
+        $$ = UserFieldname{"$normalizeSparseVector"};
     }
 ;
 
@@ -1777,8 +1786,12 @@ idAsProjectionPath:
 ;
 
 maths:
-    add | abs | ceil | divide | exponent | floor | ln | log | logten | mod | multiply | pow | round 
-    | sqrt | subtract | trunc | cosineDistance | cosineDistanceSparseVec | innerProductDistance | innerProductDistanceSparseVec | euclideanDistance | normalizeVector | euclideanDistanceSparseVec
+    add | abs | ceil | divide | exponent | floor | ln | log | logten | mod | multiply | pow | round
+    | sqrt | subtract | trunc
+    | cosineDistance | cosineDistanceSparseVec
+    | innerProductDistance | innerProductDistanceSparseVec
+    | euclideanDistance | euclideanDistanceSparseVec
+    | normalizeVector | normalizeSparseVector
 ;
 
 meta:
@@ -1903,7 +1916,7 @@ innerProductDistance:
                                           CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
     }
 ;
-innerProductDistance:
+innerProductDistanceSparseVec:
     START_OBJECT INNERPRODUCT_DISTANCE_SPARSE_VEC START_ARRAY expression[expr1] expression[expr2] END_ARRAY END_OBJECT {
         $$ = CNode{CNode::ObjectChildren{{KeyFieldname::innerProductDistanceSparseVec,
                                           CNode{CNode::ArrayChildren{$expr1, $expr2}}}}};
@@ -1924,6 +1937,11 @@ euclideanDistanceSparseVec:
 normalizeVector:
     START_OBJECT NORMALIZE_VECTOR singleArgExpression END_OBJECT {
         $$ = CNode{CNode::ObjectChildren{{KeyFieldname::normalizeVector, $singleArgExpression}}};
+    }
+;
+normalizeSparseVector:
+    START_OBJECT NORMALIZE_SPARSE_VECTOR singleArgExpression END_OBJECT {
+        $$ = CNode{CNode::ObjectChildren{{KeyFieldname::normalizeSparseVector, $singleArgExpression}}};
     }
 ;
 pow:

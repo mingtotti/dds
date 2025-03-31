@@ -40,19 +40,19 @@ class SpaceFactory {
 public:
     static std::unique_ptr<vector_index::SpaceInterface>
     createSpaceF32(
-        VectorSimilarityEnum similarity,
+        SimilarityType similarity,
         size_t dimemsion,
         VectorHardwareSupport support
     ) {
         std::unique_ptr<vector_index::SpaceInterface> space;
         switch (similarity) {
-        case VectorSimilarityEnum::EUCLIDEAN:
+        case SimilarityType::EUCLIDEAN:
             space = std::make_unique<vector_index::L2SquareSpace>(dimemsion, support);
             break;
-        case VectorSimilarityEnum::COSINE:
+        case SimilarityType::COSINE:
             space = std::make_unique<vector_index::CosineSpace>(dimemsion, support);
             break;
-        case VectorSimilarityEnum::DOT_PRODUCT:
+        case SimilarityType::DOT_PRODUCT:
             space = std::make_unique<vector_index::InnerProductSpace>(dimemsion, support);
             break;
         default:
@@ -65,19 +65,19 @@ public:
 
     static std::unique_ptr<vector_index::SpaceInterface>
     createSpaceI8(
-        VectorSimilarityEnum similarity,
+        SimilarityType similarity,
         size_t dimemsion,
         VectorHardwareSupport support
     ) {
         std::unique_ptr<vector_index::SpaceInterface> space;
         switch (similarity) {
-        case VectorSimilarityEnum::EUCLIDEAN:
+        case SimilarityType::EUCLIDEAN:
             space = std::make_unique<vector_index::L2SquareSpaceI8>(dimemsion, support);
             break;
-        case VectorSimilarityEnum::COSINE:
+        case SimilarityType::COSINE:
             space = std::make_unique<vector_index::CosineSpaceI8>(dimemsion, support);
             break;
-        case VectorSimilarityEnum::DOT_PRODUCT:
+        case SimilarityType::DOT_PRODUCT:
             space = std::make_unique<vector_index::InnerProductSpaceI8>(dimemsion, support);
             break;
         default:
@@ -91,7 +91,7 @@ public:
     static std::unique_ptr<vector_index::SpaceInterface>
     createSpace(
         ScalarType type,
-        VectorSimilarityEnum similarity,
+        SimilarityType similarity,
         size_t dimemsion,
         VectorHardwareSupport support
     ) {
@@ -111,17 +111,17 @@ public:
 
     static std::unique_ptr<vector_index::SpaceInterface>
     createSpaceSparse(
-        VectorSimilarityEnum similarity
+        SimilarityType similarity
     ) {
         std::unique_ptr<vector_index::SpaceInterface> space;
         switch (similarity) {
-        case VectorSimilarityEnum::EUCLIDEAN:
+        case SimilarityType::EUCLIDEAN:
             space = std::make_unique<vector_index::L2SquareSpaceSparse>();
             break;
-        case VectorSimilarityEnum::COSINE:
+        case SimilarityType::COSINE:
             space = std::make_unique<vector_index::CosineSpaceSparse>();
             break;
-        case VectorSimilarityEnum::DOT_PRODUCT:
+        case SimilarityType::DOT_PRODUCT:
             space = std::make_unique<vector_index::InnerProductSpaceSparse>();
             break;
         default:

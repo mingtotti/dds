@@ -46,7 +46,7 @@ protected:
     typedef QuantizerInterface BASE;
 public:
     QuantizerPQBase(
-        VectorSimilarityEnum similarity,
+        SimilarityType similarity,
         size_t dim,
         size_t segments,
         ScalarType quantizedType,
@@ -427,7 +427,7 @@ public:
     public:
         SpacePQBase(
             QuantizerPQBase<TO_TYPE>& quantizer,
-            VectorSimilarityEnum similarity,
+            SimilarityType similarity,
             VectorHardwareSupport support
         ) : SpaceInterface(quantizer.getQuantizedType(), quantizer.getQuantizedDim()),
             _quantizer(quantizer),
@@ -443,7 +443,7 @@ public:
 
         virtual ~SpacePQBase() = default;
 
-        virtual VectorSimilarityEnum getSimilarity() const override {
+        virtual SimilarityType getSimilarity() const override {
             return _space->getSimilarity();
         }
 
@@ -468,7 +468,7 @@ public:
     public:
         SpacePQSDC(
             QuantizerPQBase<TO_TYPE>& quantizer,
-            VectorSimilarityEnum similarity,
+            SimilarityType similarity,
             VectorHardwareSupport support,
             const Matrix& cache
         ) : SpacePQBase(quantizer, similarity, support),
@@ -481,12 +481,12 @@ public:
         using SpacePQBase::_quantizer;
         using SpacePQBase::_space;
 
-        virtual float _calcDist(const void* pVect1, const void* pVect2) override {
+        virtual float _calculateSimilarity(const void* pVect1, const void* pVect2) override {
             float dist = 0.0;
             if (_cache.isValid()) {
                 const TO_TYPE* p1 = static_cast<const TO_TYPE*>(pVect1);
                 const TO_TYPE* p2 = static_cast<const TO_TYPE*>(pVect2);
-                if (_space->getSimilarity() == VectorSimilarityEnum::COSINE) {
+                if (_space->getSimilarity() == SimilarityType::COSINE) {
                     float square = 0.0;
                     float norm1 = 0.0;
                     float norm2 = 0.0;
@@ -536,7 +536,7 @@ public:
                     );
                     offset += cluster->getDim();
                 }
-                dist = _space->calcDistWithoutFixup(pDecoded1.get(), pDecoded2.get());
+                dist = _space->calculateRawSimilarity(pDecoded1.get(), pDecoded2.get());
             }
             return dist;
         }
@@ -549,7 +549,7 @@ public:
     public:
         SpacePQADC(
             QuantizerPQBase<TO_TYPE>& quantizer,
-            VectorSimilarityEnum similarity,
+            SimilarityType similarity,
             VectorHardwareSupport support
         ) : SpacePQBase(quantizer, similarity, support) {
         }
@@ -560,7 +560,7 @@ public:
         using SpacePQBase::_quantizer;
         using SpacePQBase::_space;
 
-        virtual float _calcDist(const void* pVect1, const void* pVect2) override {
+        virtual float _calculateSimilarity(const void* pVect1, const void* pVect2) override {
             const float* pDecoded1 = static_cast<const float*>(pVect1);
             const TO_TYPE* p2 = static_cast<const TO_TYPE*>(pVect2);
             auto pDecoded2 = std::make_unique<float[]>(_quantizer.getDim());
@@ -575,12 +575,12 @@ public:
                 );
                 offset += cluster->getDim();
             }
-            return _space->calcDistWithoutFixup(pDecoded1, pDecoded2.get());
+            return _space->calculateRawSimilarity(pDecoded1, pDecoded2.get());
         }
     };
 
     virtual std::unique_ptr<SpaceInterface> createSpace(
-        VectorSimilarityEnum similarity,
+        SimilarityType similarity,
         VectorHardwareSupport support
     ) override {
         if (_isSymDistCalc) {
@@ -686,7 +686,7 @@ protected:
 class QuantizerPQ8 : public QuantizerPQBase<uint8_t> {
 public:
     QuantizerPQ8(
-        VectorSimilarityEnum similarity,
+        SimilarityType similarity,
         size_t dim,
         size_t segments,
         bool isSymDistCalc,
@@ -710,14 +710,14 @@ protected:
             return;
         }
         _distCache.resize(_segments, _centroids * (_centroids + 1) / 2);
-        if (_spaceBased->getSimilarity() == VectorSimilarityEnum::COSINE) {
+        if (_spaceBased->getSimilarity() == SimilarityType::COSINE) {
             for (size_t i = 0; i < _segments; ++i) {
                 auto& cluster = _clusters[i];
                 InnerProductSpace space(cluster->getDim(), support);
                 size_t col = 0;
                 for (size_t j = 0; j < _centroids; ++j) {
                     for (size_t k = 0; k <= j; ++k) {
-                        float dist = space.calcDistWithoutFixup(
+                        float dist = space.calculateRawSimilarity(
                             cluster->getCentroid(j),
                             cluster->getCentroid(k)
                         );
@@ -731,7 +731,7 @@ protected:
                 size_t col = 0;
                 for (size_t j = 0; j < _centroids; ++j) {
                     for (size_t k = 0; k <= j; ++k) {
-                        float dist = cluster->getSpace()->calcDistWithoutFixup(
+                        float dist = cluster->getSpace()->calculateRawSimilarity(
                             cluster->getCentroid(j),
                             cluster->getCentroid(k)
                         );

@@ -32,10 +32,15 @@
 #include "mongo/db/index/vector_index/util/hardware.h"
 #include "mongo/db/index/vector_index/util/vector.h"
 #include "mongo/db/index/vector_index/distance/distance.h"
-#include "mongo/db/search_index_commands_gen.h"
 
 namespace mongo {
 namespace vector_index {
+
+enum class SimilarityType : std::int32_t {
+    EUCLIDEAN,
+    COSINE,
+    DOT_PRODUCT,
+};
 
 class SpaceInterface {
 public:
@@ -47,7 +52,7 @@ public:
 
     virtual ~SpaceInterface() = default;
 
-    virtual VectorSimilarityEnum getSimilarity() const = 0;
+    virtual SimilarityType getSimilarity() const = 0;
 
     ScalarType getType() const {
         return _type;
@@ -61,36 +66,61 @@ public:
         return _dim;
     }
 
-    inline float calcDist(const DenseVectorView& vec1, const DenseVectorView& vec2) {
+    bool isSparse() const {
+        return 0 == _dim;
+    }
+
+    void resize(size_t dim) {
+        dassert(dim > 0);
+        if (dim > 0 && _dim > 0 && dim != _dim) {
+            _dim = dim;
+            _dataSize = dim > 0 ? dim * getScalarSize(_type) : 0;
+            _onResize(dim);
+        }
+    }
+
+    inline float calculateSimilarity(const DenseVectorView& vec1, const DenseVectorView& vec2) {
         dassert(vec1.getType() == _type);
         dassert(vec2.getType() == _type);
         dassert(vec1.getDim() == _dim);
         dassert(vec2.getDim() == _dim);
-        return fixup(_calcDist(vec1.getRawData(), vec2.getRawData()));
+        return fixup(_calculateSimilarity(vec1.getRawData(), vec2.getRawData()));
     }
 
-    inline float calcDist(const void* pVect1, const void* pVect2) {
-        return fixup(_calcDist(pVect1, pVect2));
+    inline float calculateSimilarity(const void* pVect1, const void* pVect2) {
+        return fixup(_calculateSimilarity(pVect1, pVect2));
     }
 
-    inline float calcDistWithoutFixup(const DenseVectorView& vec1, const DenseVectorView& vec2) {
+    inline float calculateDistance(const VectorView& vec1, const VectorView& vec2) {
+        return toDistance(calculateSimilarity(vec1.getRawData(), vec2.getRawData()));
+    }
+
+    inline float calculateRawSimilarity(const DenseVectorView& vec1, const DenseVectorView& vec2) {
         dassert(vec1.getType() == _type);
         dassert(vec2.getType() == _type);
         dassert(vec1.getDim() == _dim);
         dassert(vec2.getDim() == _dim);
-        return _calcDist(vec1.getRawData(), vec2.getRawData());
+        return _calculateSimilarity(vec1.getRawData(), vec2.getRawData());
     }
 
-    inline float calcDistWithoutFixup(const void* pVect1, const void* pVect2) {
-        return _calcDist(pVect1, pVect2);
+    inline float calculateRawSimilarity(const void* pVect1, const void* pVect2) {
+        return _calculateSimilarity(pVect1, pVect2);
     }
 
     virtual float toScore(float dist) = 0;
+
+    virtual float toDistance(float dist) {
+        return dist;
+    }
+
     virtual float fixup(float dist) = 0;
     virtual bool needDequantize() const = 0;
 
 protected:
-    virtual float _calcDist(const void* pVect1, const void* pVect2) = 0;
+    virtual float _calculateSimilarity(const void* pVect1, const void* pVect2) = 0;
+
+    virtual void _onResize(size_t dim) {
+    }
 
 protected:
     ScalarType _type;
@@ -102,20 +132,26 @@ using DIST_FUNC = float(*)(const void*, const void*, size_t);
 
 class SpaceFuncInterface : public SpaceInterface {
 public:
-    SpaceFuncInterface(ScalarType type, size_t dim, DIST_FUNC distFunc)
+    SpaceFuncInterface(ScalarType type, size_t dim, DIST_FUNC simFunc)
     : SpaceInterface(type, dim),
-      _distFunc(distFunc) {
+      _simFunc(simFunc) {
     }
 
     virtual ~SpaceFuncInterface() = default;
 
 protected:
-    virtual inline float _calcDist(const void* pVect1, const void* pVect2) override {
-        return _distFunc(pVect1, pVect2, _dim);
+    virtual inline float _calculateSimilarity(const void* pVect1, const void* pVect2) override {
+        return _simFunc(pVect1, pVect2, _dim);
     }
 
+    virtual void _onResize(size_t dim) override {
+        _simFunc = _getSimFunc(dim, VectorHardwareSupport::kMax);
+    }
+
+    virtual DIST_FUNC _getSimFunc(size_t dim, VectorHardwareSupport support) const = 0;
+
 protected:
-    DIST_FUNC _distFunc;
+    DIST_FUNC _simFunc;
 };
 
 } // namespace vector_index

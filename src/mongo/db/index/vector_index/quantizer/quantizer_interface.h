@@ -231,7 +231,7 @@ public:
     public:
         SpaceQuantized(
             QuantizerInterface& quantizer,
-            VectorSimilarityEnum similarity,
+            SimilarityType similarity,
             VectorHardwareSupport support
         ) : SpaceInterface(quantizer.getQuantizedType(), quantizer.getQuantizedDim()),
             _quantizer(quantizer),
@@ -250,7 +250,7 @@ public:
 
         virtual ~SpaceQuantized() = default;
 
-        virtual VectorSimilarityEnum getSimilarity() const override {
+        virtual SimilarityType getSimilarity() const override {
             return _space->getSimilarity();
         }
 
@@ -267,8 +267,8 @@ public:
         }
 
     protected:
-        virtual inline float _calcDist(const void* pVect1, const void* pVect2) override {
-            return _space->calcDistWithoutFixup(pVect1, pVect2);
+        virtual inline float _calculateSimilarity(const void* pVect1, const void* pVect2) override {
+            return _space->calculateRawSimilarity(pVect1, pVect2);
         }
 
     protected:
@@ -278,7 +278,7 @@ public:
     };
 
     virtual std::unique_ptr<SpaceInterface> createSpace(
-        VectorSimilarityEnum similarity,
+        SimilarityType similarity,
         VectorHardwareSupport support
     ) {
         return std::make_unique<SpaceQuantized>(*this, similarity, support);

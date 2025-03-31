@@ -189,7 +189,9 @@ VectorIndexIVF::VectorIndexIVF(const IndexCatalogEntry* entry,
     } else {
         dassert(_definition.getNumDimensions());
         _cluster = std::make_unique<vector_index::Cluster>(
-            _definition.getSimilarity().get_value_or(getDefaultSimilarity(_indexType)),
+            getSimilarityType(
+                _definition.getSimilarity().get_value_or(
+                    getDefaultSimilarity(_indexType))),
             _definition.getNumDimensions().get_value_or(1),
             _nList,
             gExpectedVectorHardwareSupport,
@@ -1000,7 +1002,7 @@ size_t VectorIndexIVF::_searchCluster(
         auto& keyString = ks->keyString;
         if (!context.isFiltered(ks->loc)) {
             auto extraInfo = keyString.getExtraInfo();
-            float dist = _space->calcDist(
+            float dist = _space->calculateSimilarity(
                 context.getQueryVector().getRawData(),
                 extraInfo.pos()
             );
