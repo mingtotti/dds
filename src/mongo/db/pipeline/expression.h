@@ -45,6 +45,9 @@
 #include "mongo/db/commands/test_commands_enabled.h"
 #include "mongo/db/exec/document_value/document.h"
 #include "mongo/db/exec/document_value/value.h"
+#include "mongo/db/index/vector_index/space/space.h"
+#include "mongo/db/index/vector_index/util/normalizer.h"
+#include "mongo/db/index/vector_index/util/vector.h"
 #include "mongo/db/pipeline/dependencies.h"
 #include "mongo/db/pipeline/expression_context.h"
 #include "mongo/db/pipeline/expression_visitor.h"
@@ -4512,18 +4515,149 @@ private:
     static constexpr size_t _kCollation = 1;
 };
 
-class ExpressionCosineDistance final : public ExpressionFixedArity<ExpressionCosineDistance, 2>{
+class ExpressionVectorBase {
+protected:
+    ExpressionVectorBase() = default;
+    ~ExpressionVectorBase() = default;
+
+    static StatusWith<vector_index::DenseVector>
+    _generateDenseVector(
+        const char* opName,
+        const Value& value,
+        boost::optional<size_t> expectedDim,
+        size_t& currentDim
+    );
+
+    static StatusWith<vector_index::SparseVector>
+    _generateSparseVector(
+        const char* opName,
+        const Value& value
+    );
+
+    StatusWith<vector_index::Vector>
+    _generateVector(
+        const char* opName,
+        const Value& value,
+        bool isSparse,
+        boost::optional<size_t> expectedDim,
+        size_t& currentDim
+    ) const {
+        if (isSparse) {
+            currentDim = 0;
+            return _generateSparseVector(opName, value);
+        }
+        return _generateDenseVector(opName, value, expectedDim, currentDim);
+    }
+
+    static Value _generateValue(const vector_index::DenseVectorView& vector);
+    static Value _generateValue(const vector_index::SparseVectorView& vector);
+
+    Value _generateValue(
+        const vector_index::VectorView& vector,
+        bool isSparse,
+        size_t dim
+    ) const {
+        if (isSparse) {
+            return _generateValue(vector_index::SparseVectorView(vector));
+        }
+        return _generateValue(vector_index::DenseVectorView(vector, dim));
+    }
+};
+
+template <typename SubClass>
+class ExpressionVectorDistanceBase :
+    public ExpressionVectorBase, public ExpressionFixedArity<SubClass, 2> {
+protected:
+    static const size_t kDefaultDim = 1;
+
+    ExpressionVectorDistanceBase(
+        ExpressionContext* const expCtx,
+        VectorSimilarityEnum similarity,
+        bool isSparse
+    ) : ExpressionVectorBase(),
+        ExpressionFixedArity<SubClass, 2>(expCtx),
+        _space(
+            isSparse ?
+            vector_index::SpaceFactory::createSpaceSparse(similarity) :
+            vector_index::SpaceFactory::createSpaceF32(
+                similarity,
+                kDefaultDim,
+                vector_index::VectorHardwareSupport::kMax
+            )
+        ) {}
+
+    ExpressionVectorDistanceBase(
+        ExpressionContext* const expCtx,
+        Expression::ExpressionVector&& children,
+        VectorSimilarityEnum similarity,
+        bool isSparse
+    ) : ExpressionVectorBase(),
+        ExpressionFixedArity<SubClass, 2>(expCtx, std::move(children)),
+        _space(
+            isSparse ?
+            vector_index::SpaceFactory::createSpaceSparse(similarity) :
+            vector_index::SpaceFactory::createSpaceF32(
+                similarity,
+                kDefaultDim,
+                vector_index::VectorHardwareSupport::kMax
+            )
+        ) {}
+
+    virtual ~ExpressionVectorDistanceBase() = default;
+
+public:
+    virtual boost::intrusive_ptr<Expression> optimize() override;
+    virtual Value evaluate(const Document& root, Variables* variables) const override;
+
+protected:
+    std::unique_ptr<vector_index::SpaceInterface> _space;
+    boost::optional<size_t> _expectedDim;
+    vector_index::Vector _cachedLeftVector;
+    vector_index::Vector _cachedRightVector;
+};
+
+template <typename SubClass>
+class ExpressionVectorNormalizeBase :
+    public ExpressionVectorBase, public ExpressionFixedArity<SubClass, 1> {
+protected:
+    static const size_t kDefaultDim = 1;
+
+    ExpressionVectorNormalizeBase(
+        ExpressionContext* const expCtx,
+        bool isSparse
+    ) : ExpressionVectorBase(),
+        ExpressionFixedArity<SubClass, 1>(expCtx),
+        _normalizer(isSparse ? 0 : kDefaultDim) {}
+
+    ExpressionVectorNormalizeBase(
+        ExpressionContext* const expCtx,
+        Expression::ExpressionVector&& children,
+        bool isSparse
+    ) : ExpressionVectorBase(),
+        ExpressionFixedArity<SubClass, 1>(expCtx, std::move(children)),
+        _normalizer(isSparse ? 0 : kDefaultDim) {}
+
+    virtual ~ExpressionVectorNormalizeBase() = default;
+
+protected:
+    mutable vector_index::Normalizer _normalizer;
+};
+
+class ExpressionCosineDistance final
+    : public ExpressionVectorDistanceBase<ExpressionCosineDistance> {
 public:
     explicit ExpressionCosineDistance(ExpressionContext* const expCtx)
-        : ExpressionFixedArity<ExpressionCosineDistance, 2>(expCtx) {}
+        : ExpressionVectorDistanceBase<ExpressionCosineDistance>(
+            expCtx, VectorSimilarityEnum::COSINE, false) {}
 
-    ExpressionCosineDistance(ExpressionContext* const expCtx,
-                             ExpressionVector&& children)
-        : ExpressionFixedArity<ExpressionCosineDistance, 2>(
-            expCtx, std::move(children)) {}
+    ExpressionCosineDistance(
+        ExpressionContext* const expCtx, ExpressionVector&& children)
+        : ExpressionVectorDistanceBase<ExpressionCosineDistance>(
+            expCtx, std::move(children), VectorSimilarityEnum::COSINE, false) {}
 
-    Value evaluate(const Document& root, Variables* variables) const final;
-    const char* getOpName() const final;
+    const char* getOpName() const final {
+        return "$cosineDistance";
+    }
 
     void acceptVisitor(ExpressionMutableVisitor* visitor) final {
         return visitor->visit(this);
@@ -4532,24 +4666,23 @@ public:
     void acceptVisitor(ExpressionConstVisitor* visitor) const final {
         return visitor->visit(this);
     }
-    boost::intrusive_ptr<Expression> optimize();
-    Status checkCosineDistanceNumeric(Value l_val, Value r_val) const;
-private:
-    bool _lchild = false;
-    Value _cachedConstant;
 };
 
-class ExpressionCosineDistanceSparseVec final : public ExpressionFixedArity<ExpressionCosineDistanceSparseVec, 2>{
+class ExpressionCosineDistanceSparseVec final
+    : public ExpressionVectorDistanceBase<ExpressionCosineDistanceSparseVec>{
 public:
     explicit ExpressionCosineDistanceSparseVec(ExpressionContext* const expCtx)
-        : ExpressionFixedArity<ExpressionCosineDistanceSparseVec, 2>(expCtx) {}
+        : ExpressionVectorDistanceBase<ExpressionCosineDistanceSparseVec>(
+            expCtx, VectorSimilarityEnum::COSINE, true) {}
 
-    ExpressionCosineDistanceSparseVec(ExpressionContext* const expCtx,
-                             ExpressionVector&& children)
-        : ExpressionFixedArity<ExpressionCosineDistanceSparseVec, 2>(expCtx, std::move(children)) {}
+    ExpressionCosineDistanceSparseVec(
+        ExpressionContext* const expCtx, ExpressionVector&& children)
+        : ExpressionVectorDistanceBase<ExpressionCosineDistanceSparseVec>(
+            expCtx, std::move(children), VectorSimilarityEnum::COSINE, true) {}
 
-    Value evaluate(const Document& root, Variables* variables) const final;
-    const char* getOpName() const final;
+    const char* getOpName() const final {
+        return "$cosineDistanceSparseVec";
+    }
 
     void acceptVisitor(ExpressionMutableVisitor* visitor) final {
         return visitor->visit(this);
@@ -4558,25 +4691,23 @@ public:
     void acceptVisitor(ExpressionConstVisitor* visitor) const final {
         return visitor->visit(this);
     }
-
-    boost::intrusive_ptr<Expression> optimize();
-private:
-    bool _lchild = false;
-    Value _cachedConstant;    
 };
 
-class ExpressionInnerProductDistance final : public ExpressionFixedArity<ExpressionInnerProductDistance, 2>{
+class ExpressionInnerProductDistance final
+    : public ExpressionVectorDistanceBase<ExpressionInnerProductDistance> {
 public:
     explicit ExpressionInnerProductDistance(ExpressionContext* const expCtx)
-        : ExpressionFixedArity<ExpressionInnerProductDistance, 2>(expCtx) {}
+        : ExpressionVectorDistanceBase<ExpressionInnerProductDistance>(
+            expCtx, VectorSimilarityEnum::DOT_PRODUCT, false) {}
 
-    ExpressionInnerProductDistance(ExpressionContext* const expCtx,
-                             ExpressionVector&& children)
-        : ExpressionFixedArity<ExpressionInnerProductDistance, 2>(
-            expCtx, std::move(children)) {}
+    ExpressionInnerProductDistance(
+        ExpressionContext* const expCtx, ExpressionVector&& children)
+        : ExpressionVectorDistanceBase<ExpressionInnerProductDistance>(
+            expCtx, std::move(children), VectorSimilarityEnum::DOT_PRODUCT, false) {}
 
-    Value evaluate(const Document& root, Variables* variables) const final;
-    const char* getOpName() const final;
+    const char* getOpName() const final {
+        return "$innerProductDistance";
+    }
 
     void acceptVisitor(ExpressionMutableVisitor* visitor) final {
         return visitor->visit(this);
@@ -4585,24 +4716,23 @@ public:
     void acceptVisitor(ExpressionConstVisitor* visitor) const final {
         return visitor->visit(this);
     }
-    boost::intrusive_ptr<Expression> optimize();
-    Status checkInnerProductDistanceNumeric(Value l_val, Value r_val) const;
-private:
-    bool _lchild = false;
-    Value _cachedConstant;    
 };
 
-class ExpressionInnerProductDistanceSparseVec final : public ExpressionFixedArity<ExpressionInnerProductDistanceSparseVec, 2>{
+class ExpressionInnerProductDistanceSparseVec final
+    : public ExpressionVectorDistanceBase<ExpressionInnerProductDistanceSparseVec>{
 public:
     explicit ExpressionInnerProductDistanceSparseVec(ExpressionContext* const expCtx)
-        : ExpressionFixedArity<ExpressionInnerProductDistanceSparseVec, 2>(expCtx) {}
+        : ExpressionVectorDistanceBase<ExpressionInnerProductDistanceSparseVec>(
+            expCtx, VectorSimilarityEnum::DOT_PRODUCT, true) {}
 
-    ExpressionInnerProductDistanceSparseVec(ExpressionContext* const expCtx,
-                             ExpressionVector&& children)
-        : ExpressionFixedArity<ExpressionInnerProductDistanceSparseVec, 2>(expCtx, std::move(children)) {}
+    ExpressionInnerProductDistanceSparseVec(
+        ExpressionContext* const expCtx, ExpressionVector&& children)
+        : ExpressionVectorDistanceBase<ExpressionInnerProductDistanceSparseVec>(
+            expCtx, std::move(children), VectorSimilarityEnum::DOT_PRODUCT, true) {}
 
-    Value evaluate(const Document& root, Variables* variables) const final;
-    const char* getOpName() const final;
+    const char* getOpName() const final {
+        return "$innerProductDistanceSparseVec";
+    }
 
     void acceptVisitor(ExpressionMutableVisitor* visitor) final {
         return visitor->visit(this);
@@ -4611,25 +4741,23 @@ public:
     void acceptVisitor(ExpressionConstVisitor* visitor) const final {
         return visitor->visit(this);
     }
-
-    boost::intrusive_ptr<Expression> optimize();
-private:
-    bool _lchild = false;
-    Value _cachedConstant;    
 };
 
-class ExpressionEuclideanDistance final : public ExpressionFixedArity<ExpressionEuclideanDistance, 2>{
+class ExpressionEuclideanDistance final
+    : public ExpressionVectorDistanceBase<ExpressionEuclideanDistance> {
 public:
     explicit ExpressionEuclideanDistance(ExpressionContext* const expCtx)
-        : ExpressionFixedArity<ExpressionEuclideanDistance, 2>(expCtx) {}
+        : ExpressionVectorDistanceBase<ExpressionEuclideanDistance>(
+            expCtx, VectorSimilarityEnum::EUCLIDEAN, false) {}
 
-    ExpressionEuclideanDistance(ExpressionContext* const expCtx,
-                             ExpressionVector&& children)
-        : ExpressionFixedArity<ExpressionEuclideanDistance, 2>(
-            expCtx, std::move(children)) {}
+    ExpressionEuclideanDistance(
+        ExpressionContext* const expCtx, ExpressionVector&& children)
+        : ExpressionVectorDistanceBase<ExpressionEuclideanDistance>(
+            expCtx, std::move(children), VectorSimilarityEnum::EUCLIDEAN, false) {}
 
-    Value evaluate(const Document& root, Variables* variables) const final;
-    const char* getOpName() const final;
+    const char* getOpName() const final {
+        return "$euclideanDistance";
+    }
 
     void acceptVisitor(ExpressionMutableVisitor* visitor) final {
         return visitor->visit(this);
@@ -4638,25 +4766,23 @@ public:
     void acceptVisitor(ExpressionConstVisitor* visitor) const final {
         return visitor->visit(this);
     }
-
-    boost::intrusive_ptr<Expression> optimize();
-    Status checkEuclideanDistanceNumeric(Value l_val, Value r_val) const;
-private:
-    bool _lchild = false;
-    Value _cachedConstant;    
 };
 
-class ExpressionEuclideanDistanceSparseVec final : public ExpressionFixedArity<ExpressionEuclideanDistanceSparseVec, 2>{
+class ExpressionEuclideanDistanceSparseVec final
+    : public ExpressionVectorDistanceBase<ExpressionEuclideanDistanceSparseVec>{
 public:
     explicit ExpressionEuclideanDistanceSparseVec(ExpressionContext* const expCtx)
-        : ExpressionFixedArity<ExpressionEuclideanDistanceSparseVec, 2>(expCtx) {}
+        : ExpressionVectorDistanceBase<ExpressionEuclideanDistanceSparseVec>(
+            expCtx, VectorSimilarityEnum::EUCLIDEAN, true) {}
 
-    ExpressionEuclideanDistanceSparseVec(ExpressionContext* const expCtx,
-                             ExpressionVector&& children)
-        : ExpressionFixedArity<ExpressionEuclideanDistanceSparseVec, 2>(expCtx, std::move(children)) {}
+    ExpressionEuclideanDistanceSparseVec(
+        ExpressionContext* const expCtx, ExpressionVector&& children)
+        : ExpressionVectorDistanceBase<ExpressionEuclideanDistanceSparseVec>(
+            expCtx, std::move(children), VectorSimilarityEnum::EUCLIDEAN, true) {}
 
-    Value evaluate(const Document& root, Variables* variables) const final;
-    const char* getOpName() const final;
+    const char* getOpName() const final {
+        return "$euclideanDistanceSparseVec";
+    }
 
     void acceptVisitor(ExpressionMutableVisitor* visitor) final {
         return visitor->visit(this);
@@ -4665,25 +4791,24 @@ public:
     void acceptVisitor(ExpressionConstVisitor* visitor) const final {
         return visitor->visit(this);
     }
-
-    boost::intrusive_ptr<Expression> optimize();
-private:
-    bool _lchild = false;
-    Value _cachedConstant;    
 };
 
-class ExpressionNormalizeVector final : public ExpressionFixedArity<ExpressionNormalizeVector, 1> {
+class ExpressionNormalizeVector final
+    : public ExpressionVectorNormalizeBase<ExpressionNormalizeVector> {
 public:
     explicit ExpressionNormalizeVector(ExpressionContext* const expCtx)
-        : ExpressionFixedArity<ExpressionNormalizeVector, 1>(expCtx) {}
+        : ExpressionVectorNormalizeBase<ExpressionNormalizeVector>(expCtx, false) {}
 
-    ExpressionNormalizeVector(ExpressionContext* const expCtx,
-                              ExpressionVector&& children)
-        : ExpressionFixedArity<ExpressionNormalizeVector, 1>(
-            expCtx, std::move(children)) {}
+    ExpressionNormalizeVector(
+        ExpressionContext* const expCtx, ExpressionVector&& children)
+        : ExpressionVectorNormalizeBase<ExpressionNormalizeVector>(
+            expCtx, std::move(children), false) {}
 
     Value evaluate(const Document& root, Variables* variables) const final;
-    const char* getOpName() const final;
+
+    const char* getOpName() const final {
+        return "$normalizeVector";
+    }
 
     void acceptVisitor(ExpressionMutableVisitor* visitor) final {
         return visitor->visit(this);
@@ -4692,9 +4817,32 @@ public:
     void acceptVisitor(ExpressionConstVisitor* visitor) const final {
         return visitor->visit(this);
     }
+};
 
-    boost::intrusive_ptr<Expression> optimize();
-    Status checkNormalizeVectorNumeric(Value val) const;
+class ExpressionNormalizeSparseVector final
+    : public ExpressionVectorNormalizeBase<ExpressionNormalizeSparseVector> {
+public:
+    explicit ExpressionNormalizeSparseVector(ExpressionContext* const expCtx)
+        : ExpressionVectorNormalizeBase<ExpressionNormalizeSparseVector>(expCtx, true) {}
+
+    ExpressionNormalizeSparseVector(
+        ExpressionContext* const expCtx, ExpressionVector&& children)
+        : ExpressionVectorNormalizeBase<ExpressionNormalizeSparseVector>(
+            expCtx, std::move(children), true) {}
+
+    Value evaluate(const Document& root, Variables* variables) const final;
+
+    const char* getOpName() const final {
+        return "$normalizeSparseVector";
+    }
+
+    void acceptVisitor(ExpressionMutableVisitor* visitor) final {
+        return visitor->visit(this);
+    }
+
+    void acceptVisitor(ExpressionConstVisitor* visitor) const final {
+        return visitor->visit(this);
+    }
 };
 
 /**

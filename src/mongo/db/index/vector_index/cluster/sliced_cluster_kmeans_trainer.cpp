@@ -108,7 +108,7 @@ void SlicedClusterKMeansTrainer::_endTrainImpl() {
         double totalDist = 0.0;
         for (size_t j = 0; j < cluster->getNumClusters(); ++j) {
             auto nextCentSlice = _slicer.getSlice(i, _nextCentroids.getRowAsVector(j));
-            float dist = cluster->getSpace()->calcDist(
+            float dist = cluster->getSpace()->calculateSimilarity(
                 cluster->getCentroid(j),
                 nextCentSlice
             );

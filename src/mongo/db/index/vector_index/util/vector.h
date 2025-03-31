@@ -230,6 +230,11 @@ public:
       _dim(other._dim) {
     }
 
+    DenseVectorView(const VectorView& other, size_t dim)
+    : VectorView(other),
+      _dim(dim) {
+    }
+
     DenseVectorView& operator =(const DenseVectorView& other) {
         (void)VectorView::operator =(other);
         _dim = other._dim;
@@ -423,6 +428,18 @@ public:
             );
         }
         return 0;
+    }
+
+    template<typename T>
+    inline SparseScalar<T>& getSparseScalarRefAs(size_t index) {
+        dassert(index < getNonZeroDim());
+        return *(_getSparseDataAs<T>(_data) + index);
+    }
+
+    template<typename T>
+    inline const SparseScalar<T>& getSparseScalarRefAs(size_t index) const {
+        dassert(index < getNonZeroDim());
+        return *(_getSparseDataAs<T>(_data) + index);
     }
 
     inline static uint32_t getNonZeroDim(const void* data) {

@@ -39,8 +39,8 @@ namespace vector_index {
 
 class CosineSpaceInterface : public SpaceFuncInterface {
 public:
-    CosineSpaceInterface(ScalarType type, size_t dim, DIST_FUNC distFunc)
-    : SpaceFuncInterface(type, dim, distFunc) {
+    CosineSpaceInterface(ScalarType type, size_t dim, DIST_FUNC simFunc)
+    : SpaceFuncInterface(type, dim, simFunc) {
     }
 
     virtual ~CosineSpaceInterface() = default;
@@ -65,106 +65,123 @@ public:
 class CosineSpace : public CosineSpaceInterface {
 public:
     CosineSpace(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
-    : CosineSpaceInterface(ScalarType::kFloat, dim, NormScalarProduct) {
+    : CosineSpaceInterface(ScalarType::kFloat, dim, _getSimFunc(dim, support)) {
+    }
+
+    virtual ~CosineSpace() = default;
+
+protected:
+    virtual DIST_FUNC _getSimFunc(size_t dim, VectorHardwareSupport support) const override {
+        DIST_FUNC simFunc = NormScalarProduct;
         #if defined(__aarch64__)
             if (support >= VectorHardwareSupport::kAVX512) {
                 if (dim % 16 == 0) {
-                    _distFunc = NormScalarProduct16AVX512;
+                    simFunc = NormScalarProduct16AVX512;
                 } else {
-                    _distFunc = NormScalarProductAVX512;
+                    simFunc = NormScalarProductAVX512;
                 }
             } else if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {
-                    _distFunc = NormScalarProduct16SSE;
+                    simFunc = NormScalarProduct16SSE;
                 } else if (dim % 4 == 0) {
-                    _distFunc = NormScalarProduct4SSE;
+                    simFunc = NormScalarProduct4SSE;
                 } else {
-                    _distFunc = NormScalarProductSSE;
+                    simFunc = NormScalarProductSSE;
                 }
             }
         #elif defined(USE_AVX512)
             if (support >= VectorHardwareSupport::kAVX512) {
                 if (dim % 16 == 0) {
-                    _distFunc = NormScalarProduct16AVX512;
+                    simFunc = NormScalarProduct16AVX512;
                 } else {
-                    _distFunc = NormScalarProductAVX512;
+                    simFunc = NormScalarProductAVX512;
                 }
             } else if (support >= VectorHardwareSupport::kAVX) {
                 if (dim % 16 == 0) {
-                    _distFunc = NormScalarProduct16AVX;
+                    simFunc = NormScalarProduct16AVX;
                 } else if (dim % 8 == 0) {
-                    _distFunc = NormScalarProduct8AVX;
+                    simFunc = NormScalarProduct8AVX;
                 } else {
-                    _distFunc = NormScalarProductAVX;
+                    simFunc = NormScalarProductAVX;
                 }
             } else if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {
-                    _distFunc = NormScalarProduct16SSE;
+                    simFunc = NormScalarProduct16SSE;
                 } else if (dim % 4 == 0) {
-                    _distFunc = NormScalarProduct4SSE;
+                    simFunc = NormScalarProduct4SSE;
                 } else {
-                    _distFunc = NormScalarProductSSE;
+                    simFunc = NormScalarProductSSE;
                 }
             }
         #elif defined(USE_AVX)
             if (support >= VectorHardwareSupport::kAVX) {
                 if (dim % 16 == 0) {
-                    _distFunc = NormScalarProduct16AVX;
+                    simFunc = NormScalarProduct16AVX;
                 } else if (dim % 8 == 0) {
-                    _distFunc = NormScalarProduct8AVX;
+                    simFunc = NormScalarProduct8AVX;
                 } else {
-                    _distFunc = NormScalarProductAVX;
+                    simFunc = NormScalarProductAVX;
                 }
             } else if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {
-                    _distFunc = NormScalarProduct16SSE;
+                    simFunc = NormScalarProduct16SSE;
                 } else if (dim % 4 == 0) {
-                    _distFunc = NormScalarProduct4SSE;
+                    simFunc = NormScalarProduct4SSE;
                 } else {
-                    _distFunc = NormScalarProductSSE;
+                    simFunc = NormScalarProductSSE;
                 }
             }
         #elif defined(USE_SSE)
             if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {
-                    _distFunc = NormScalarProduct16SSE;
+                    simFunc = NormScalarProduct16SSE;
                 } else if (dim % 4 == 0) {
-                    _distFunc = NormScalarProduct4SSE;
+                    simFunc = NormScalarProduct4SSE;
                 } else {
-                    _distFunc = NormScalarProductSSE;
+                    simFunc = NormScalarProductSSE;
                 }
             }
         #endif
+        return simFunc;
     }
-
-    virtual ~CosineSpace() = default;
 };
 
 class CosineSpaceI8 : public CosineSpaceInterface {
 public:
     CosineSpaceI8(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
-    : CosineSpaceInterface(ScalarType::kInt8, dim, NormScalarProductI8) {
-        #if defined(USE_SSE)
-            if (support >= VectorHardwareSupport::kSSE) {
-                if (dim % 16 == 0) {
-                    _distFunc = NormScalarProduct16I8SSE;
-                } else {
-                    _distFunc = NormScalarProductI8SSE;
-                }
-            }
-        #endif
+    : CosineSpaceInterface(ScalarType::kInt8, dim, _getSimFunc(dim, support)) {
     }
 
     virtual ~CosineSpaceI8() = default;
+
+protected:
+    virtual DIST_FUNC _getSimFunc(size_t dim, VectorHardwareSupport support) const override {
+        DIST_FUNC simFunc = NormScalarProductI8;
+        #if defined(USE_SSE)
+            if (support >= VectorHardwareSupport::kSSE) {
+                if (dim % 16 == 0) {
+                    simFunc = NormScalarProduct16I8SSE;
+                } else {
+                    simFunc = NormScalarProductI8SSE;
+                }
+            }
+        #endif
+        return simFunc;
+    }
 };
 
 class CosineSpaceSparse : public CosineSpaceInterface {
 public:
     CosineSpaceSparse()
-    : CosineSpaceInterface(ScalarType::kFloat, 0, NormScalarProductSparse) {
+    : CosineSpaceInterface(ScalarType::kFloat, 0, _getSimFunc(0, VectorHardwareSupport::kMax)) {
     }
 
     virtual ~CosineSpaceSparse() = default;
+
+protected:
+    virtual DIST_FUNC _getSimFunc(size_t dim, VectorHardwareSupport support) const override {
+        return NormScalarProductSparse;
+    }
 };
 
 } // namespace vector_index

@@ -82,7 +82,7 @@ void ClusterKMeansTrainer::_endTrainImpl() {
 
     ClusterKMeansTrainerStatus status;
     for (size_t i = 0; i < _cluster.getNumClusters(); ++i) {
-        float dist = _space.calcDist(
+        float dist = _space.calculateSimilarity(
             _cluster.getCentroidRawData(i),
             _nextCentroids.getRawRow(i)
         );

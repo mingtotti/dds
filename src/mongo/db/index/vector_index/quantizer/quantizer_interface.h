@@ -267,8 +267,8 @@ public:
         }
 
     protected:
-        virtual inline float _calcDist(const void* pVect1, const void* pVect2) override {
-            return _space->calcDistWithoutFixup(pVect1, pVect2);
+        virtual inline float _calculateSimilarity(const void* pVect1, const void* pVect2) override {
+            return _space->calculateRawSimilarity(pVect1, pVect2);
         }
 
     protected:

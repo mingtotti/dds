@@ -36,8 +36,8 @@ namespace vector_index {
 
 class InnerProductSpaceInterface : public SpaceFuncInterface {
 public:
-    InnerProductSpaceInterface(ScalarType type, size_t dim, DIST_FUNC distFunc)
-    : SpaceFuncInterface(type, dim, distFunc) {
+    InnerProductSpaceInterface(ScalarType type, size_t dim, DIST_FUNC simFunc)
+    : SpaceFuncInterface(type, dim, simFunc) {
     }
 
     virtual ~InnerProductSpaceInterface() = default;
@@ -62,106 +62,123 @@ public:
 class InnerProductSpace : public InnerProductSpaceInterface {
 public:
     InnerProductSpace(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
-    : InnerProductSpaceInterface(ScalarType::kFloat, dim, InnerProduct) {
+    : InnerProductSpaceInterface(ScalarType::kFloat, dim, _getSimFunc(dim, support)) {
+    }
+
+    virtual ~InnerProductSpace() = default;
+
+protected:
+    virtual DIST_FUNC _getSimFunc(size_t dim, VectorHardwareSupport support) const override {
+        DIST_FUNC simFunc = InnerProduct;
         #if defined(__aarch64__)
             if (support >= VectorHardwareSupport::kAVX512) {
                 if (dim % 16 == 0) {
-                    _distFunc = InnerProduct16AVX512;
+                    simFunc = InnerProduct16AVX512;
                 } else {
-                    _distFunc = InnerProductAVX512;
+                    simFunc = InnerProductAVX512;
                 }
             } else if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {
-                    _distFunc = InnerProduct16SSE;
+                    simFunc = InnerProduct16SSE;
                 } else if (dim % 4 == 0) {
-                    _distFunc = InnerProduct4SSE;
+                    simFunc = InnerProduct4SSE;
                 } else {
-                    _distFunc = InnerProductSSE;
+                    simFunc = InnerProductSSE;
                 }
             }
         #elif defined(USE_AVX512)
             if (support >= VectorHardwareSupport::kAVX512) {
                 if (dim % 16 == 0) {
-                    _distFunc = InnerProduct16AVX512;
+                    simFunc = InnerProduct16AVX512;
                 } else {
-                    _distFunc = InnerProductAVX512;
+                    simFunc = InnerProductAVX512;
                 }
             } else if (support >= VectorHardwareSupport::kAVX) {
                 if (dim % 16 == 0) {
-                    _distFunc = InnerProduct16AVX;
+                    simFunc = InnerProduct16AVX;
                 } else if (dim % 8 == 0) {
-                    _distFunc = InnerProduct8AVX;
+                    simFunc = InnerProduct8AVX;
                 } else {
-                    _distFunc = InnerProductAVX;
+                    simFunc = InnerProductAVX;
                 }
             } else if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {
-                    _distFunc = InnerProduct16SSE;
+                    simFunc = InnerProduct16SSE;
                 } else if (dim % 4 == 0) {
-                    _distFunc = InnerProduct4SSE;
+                    simFunc = InnerProduct4SSE;
                 } else {
-                    _distFunc = InnerProductSSE;
+                    simFunc = InnerProductSSE;
                 }
             }
         #elif defined(USE_AVX)
             if (support >= VectorHardwareSupport::kAVX) {
                 if (dim % 16 == 0) {
-                    _distFunc = InnerProduct16AVX;
+                    simFunc = InnerProduct16AVX;
                 } else if (dim % 8 == 0) {
-                    _distFunc = InnerProduct8AVX;
+                    simFunc = InnerProduct8AVX;
                 } else {
-                    _distFunc = InnerProductAVX;
+                    simFunc = InnerProductAVX;
                 }
             } else if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {
-                    _distFunc = InnerProduct16SSE;
+                    simFunc = InnerProduct16SSE;
                 } else if (dim % 4 == 0) {
-                    _distFunc = InnerProduct4SSE;
+                    simFunc = InnerProduct4SSE;
                 } else {
-                    _distFunc = InnerProductSSE;
+                    simFunc = InnerProductSSE;
                 }
             }
         #elif defined(USE_SSE)
             if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {
-                    _distFunc = InnerProduct16SSE;
+                    simFunc = InnerProduct16SSE;
                 } else if (dim % 4 == 0) {
-                    _distFunc = InnerProduct4SSE;
+                    simFunc = InnerProduct4SSE;
                 } else {
-                    _distFunc = InnerProductSSE;
+                    simFunc = InnerProductSSE;
                 }
             }
         #endif
+        return simFunc;
     }
-
-    virtual ~InnerProductSpace() = default;
 };
 
 class InnerProductSpaceI8 : public InnerProductSpaceInterface {
 public:
     InnerProductSpaceI8(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
-    : InnerProductSpaceInterface(ScalarType::kInt8, dim, InnerProductI8) {
-        #if defined(USE_SSE)
-            if (support >= VectorHardwareSupport::kSSE) {
-                if (dim % 16 == 0) {
-                    _distFunc = InnerProduct16I8SSE;
-                } else {
-                    _distFunc = InnerProductI8SSE;
-                }
-            }
-        #endif
+    : InnerProductSpaceInterface(ScalarType::kInt8, dim, _getSimFunc(dim, support)) {
     }
 
     virtual ~InnerProductSpaceI8() = default;
+
+protected:
+    virtual DIST_FUNC _getSimFunc(size_t dim, VectorHardwareSupport support) const override {
+        DIST_FUNC simFunc = InnerProductI8;
+        #if defined(USE_SSE)
+            if (support >= VectorHardwareSupport::kSSE) {
+                if (dim % 16 == 0) {
+                    simFunc = InnerProduct16I8SSE;
+                } else {
+                    simFunc = InnerProductI8SSE;
+                }
+            }
+        #endif
+        return simFunc;
+    }
 };
 
 class InnerProductSpaceSparse : public InnerProductSpaceInterface {
 public:
     InnerProductSpaceSparse()
-    : InnerProductSpaceInterface(ScalarType::kFloat, 0, InnerProductSparse) {
+    : InnerProductSpaceInterface(ScalarType::kFloat, 0, _getSimFunc(0, VectorHardwareSupport::kMax)) {
     }
 
     virtual ~InnerProductSpaceSparse() = default;
+
+protected:
+    virtual DIST_FUNC _getSimFunc(size_t dim, VectorHardwareSupport support) const override {
+        return InnerProductSparse;
+    }
 };
 
 } // namespace vector_index

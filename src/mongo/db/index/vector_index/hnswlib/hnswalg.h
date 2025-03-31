@@ -605,7 +605,7 @@ class HierarchicalNSW {
 
         float lowerBound;
         if (!isDeletedTSSet(ep_id)) {
-            float dist = space_->calcDist(
+            float dist = space_->calculateSimilarity(
                 vector.getRawData(),
                 getDataByInternalId(ep_id)
             );
@@ -652,7 +652,7 @@ class HierarchicalNSW {
                 vistedSet.add(candidate_id);
                 char *currObj1 = (getDataByInternalId(candidate_id));
 
-                float dist1 = space_->calcDist(
+                float dist1 = space_->calculateSimilarity(
                     vector.getRawData(),
                     currObj1
                 );
@@ -734,7 +734,7 @@ class HierarchicalNSW {
               ((!isIdAllowed) || ((*isIdAllowed)(getExternalLabel(ep_id)))))) &&
             (isVisible(trans_ts, ep_id, createdNodeIDSet, deletedNodeIDSet))) { // Check visiblility
             const char* ep_data = getDataByInternalId(ep_id);
-            float dist = space_->calcDist(
+            float dist = space_->calculateSimilarity(
                 vector.getRawData(),
                 ep_data
             );
@@ -787,7 +787,7 @@ class HierarchicalNSW {
                     vistedSet.add(candidate_id);
 
                     const char *currObj1 = (getDataByInternalId(candidate_id));
-                    float dist = space_->calcDist(
+                    float dist = space_->calculateSimilarity(
                         vector.getRawData(),
                         currObj1
                     );
@@ -869,7 +869,7 @@ class HierarchicalNSW {
 
             for (std::pair<float, tableint> second_pair : return_list) {
                 float curdist =
-                        space_->calcDist(
+                        space_->calculateSimilarity(
                             getDataByInternalId(second_pair.second),
                             getDataByInternalId(curent_pair.second)
                         );
@@ -1013,7 +1013,7 @@ class HierarchicalNSW {
                     setListCount(ll_other, sz_link_list_other + 1);
                 } else {
                     // finding the "weakest" element to replace it with the new one
-                    float d_max = space_->calcDist(
+                    float d_max = space_->calculateSimilarity(
                         vector.getRawData(),
                         getDataByInternalId(selectedNeighbor)
                     );
@@ -1023,7 +1023,7 @@ class HierarchicalNSW {
 
                     for (size_t j = 0; j < sz_link_list_other; j++) {
                         candidates.emplace(
-                            space_->calcDist(
+                            space_->calculateSimilarity(
                                 getDataByInternalId(data[j]),
                                 getDataByInternalId(selectedNeighbor)
                             ),
@@ -1041,21 +1041,6 @@ class HierarchicalNSW {
                     }
 
                     setListCount(ll_other, indx);
-                    // Nearest K:
-                    /*int indx = -1;
-                    for (int j = 0; j < sz_link_list_other; j++) {
-                        float d = quantizer_->calcDist(
-                            getDataByInternalId(data[j]),
-                            getDataByInternalId(rez[idx])
-                        );
-                        if (d > d_max) {
-                            indx = j;
-                            d_max = d;
-                        }
-                    }
-                    if (indx >= 0) {
-                        data[indx] = cur_c;
-                    } */
                 }
                 setLinkVersion(selectedNeighbor, current_version_);
             }
@@ -1525,7 +1510,7 @@ class HierarchicalNSW {
                     if (cand == neigh)
                         continue;
 
-                    float distance = space_->calcDist(
+                    float distance = space_->calculateSimilarity(
                         getDataByInternalId(neigh),
                         getDataByInternalId(cand)
                     );
@@ -1569,7 +1554,7 @@ class HierarchicalNSW {
         int maxLevel) {
         tableint currObj = entryPointInternalId;
         if (dataPointLevel < maxLevel) {
-            float curdist = space_->calcDist(
+            float curdist = space_->calculateSimilarity(
                 vector.getRawData(),
                 getDataByInternalId(currObj)
             );
@@ -1589,7 +1574,7 @@ class HierarchicalNSW {
 #endif
                     for (int i = 0; i < size; ++i) {
                         tableint cand = datal[i];
-                        float d = space_->calcDist(
+                        float d = space_->calculateSimilarity(
                             vector.getRawData(),
                             getDataByInternalId(cand)
                         );
@@ -1624,7 +1609,7 @@ class HierarchicalNSW {
                 bool epDeleted = isDeletedTSSet(entryPointInternalId);
                 if (epDeleted) {
                     filteredTopCandidates.emplace(
-                        space_->calcDist(
+                        space_->calculateSimilarity(
                             vector.getRawData(),
                             getDataByInternalId(entryPointInternalId)
                         ),
@@ -1781,7 +1766,7 @@ class HierarchicalNSW {
 
         if ((signed)currObj != -1) {
             if (curlevel < maxlevelcopy) {
-                float curdist = space_->calcDist(
+                float curdist = space_->calculateSimilarity(
                     vector.getRawData(),
                     getDataByInternalId(currObj)
                 );
@@ -1799,7 +1784,7 @@ class HierarchicalNSW {
                             tableint cand = datal[i];
                             if (cand < 0 || cand > max_elements_)
                                 throw std::runtime_error("cand error");
-                            float d = space_->calcDist(
+                            float d = space_->calculateSimilarity(
                                 vector.getRawData(),
                                 getDataByInternalId(cand)
                             );
@@ -1822,7 +1807,7 @@ class HierarchicalNSW {
                         currObj, vector, level);
                 if (epDeleted) {
                     top_candidates.emplace(
-                        space_->calcDist(
+                        space_->calculateSimilarity(
                             vector.getRawData(),
                             getDataByInternalId(enterpoint_copy)
                         ),
@@ -1902,7 +1887,7 @@ class HierarchicalNSW {
         if (cur_element_count_ == 0) return result;
 
         tableint currObj = enterpoint_node_;
-        float curdist = space_->calcDist(
+        float curdist = space_->calculateSimilarity(
             vector.getRawData(),
             getDataByInternalId(enterpoint_node_)
         );
@@ -1923,7 +1908,7 @@ class HierarchicalNSW {
                     tableint cand = datal[i];
                     if (cand < 0 || cand > max_elements_)
                         throw std::runtime_error("cand error");
-                    float d = space_->calcDist(
+                    float d = space_->calculateSimilarity(
                         vector.getRawData(),
                         getDataByInternalId(cand)
                     );
@@ -1973,7 +1958,7 @@ class HierarchicalNSW {
         if (cur_element_count_ == 0) return result;
 
         tableint currObj = enterpoint_node_;
-        float curdist = space_->calcDist(
+        float curdist = space_->calculateSimilarity(
             vector.getRawData(),
             getDataByInternalId(enterpoint_node_)
         );
@@ -1994,7 +1979,7 @@ class HierarchicalNSW {
                     tableint cand = datal[i];
                     if (cand < 0 || cand > max_elements_)
                         throw std::runtime_error("cand error");
-                    float d = space_->calcDist(
+                    float d = space_->calculateSimilarity(
                         vector.getRawData(),
                         getDataByInternalId(cand)
                     );
@@ -2046,7 +2031,7 @@ class HierarchicalNSW {
                   ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(cur))))) &&
                 isVisible(trans_ts, cur, createdNodeIDSet, deletedNodeIDSet)) {
                 const char* data = getDataByInternalId(cur);
-                float dist = space_->calcDist(
+                float dist = space_->calculateSimilarity(
                     vector.getRawData(),
                     data
                 );
@@ -2215,7 +2200,7 @@ class HierarchicalNSW {
         tableint currObj = enterpoint_node_;
 
         char* curData = getDataByInternalId(cur_c);
-        float curdist = space_->calcDist(
+        float curdist = space_->calculateSimilarity(
             curData,
             getDataByInternalId(currObj)
         );
@@ -2238,7 +2223,7 @@ class HierarchicalNSW {
                     tableint cand = datal[i];
                     if (cand < 0 || cand > max_elements_)
                         throw std::runtime_error("cand error");
-                    float d = space_->calcDist(
+                    float d = space_->calculateSimilarity(
                         curData,
                         getDataByInternalId(cand)
                     );
