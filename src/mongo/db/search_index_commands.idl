@@ -126,7 +126,7 @@ structs:
             similarity:
                 description: "The similarity of vectorSearch."
                 type: VectorSimilarity
-                default: EUCLIDEAN
+                optional: true
             type:
                 description: "The type of vector index"
                 type: VectorIndexType

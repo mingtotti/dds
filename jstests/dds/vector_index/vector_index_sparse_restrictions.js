@@ -118,16 +118,6 @@ testSearchKnnWithOutSortedID(coll, searchVec, "embeddings", "vector_index", expe
 
 coll.dropIndex("vector_index");
 
-/// Create vector index without 'vectorSearchDefinition' field is not allowed
-res = db.runCommand({
-    createIndexes: collName,
-    indexes:[{
-        key: { embeddings: "sparseVector"},
-        name: "vector_index"
-    }]
-});
-assert.eq(res.code, ErrorCodes.CannotCreateIndex);
-
 // with dimension
 res = db.runCommand({
     createIndexes: collName,

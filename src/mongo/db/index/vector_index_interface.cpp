@@ -111,7 +111,8 @@ VectorIndexInterface::VectorIndexInterface(const IndexCatalogEntry* entry,
     _keyPath = keyPattern.firstElementFieldName();
     _indexType = _entry->descriptor()->getIndexType();
     // parameters
-    VectorSimilarityEnum similarity = _definition.getSimilarity();
+    VectorSimilarityEnum similarity =
+        _definition.getSimilarity().get_value_or(getDefaultSimilarity(_indexType));
     size_t dimensions = _definition.getNumDimensions().get_value_or(0);
     // create normalizer
     if (_definition.getNormalize().get_value_or(false)) {

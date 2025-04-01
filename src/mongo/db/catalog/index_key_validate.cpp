@@ -546,12 +546,6 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                                       << "' must be a non-empty object, but got "
                                       << typeName(indexSpecElem.type())};
             }
-            // Vector definition should not be empty
-            if (indexSpecElem.embeddedObject().isEmpty()) {
-                return {ErrorCodes::FailedToParse,
-                        str::stream() << "The '" << IndexDescriptor::kPathProjectionFieldName
-                                      << "' field can't be an empty object"};
-            }
             hasVectorSearchDefinitionField = true;
             IDLParserErrorContext ctx("VectorSearchDefinition Parser");
             BSONObj def = indexSpecElem.embeddedObject();
@@ -728,6 +722,9 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                                       << IndexDescriptor::kVectorSearchDefinitionFieldName
                                       << "' should not have numDimensions for sparse vector index"};
             }
+            if (!vsd.getSimilarity()) {
+                vsd.setSimilarity(VectorSimilarityEnum::DOT_PRODUCT);
+            }
         } else {
             if (!vsd.getNumDimensions()) {
                 return {ErrorCodes::CannotCreateIndex,
@@ -735,6 +732,9 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
                                       << indexSpec << "; '"
                                       << IndexDescriptor::kVectorSearchDefinitionFieldName
                                       << "' should have numDimensions for dense vector index"};
+            }
+            if (!vsd.getSimilarity()) {
+                vsd.setSimilarity(VectorSimilarityEnum::EUCLIDEAN);
             }
         }
         if (vsd.getHnswOptions()) {
@@ -864,6 +864,21 @@ StatusWith<BSONObj> validateIndexSpec(OperationContext* opCtx, const BSONObj& in
         sparseBuilder.append(IndexDescriptor::kSparseFieldName, true);
         obj = sparseBuilder.obj();
         modifiedSpec = modifiedSpec.addField(obj.firstElement());
+    } else {
+        if (indexType == IndexNames::VECTOR) {
+            return {ErrorCodes::CannotCreateIndex,
+                    str::stream() << "Invalid index specification "
+                                  << indexSpec << "; the field '"
+                                  << IndexDescriptor::kVectorSearchDefinitionFieldName
+                                  << "' is required for vector indexes"};
+        } else if (indexType == IndexNames::SPARSE_VECTOR) {
+            vsd.setType(VectorIndexTypeEnum::HNSW);
+            vsd.setSimilarity(VectorSimilarityEnum::DOT_PRODUCT);
+            BSONObjBuilder builder;
+            builder.append(IndexDescriptor::kVectorSearchDefinitionFieldName, vsd.toBSON());
+            BSONObj obj = builder.obj();
+            modifiedSpec = modifiedSpec.addField(obj.firstElement());
+        }
     }
 
     if (hasOriginalSpecField) {

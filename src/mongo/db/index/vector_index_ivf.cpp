@@ -189,7 +189,7 @@ VectorIndexIVF::VectorIndexIVF(const IndexCatalogEntry* entry,
     } else {
         dassert(_definition.getNumDimensions());
         _cluster = std::make_unique<vector_index::Cluster>(
-            _definition.getSimilarity(),
+            _definition.getSimilarity().get_value_or(getDefaultSimilarity(_indexType)),
             _definition.getNumDimensions().get_value_or(1),
             _nList,
             gExpectedVectorHardwareSupport,

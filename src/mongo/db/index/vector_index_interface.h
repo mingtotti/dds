@@ -394,6 +394,13 @@ public:
         std::unique_ptr<SortedDataBuilderInterface> _bulkBuilder;
     };
 
+    static VectorSimilarityEnum getDefaultSimilarity(IndexType indexType) {
+        if (indexType == IndexType::INDEX_SPARSE_VECTOR) {
+            return VectorSimilarityEnum::DOT_PRODUCT;
+        }
+        return VectorSimilarityEnum::EUCLIDEAN;
+    }
+
 protected:
     virtual void _truncateImpl(
         OperationContext* opCtx,
