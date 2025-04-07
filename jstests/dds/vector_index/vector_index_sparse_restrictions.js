@@ -172,9 +172,7 @@ testSparseSearch(coll, "vector_index", 0, 0);
 coll.insert({_id: 5, embeddings: [[NumberInt(0), 0.1]]});
 coll.insert({_id: 6, embeddings: [[NumberLong(0), 0.1]]});
 coll.insert({_id: 7, embeddings: [[NumberLong(4294967295), 0.1]]});
-coll.insert({_id: 8, embeddings: [[1, 0.1]]});
-coll.insert({_id: 9, embeddings: [[NumberDecimal("1"), 0.1]]});
-testSparseSearch(coll, "vector_index", 5, 5);
+testSparseSearch(coll, "vector_index", 3, 3);
 
 assert.commandFailedWithCode(
     coll.runCommand("aggregate", {pipeline: [{

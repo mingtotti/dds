@@ -36,8 +36,8 @@ namespace vector_index {
 
 class L2SquareSpaceInterface : public SpaceFuncInterface {
 public:
-    L2SquareSpaceInterface(ScalarType type, size_t dim, DIST_FUNC simFunc)
-    : SpaceFuncInterface(type, dim, simFunc) {
+    L2SquareSpaceInterface(ScalarType type, size_t dim, DIST_FUNC distFunc)
+    : SpaceFuncInterface(type, dim, distFunc) {
     }
 
     virtual ~L2SquareSpaceInterface() = default;
@@ -48,10 +48,6 @@ public:
 
     virtual inline float toScore(float dist) override {
         return 1.0 / (1.0 + dist);
-    }
-
-    virtual float toDistance(float dist) override {
-        return std::sqrt(dist);
     }
 
     virtual inline float fixup(float dist) override {
@@ -66,109 +62,97 @@ public:
 class L2SquareSpace : public L2SquareSpaceInterface {
 public:
     L2SquareSpace(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
-    : L2SquareSpaceInterface(ScalarType::kFloat, dim, _getSimFunc(dim, support)) {
-    }
-
-    virtual ~L2SquareSpace() = default;
-
-protected:
-    virtual DIST_FUNC _getSimFunc(size_t dim, VectorHardwareSupport support) const override {
-        DIST_FUNC simFunc = L2Square;
+    : L2SquareSpaceInterface(ScalarType::kFloat, dim, L2Square) {
         #if defined(__aarch64__)
             if (support >= VectorHardwareSupport::kAVX512) {
                 if (dim % 16 == 0) {
-                    simFunc = L2Square16AVX512;
+                    _distFunc = L2Square16AVX512;
                 } else {
-                    simFunc = L2SquareAVX512;
+                    _distFunc = L2SquareAVX512;
                 }
             } else if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {
-                    simFunc = L2Square16SSE;
+                    _distFunc = L2Square16SSE;
                 } else if (dim % 4 == 0) {
-                    simFunc = L2Square4SSE;
+                    _distFunc = L2Square4SSE;
                 } else {
-                    simFunc = L2SquareSSE;
+                    _distFunc = L2SquareSSE;
                 }
             }
         #elif defined(USE_AVX512)
             if (support >= VectorHardwareSupport::kAVX512) {
                 if (dim % 16 == 0) {
-                    simFunc = L2Square16AVX512;
+                    _distFunc = L2Square16AVX512;
                 } else {
-                    simFunc = L2SquareAVX512;
+                    _distFunc = L2SquareAVX512;
                 }
             } else if (support >= VectorHardwareSupport::kAVX) {
                 if (dim % 16 == 0) {
-                    simFunc = L2Square16AVX;
+                    _distFunc = L2Square16AVX;
                 } else if (dim % 8 == 0) {
-                    simFunc = L2Square8AVX;
+                    _distFunc = L2Square8AVX;
                 } else {
-                    simFunc = L2SquareAVX;
+                    _distFunc = L2SquareAVX;
                 }
             } else if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {
-                    simFunc = L2Square16SSE;
+                    _distFunc = L2Square16SSE;
                 } else if (dim % 4 == 0) {
-                    simFunc = L2Square4SSE;
+                    _distFunc = L2Square4SSE;
                 } else {
-                    simFunc = L2SquareSSE;
+                    _distFunc = L2SquareSSE;
                 }
             }
         #elif defined(USE_AVX)
             if (support >= VectorHardwareSupport::kAVX) {
                 if (dim % 16 == 0) {
-                    simFunc = L2Square16AVX;
+                    _distFunc = L2Square16AVX;
                 } else if (dim % 8 == 0) {
-                    simFunc = L2Square8AVX;
+                    _distFunc = L2Square8AVX;
                 } else {
-                    simFunc = L2SquareAVX;
+                    _distFunc = L2SquareAVX;
                 }
             } else if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {
-                    simFunc = L2Square16SSE;
+                    _distFunc = L2Square16SSE;
                 } else if (dim % 4 == 0) {
-                    simFunc = L2Square4SSE;
+                    _distFunc = L2Square4SSE;
                 } else {
-                    simFunc = L2SquareSSE;
+                    _distFunc = L2SquareSSE;
                 }
             }
         #elif defined(USE_SSE)
             if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {
-                    simFunc = L2Square16SSE;
+                    _distFunc = L2Square16SSE;
                 } else if (dim % 4 == 0) {
-                    simFunc = L2Square4SSE;
+                    _distFunc = L2Square4SSE;
                 } else {
-                    simFunc = L2SquareSSE;
+                    _distFunc = L2SquareSSE;
                 }
             }
         #endif
-        return simFunc;
     }
+
+    virtual ~L2SquareSpace() = default;
 };
 
 class L2SquareSpaceI8 : public L2SquareSpaceInterface {
 public:
     L2SquareSpaceI8(size_t dim, VectorHardwareSupport support = VectorHardwareSupport::kMax)
-    : L2SquareSpaceInterface(ScalarType::kInt8, dim, _getSimFunc(dim, support)) {
-    }
-
-    virtual ~L2SquareSpaceI8() = default;
-
-protected:
-    virtual DIST_FUNC _getSimFunc(size_t dim, VectorHardwareSupport support) const override {
-        DIST_FUNC simFunc = L2SquareI8;
+    : L2SquareSpaceInterface(ScalarType::kInt8, dim, L2SquareI8) {
         #if defined(USE_SSE)
             if (support >= VectorHardwareSupport::kSSE) {
                 if (dim % 16 == 0) {
-                    simFunc = L2Square16I8SSE;
+                    _distFunc = L2Square16I8SSE;
                 } else {
-                    simFunc = L2SquareI8SSE;
+                    _distFunc = L2SquareI8SSE;
                 }
             }
         #endif
-        return simFunc;
     }
+
+    virtual ~L2SquareSpaceI8() = default;
 };
 
 class L2SquareSpaceSparse : public L2SquareSpaceInterface {
@@ -178,11 +162,6 @@ public:
     }
 
     virtual ~L2SquareSpaceSparse() = default;
-
-protected:
-    virtual DIST_FUNC _getSimFunc(size_t dim, VectorHardwareSupport support) const override {
-        return L2SquareSparse;
-    }
 };
 
 } // namespace vector_index

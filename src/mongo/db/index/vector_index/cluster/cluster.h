@@ -177,9 +177,9 @@ public:
         dassert(vec.getType() == _space->getType());
         dassert(vec.getDim() == _space->getDim());
         int32_t nearest = 0;
-        float minDist = _space->calculateSimilarity(vec.getRawData(), _centroids.getRawRow(0));
+        float minDist = _space->calcDist(vec.getRawData(), _centroids.getRawRow(0));
         for (size_t i = 1; i < _numClusters; ++i) {
-            float dist = _space->calculateSimilarity(vec.getRawData(), _centroids.getRawRow(i));
+            float dist = _space->calcDist(vec.getRawData(), _centroids.getRawRow(i));
             if (dist < minDist) {
                 minDist = dist;
                 nearest = (int32_t)i;
@@ -194,7 +194,7 @@ public:
         std::vector<std::pair<int32_t, float>> result;
         result.reserve(_numClusters);
         for (size_t i = 0; i < _numClusters; ++i) {
-            float dist = _space->calculateSimilarity(vec.getRawData(), _centroids.getRawRow(i));
+            float dist = _space->calcDist(vec.getRawData(), _centroids.getRawRow(i));
             result.push_back(std::make_pair((int32_t)i, dist));
         }
         std::sort(result.begin(), result.end(), [](const std::pair<size_t, float>& a, const std::pair<size_t, float>& b) {

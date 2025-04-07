@@ -542,8 +542,6 @@ boost::intrusive_ptr<Expression> translateFunctionObject(const CNode::ObjectChil
             return make_intrusive<ExpressionEuclideanDistanceSparseVec>(expCtx, std::move(expressions));
         case KeyFieldname::normalizeVector:
             return make_intrusive<ExpressionNormalizeVector >(expCtx, std::move(expressions));
-        case KeyFieldname::normalizeSparseVector:
-            return make_intrusive<ExpressionNormalizeSparseVector>(expCtx, std::move(expressions));
         case KeyFieldname::dateToParts:
             dassert(verifyFieldnames(
                 {KeyFieldname::dateArg, KeyFieldname::timezoneArg, KeyFieldname::iso8601Arg},

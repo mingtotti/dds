@@ -1,8 +1,8 @@
-// A Bison parser, made by GNU Bison 3.8.2.
+// A Bison parser, made by GNU Bison 3.7.2.
 
 // Skeleton interface for Bison LALR(1) parsers in C++
 
-// Copyright (C) 2002-2015, 2018-2021 Free Software Foundation, Inc.
+// Copyright (C) 2002-2015, 2018-2020 Free Software Foundation, Inc.
 
 // This program is free software: you can redistribute it and/or modify
 // it under the terms of the GNU General Public License as published by
@@ -15,7 +15,7 @@
 // GNU General Public License for more details.
 
 // You should have received a copy of the GNU General Public License
-// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+// along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 // As a special exception, you may create a larger work that contains
 // part or all of the Bison parser skeleton and distribute that work
@@ -32,7 +32,7 @@
 
 
 /**
- ** \file parser_gen.hpp
+ ** \file /opt/dds/src/mongo/db/cst/parser_gen.hpp
  ** Define the mongo::parser class.
  */
 
@@ -42,10 +42,10 @@
 // especially those whose name start with YY_ or yy_.  They are
 // private implementation details that can be changed or removed.
 
-#ifndef YY_YY_PARSER_GEN_HPP_INCLUDED
-# define YY_YY_PARSER_GEN_HPP_INCLUDED
+#ifndef YY_YY_OPT_DDS_SRC_MONGO_DB_CST_PARSER_GEN_HPP_INCLUDED
+# define YY_YY_OPT_DDS_SRC_MONGO_DB_CST_PARSER_GEN_HPP_INCLUDED
 // "%code requires" blocks.
-#line 66 "grammar.yy"
+#line 66 "/opt/dds/src/mongo/db/cst/grammar.yy"
 
     #include "mongo/db/cst/bson_location.h"
     #include "mongo/db/cst/c_node.h"
@@ -60,7 +60,7 @@
     #pragma warning (disable : 4065)
     #endif
 
-#line 64 "parser_gen.hpp"
+#line 64 "/opt/dds/src/mongo/db/cst/parser_gen.hpp"
 
 # include <cassert>
 # include <cstdlib> // std::abort
@@ -131,23 +131,17 @@
 
 /* Suppress unused-variable warnings by "using" E.  */
 #if ! defined lint || defined __GNUC__
-# define YY_USE(E) ((void) (E))
+# define YYUSE(E) ((void) (E))
 #else
-# define YY_USE(E) /* empty */
+# define YYUSE(E) /* empty */
 #endif
 
+#if defined __GNUC__ && ! defined __ICC && 407 <= __GNUC__ * 100 + __GNUC_MINOR__
 /* Suppress an incorrect diagnostic about yylval being uninitialized.  */
-#if defined __GNUC__ && ! defined __ICC && 406 <= __GNUC__ * 100 + __GNUC_MINOR__
-# if __GNUC__ * 100 + __GNUC_MINOR__ < 407
-#  define YY_IGNORE_MAYBE_UNINITIALIZED_BEGIN                           \
-    _Pragma ("GCC diagnostic push")                                     \
-    _Pragma ("GCC diagnostic ignored \"-Wuninitialized\"")
-# else
-#  define YY_IGNORE_MAYBE_UNINITIALIZED_BEGIN                           \
+# define YY_IGNORE_MAYBE_UNINITIALIZED_BEGIN                            \
     _Pragma ("GCC diagnostic push")                                     \
     _Pragma ("GCC diagnostic ignored \"-Wuninitialized\"")              \
     _Pragma ("GCC diagnostic ignored \"-Wmaybe-uninitialized\"")
-# endif
 # define YY_IGNORE_MAYBE_UNINITIALIZED_END      \
     _Pragma ("GCC diagnostic pop")
 #else
@@ -199,9 +193,9 @@
 # define YYDEBUG 0
 #endif
 
-#line 57 "grammar.yy"
+#line 57 "/opt/dds/src/mongo/db/cst/grammar.yy"
 namespace mongo {
-#line 205 "parser_gen.hpp"
+#line 199 "/opt/dds/src/mongo/db/cst/parser_gen.hpp"
 
 
 
@@ -210,32 +204,27 @@ namespace mongo {
   class ParserGen
   {
   public:
-#ifdef YYSTYPE
-# ifdef __GNUC__
-#  pragma GCC message "bison: do not #define YYSTYPE in C++, use %define api.value.type"
-# endif
-    typedef YYSTYPE value_type;
-#else
+#ifndef YYSTYPE
   /// A buffer to store and retrieve objects.
   ///
   /// Sort of a variant, but does not keep track of the nature
   /// of the stored data, since that knowledge is available
   /// via the current parser state.
-  class value_type
+  class semantic_type
   {
   public:
     /// Type of *this.
-    typedef value_type self_type;
+    typedef semantic_type self_type;
 
     /// Empty construction.
-    value_type () YY_NOEXCEPT
-      : yyraw_ ()
+    semantic_type () YY_NOEXCEPT
+      : yybuffer_ ()
       , yytypeid_ (YY_NULLPTR)
     {}
 
     /// Construct and fill.
     template <typename T>
-    value_type (YY_RVREF (T) t)
+    semantic_type (YY_RVREF (T) t)
       : yytypeid_ (&typeid (T))
     {
       YY_ASSERT (sizeof (T) <= size);
@@ -244,13 +233,13 @@ namespace mongo {
 
 #if 201103L <= YY_CPLUSPLUS
     /// Non copyable.
-    value_type (const self_type&) = delete;
+    semantic_type (const self_type&) = delete;
     /// Non copyable.
     self_type& operator= (const self_type&) = delete;
 #endif
 
     /// Destruction, allowed only if empty.
-    ~value_type () YY_NOEXCEPT
+    ~semantic_type () YY_NOEXCEPT
     {
       YY_ASSERT (!yytypeid_);
     }
@@ -394,7 +383,7 @@ namespace mongo {
   private:
 #if YY_CPLUSPLUS < 201103L
     /// Non copyable.
-    value_type (const self_type&);
+    semantic_type (const self_type&);
     /// Non copyable.
     self_type& operator= (const self_type&);
 #endif
@@ -404,7 +393,7 @@ namespace mongo {
     T*
     yyas_ () YY_NOEXCEPT
     {
-      void *yyp = yyraw_;
+      void *yyp = yybuffer_.yyraw;
       return static_cast<T*> (yyp);
      }
 
@@ -413,7 +402,7 @@ namespace mongo {
     const T*
     yyas_ () const YY_NOEXCEPT
     {
-      const void *yyp = yyraw_;
+      const void *yyp = yybuffer_.yyraw;
       return static_cast<const T*> (yyp);
      }
 
@@ -520,11 +509,9 @@ namespace mongo {
       // cosineDistance
       // cosineDistanceSparseVec
       // innerProductDistance
-      // innerProductDistanceSparseVec
       // euclideanDistance
       // euclideanDistanceSparseVec
       // normalizeVector
-      // normalizeSparseVector
       // pow
       // round
       // sqrt
@@ -759,19 +746,18 @@ namespace mongo {
     union
     {
       /// Strongest alignment constraints.
-      long double yyalign_me_;
+      long double yyalign_me;
       /// A buffer large enough to store any of the semantic values.
-      char yyraw_[size];
-    };
+      char yyraw[size];
+    } yybuffer_;
 
     /// Whether the content is built: if defined, the name of the stored type.
     const std::type_info *yytypeid_;
   };
 
+#else
+    typedef YYSTYPE semantic_type;
 #endif
-    /// Backward compatibility (Bison 3.8).
-    typedef value_type semantic_type;
-
     /// Symbol locations.
     typedef mongo::BSONLocation location_type;
 
@@ -902,131 +888,129 @@ namespace mongo {
     INDEX_OF_BYTES = 100,          // INDEX_OF_BYTES
     INDEX_OF_CP = 101,             // INDEX_OF_CP
     INNERPRODUCT_DISTANCE = 102,   // INNERPRODUCT_DISTANCE
-    INNERPRODUCT_DISTANCE_SPARSE_VEC = 103, // INNERPRODUCT_DISTANCE_SPARSE_VEC
-    INT_NEGATIVE_ONE = 104,        // "-1 (int)"
-    INT_ONE = 105,                 // "1 (int)"
-    INT_ZERO = 106,                // "zero (int)"
-    IS_ARRAY = 107,                // IS_ARRAY
-    ISO_DAY_OF_WEEK = 108,         // ISO_DAY_OF_WEEK
-    ISO_WEEK = 109,                // ISO_WEEK
-    ISO_WEEK_YEAR = 110,           // ISO_WEEK_YEAR
-    LITERAL = 111,                 // LITERAL
-    LN = 112,                      // LN
-    LOG = 113,                     // LOG
-    LOGTEN = 114,                  // LOGTEN
-    LONG_NEGATIVE_ONE = 115,       // "-1 (long)"
-    LONG_ONE = 116,                // "1 (long)"
-    LONG_ZERO = 117,               // "zero (long)"
-    LT = 118,                      // LT
-    LTE = 119,                     // LTE
-    LTRIM = 120,                   // LTRIM
-    META = 121,                    // META
-    MILLISECOND = 122,             // MILLISECOND
-    MINUTE = 123,                  // MINUTE
-    MOD = 124,                     // MOD
-    MONTH = 125,                   // MONTH
-    MULTIPLY = 126,                // MULTIPLY
-    NE = 127,                      // NE
-    NOR = 128,                     // NOR
-    NORMALIZE_SPARSE_VECTOR = 129, // NORMALIZE_SPARSE_VECTOR
-    NORMALIZE_VECTOR = 130,        // NORMALIZE_VECTOR
-    NOT = 131,                     // NOT
-    OR = 132,                      // OR
-    POW = 133,                     // POW
-    RADIANS_TO_DEGREES = 134,      // RADIANS_TO_DEGREES
-    RAND_VAL = 135,                // "randVal"
-    RECORD_ID = 136,               // "recordId"
-    REGEX_FIND = 137,              // REGEX_FIND
-    REGEX_FIND_ALL = 138,          // REGEX_FIND_ALL
-    REGEX_MATCH = 139,             // REGEX_MATCH
-    REPLACE_ALL = 140,             // REPLACE_ALL
-    REPLACE_ONE = 141,             // REPLACE_ONE
-    ROUND = 142,                   // ROUND
-    RTRIM = 143,                   // RTRIM
-    SEARCH_HIGHLIGHTS = 144,       // "searchHighlights"
-    SEARCH_SCORE = 145,            // "searchScore"
-    SECOND = 146,                  // SECOND
-    SET_DIFFERENCE = 147,          // "setDifference"
-    SET_EQUALS = 148,              // "setEquals"
-    SET_INTERSECTION = 149,        // "setIntersection"
-    SET_IS_SUBSET = 150,           // "setIsSubset"
-    SET_UNION = 151,               // "setUnion"
-    SIN = 152,                     // SIN
-    SINH = 153,                    // SINH
-    SLICE = 154,                   // "slice"
-    SORT_KEY = 155,                // "sortKey"
-    SPLIT = 156,                   // SPLIT
-    SQRT = 157,                    // SQRT
-    STAGE_INHIBIT_OPTIMIZATION = 158, // STAGE_INHIBIT_OPTIMIZATION
-    STAGE_LIMIT = 159,             // STAGE_LIMIT
-    STAGE_MATCH = 160,             // STAGE_MATCH
-    STAGE_PROJECT = 161,           // STAGE_PROJECT
-    STAGE_SAMPLE = 162,            // STAGE_SAMPLE
-    STAGE_SKIP = 163,              // STAGE_SKIP
-    STAGE_UNION_WITH = 164,        // STAGE_UNION_WITH
-    START_ARRAY = 165,             // "array"
-    START_OBJECT = 166,            // "object"
-    STR_CASE_CMP = 167,            // STR_CASE_CMP
-    STR_LEN_BYTES = 168,           // STR_LEN_BYTES
-    STR_LEN_CP = 169,              // STR_LEN_CP
-    SUBSTR = 170,                  // SUBSTR
-    SUBSTR_BYTES = 171,            // SUBSTR_BYTES
-    SUBSTR_CP = 172,               // SUBSTR_CP
-    SUBTRACT = 173,                // SUBTRACT
-    TAN = 174,                     // TAN
-    TANH = 175,                    // TANH
-    TEXT = 176,                    // TEXT
-    TEXT_SCORE = 177,              // "textScore"
-    TO_BOOL = 178,                 // TO_BOOL
-    TO_DATE = 179,                 // TO_DATE
-    TO_DECIMAL = 180,              // TO_DECIMAL
-    TO_DOUBLE = 181,               // TO_DOUBLE
-    TO_INT = 182,                  // TO_INT
-    TO_LONG = 183,                 // TO_LONG
-    TO_LOWER = 184,                // TO_LOWER
-    TO_OBJECT_ID = 185,            // TO_OBJECT_ID
-    TO_STRING = 186,               // TO_STRING
-    TO_UPPER = 187,                // TO_UPPER
-    TRIM = 188,                    // TRIM
-    TRUNC = 189,                   // TRUNC
-    TYPE = 190,                    // TYPE
-    WEEK = 191,                    // WEEK
-    WHERE = 192,                   // WHERE
-    YEAR = 193,                    // YEAR
-    FIELDNAME = 194,               // "fieldname"
-    DOTTED_FIELDNAME = 195,        // "fieldname containing dotted path"
-    DOLLAR_PREF_FIELDNAME = 196,   // "$-prefixed fieldname"
-    STRING = 197,                  // "string"
-    DOLLAR_STRING = 198,           // "$-prefixed string"
-    DOLLAR_DOLLAR_STRING = 199,    // "$$-prefixed string"
-    BINARY = 200,                  // "BinData"
-    UNDEFINED = 201,               // "undefined"
-    OBJECT_ID = 202,               // "ObjectID"
-    DATE_LITERAL = 203,            // "Date"
-    JSNULL = 204,                  // "null"
-    REGEX = 205,                   // "regex"
-    DB_POINTER = 206,              // "dbPointer"
-    JAVASCRIPT = 207,              // "Code"
-    SYMBOL = 208,                  // "Symbol"
-    JAVASCRIPT_W_SCOPE = 209,      // "CodeWScope"
-    INT_OTHER = 210,               // "arbitrary integer"
-    LONG_OTHER = 211,              // "arbitrary long"
-    DOUBLE_OTHER = 212,            // "arbitrary double"
-    DECIMAL_OTHER = 213,           // "arbitrary decimal"
-    TIMESTAMP = 214,               // "Timestamp"
-    MIN_KEY = 215,                 // "minKey"
-    MAX_KEY = 216,                 // "maxKey"
-    START_PIPELINE = 217,          // START_PIPELINE
-    START_MATCH = 218,             // START_MATCH
-    START_PROJECT = 219,           // START_PROJECT
-    START_SORT = 220               // START_SORT
+    INT_NEGATIVE_ONE = 103,        // "-1 (int)"
+    INT_ONE = 104,                 // "1 (int)"
+    INT_ZERO = 105,                // "zero (int)"
+    IS_ARRAY = 106,                // IS_ARRAY
+    ISO_DAY_OF_WEEK = 107,         // ISO_DAY_OF_WEEK
+    ISO_WEEK = 108,                // ISO_WEEK
+    ISO_WEEK_YEAR = 109,           // ISO_WEEK_YEAR
+    LITERAL = 110,                 // LITERAL
+    LN = 111,                      // LN
+    LOG = 112,                     // LOG
+    LOGTEN = 113,                  // LOGTEN
+    LONG_NEGATIVE_ONE = 114,       // "-1 (long)"
+    LONG_ONE = 115,                // "1 (long)"
+    LONG_ZERO = 116,               // "zero (long)"
+    LT = 117,                      // LT
+    LTE = 118,                     // LTE
+    LTRIM = 119,                   // LTRIM
+    META = 120,                    // META
+    MILLISECOND = 121,             // MILLISECOND
+    MINUTE = 122,                  // MINUTE
+    MOD = 123,                     // MOD
+    MONTH = 124,                   // MONTH
+    MULTIPLY = 125,                // MULTIPLY
+    NE = 126,                      // NE
+    NOR = 127,                     // NOR
+    NORMALIZE_VECTOR = 128,        // NORMALIZE_VECTOR
+    NOT = 129,                     // NOT
+    OR = 130,                      // OR
+    POW = 131,                     // POW
+    RADIANS_TO_DEGREES = 132,      // RADIANS_TO_DEGREES
+    RAND_VAL = 133,                // "randVal"
+    RECORD_ID = 134,               // "recordId"
+    REGEX_FIND = 135,              // REGEX_FIND
+    REGEX_FIND_ALL = 136,          // REGEX_FIND_ALL
+    REGEX_MATCH = 137,             // REGEX_MATCH
+    REPLACE_ALL = 138,             // REPLACE_ALL
+    REPLACE_ONE = 139,             // REPLACE_ONE
+    ROUND = 140,                   // ROUND
+    RTRIM = 141,                   // RTRIM
+    SEARCH_HIGHLIGHTS = 142,       // "searchHighlights"
+    SEARCH_SCORE = 143,            // "searchScore"
+    SECOND = 144,                  // SECOND
+    SET_DIFFERENCE = 145,          // "setDifference"
+    SET_EQUALS = 146,              // "setEquals"
+    SET_INTERSECTION = 147,        // "setIntersection"
+    SET_IS_SUBSET = 148,           // "setIsSubset"
+    SET_UNION = 149,               // "setUnion"
+    SIN = 150,                     // SIN
+    SINH = 151,                    // SINH
+    SLICE = 152,                   // "slice"
+    SORT_KEY = 153,                // "sortKey"
+    SPLIT = 154,                   // SPLIT
+    SQRT = 155,                    // SQRT
+    STAGE_INHIBIT_OPTIMIZATION = 156, // STAGE_INHIBIT_OPTIMIZATION
+    STAGE_LIMIT = 157,             // STAGE_LIMIT
+    STAGE_MATCH = 158,             // STAGE_MATCH
+    STAGE_PROJECT = 159,           // STAGE_PROJECT
+    STAGE_SAMPLE = 160,            // STAGE_SAMPLE
+    STAGE_SKIP = 161,              // STAGE_SKIP
+    STAGE_UNION_WITH = 162,        // STAGE_UNION_WITH
+    START_ARRAY = 163,             // "array"
+    START_OBJECT = 164,            // "object"
+    STR_CASE_CMP = 165,            // STR_CASE_CMP
+    STR_LEN_BYTES = 166,           // STR_LEN_BYTES
+    STR_LEN_CP = 167,              // STR_LEN_CP
+    SUBSTR = 168,                  // SUBSTR
+    SUBSTR_BYTES = 169,            // SUBSTR_BYTES
+    SUBSTR_CP = 170,               // SUBSTR_CP
+    SUBTRACT = 171,                // SUBTRACT
+    TAN = 172,                     // TAN
+    TANH = 173,                    // TANH
+    TEXT = 174,                    // TEXT
+    TEXT_SCORE = 175,              // "textScore"
+    TO_BOOL = 176,                 // TO_BOOL
+    TO_DATE = 177,                 // TO_DATE
+    TO_DECIMAL = 178,              // TO_DECIMAL
+    TO_DOUBLE = 179,               // TO_DOUBLE
+    TO_INT = 180,                  // TO_INT
+    TO_LONG = 181,                 // TO_LONG
+    TO_LOWER = 182,                // TO_LOWER
+    TO_OBJECT_ID = 183,            // TO_OBJECT_ID
+    TO_STRING = 184,               // TO_STRING
+    TO_UPPER = 185,                // TO_UPPER
+    TRIM = 186,                    // TRIM
+    TRUNC = 187,                   // TRUNC
+    TYPE = 188,                    // TYPE
+    WEEK = 189,                    // WEEK
+    WHERE = 190,                   // WHERE
+    YEAR = 191,                    // YEAR
+    FIELDNAME = 192,               // "fieldname"
+    DOTTED_FIELDNAME = 193,        // "fieldname containing dotted path"
+    DOLLAR_PREF_FIELDNAME = 194,   // "$-prefixed fieldname"
+    STRING = 195,                  // "string"
+    DOLLAR_STRING = 196,           // "$-prefixed string"
+    DOLLAR_DOLLAR_STRING = 197,    // "$$-prefixed string"
+    BINARY = 198,                  // "BinData"
+    UNDEFINED = 199,               // "undefined"
+    OBJECT_ID = 200,               // "ObjectID"
+    DATE_LITERAL = 201,            // "Date"
+    JSNULL = 202,                  // "null"
+    REGEX = 203,                   // "regex"
+    DB_POINTER = 204,              // "dbPointer"
+    JAVASCRIPT = 205,              // "Code"
+    SYMBOL = 206,                  // "Symbol"
+    JAVASCRIPT_W_SCOPE = 207,      // "CodeWScope"
+    INT_OTHER = 208,               // "arbitrary integer"
+    LONG_OTHER = 209,              // "arbitrary long"
+    DOUBLE_OTHER = 210,            // "arbitrary double"
+    DECIMAL_OTHER = 211,           // "arbitrary decimal"
+    TIMESTAMP = 212,               // "Timestamp"
+    MIN_KEY = 213,                 // "minKey"
+    MAX_KEY = 214,                 // "maxKey"
+    START_PIPELINE = 215,          // START_PIPELINE
+    START_MATCH = 216,             // START_MATCH
+    START_PROJECT = 217,           // START_PROJECT
+    START_SORT = 218               // START_SORT
       };
       /// Backward compatibility alias (Bison 3.6).
       typedef token_kind_type yytokentype;
     };
 
     /// Token kind, as returned by yylex.
-    typedef token::token_kind_type token_kind_type;
+    typedef token::yytokentype token_kind_type;
 
     /// Backward compatibility alias (Bison 3.6).
     typedef token_kind_type token_type;
@@ -1036,7 +1020,7 @@ namespace mongo {
     {
       enum symbol_kind_type
       {
-        YYNTOKENS = 221, ///< Number of tokens.
+        YYNTOKENS = 219, ///< Number of tokens.
         S_YYEMPTY = -2,
         S_YYEOF = 0,                             // "EOF"
         S_YYerror = 1,                           // error
@@ -1141,389 +1125,385 @@ namespace mongo {
         S_INDEX_OF_BYTES = 100,                  // INDEX_OF_BYTES
         S_INDEX_OF_CP = 101,                     // INDEX_OF_CP
         S_INNERPRODUCT_DISTANCE = 102,           // INNERPRODUCT_DISTANCE
-        S_INNERPRODUCT_DISTANCE_SPARSE_VEC = 103, // INNERPRODUCT_DISTANCE_SPARSE_VEC
-        S_INT_NEGATIVE_ONE = 104,                // "-1 (int)"
-        S_INT_ONE = 105,                         // "1 (int)"
-        S_INT_ZERO = 106,                        // "zero (int)"
-        S_IS_ARRAY = 107,                        // IS_ARRAY
-        S_ISO_DAY_OF_WEEK = 108,                 // ISO_DAY_OF_WEEK
-        S_ISO_WEEK = 109,                        // ISO_WEEK
-        S_ISO_WEEK_YEAR = 110,                   // ISO_WEEK_YEAR
-        S_LITERAL = 111,                         // LITERAL
-        S_LN = 112,                              // LN
-        S_LOG = 113,                             // LOG
-        S_LOGTEN = 114,                          // LOGTEN
-        S_LONG_NEGATIVE_ONE = 115,               // "-1 (long)"
-        S_LONG_ONE = 116,                        // "1 (long)"
-        S_LONG_ZERO = 117,                       // "zero (long)"
-        S_LT = 118,                              // LT
-        S_LTE = 119,                             // LTE
-        S_LTRIM = 120,                           // LTRIM
-        S_META = 121,                            // META
-        S_MILLISECOND = 122,                     // MILLISECOND
-        S_MINUTE = 123,                          // MINUTE
-        S_MOD = 124,                             // MOD
-        S_MONTH = 125,                           // MONTH
-        S_MULTIPLY = 126,                        // MULTIPLY
-        S_NE = 127,                              // NE
-        S_NOR = 128,                             // NOR
-        S_NORMALIZE_SPARSE_VECTOR = 129,         // NORMALIZE_SPARSE_VECTOR
-        S_NORMALIZE_VECTOR = 130,                // NORMALIZE_VECTOR
-        S_NOT = 131,                             // NOT
-        S_OR = 132,                              // OR
-        S_POW = 133,                             // POW
-        S_RADIANS_TO_DEGREES = 134,              // RADIANS_TO_DEGREES
-        S_RAND_VAL = 135,                        // "randVal"
-        S_RECORD_ID = 136,                       // "recordId"
-        S_REGEX_FIND = 137,                      // REGEX_FIND
-        S_REGEX_FIND_ALL = 138,                  // REGEX_FIND_ALL
-        S_REGEX_MATCH = 139,                     // REGEX_MATCH
-        S_REPLACE_ALL = 140,                     // REPLACE_ALL
-        S_REPLACE_ONE = 141,                     // REPLACE_ONE
-        S_ROUND = 142,                           // ROUND
-        S_RTRIM = 143,                           // RTRIM
-        S_SEARCH_HIGHLIGHTS = 144,               // "searchHighlights"
-        S_SEARCH_SCORE = 145,                    // "searchScore"
-        S_SECOND = 146,                          // SECOND
-        S_SET_DIFFERENCE = 147,                  // "setDifference"
-        S_SET_EQUALS = 148,                      // "setEquals"
-        S_SET_INTERSECTION = 149,                // "setIntersection"
-        S_SET_IS_SUBSET = 150,                   // "setIsSubset"
-        S_SET_UNION = 151,                       // "setUnion"
-        S_SIN = 152,                             // SIN
-        S_SINH = 153,                            // SINH
-        S_SLICE = 154,                           // "slice"
-        S_SORT_KEY = 155,                        // "sortKey"
-        S_SPLIT = 156,                           // SPLIT
-        S_SQRT = 157,                            // SQRT
-        S_STAGE_INHIBIT_OPTIMIZATION = 158,      // STAGE_INHIBIT_OPTIMIZATION
-        S_STAGE_LIMIT = 159,                     // STAGE_LIMIT
-        S_STAGE_MATCH = 160,                     // STAGE_MATCH
-        S_STAGE_PROJECT = 161,                   // STAGE_PROJECT
-        S_STAGE_SAMPLE = 162,                    // STAGE_SAMPLE
-        S_STAGE_SKIP = 163,                      // STAGE_SKIP
-        S_STAGE_UNION_WITH = 164,                // STAGE_UNION_WITH
-        S_START_ARRAY = 165,                     // "array"
-        S_START_OBJECT = 166,                    // "object"
-        S_STR_CASE_CMP = 167,                    // STR_CASE_CMP
-        S_STR_LEN_BYTES = 168,                   // STR_LEN_BYTES
-        S_STR_LEN_CP = 169,                      // STR_LEN_CP
-        S_SUBSTR = 170,                          // SUBSTR
-        S_SUBSTR_BYTES = 171,                    // SUBSTR_BYTES
-        S_SUBSTR_CP = 172,                       // SUBSTR_CP
-        S_SUBTRACT = 173,                        // SUBTRACT
-        S_TAN = 174,                             // TAN
-        S_TANH = 175,                            // TANH
-        S_TEXT = 176,                            // TEXT
-        S_TEXT_SCORE = 177,                      // "textScore"
-        S_TO_BOOL = 178,                         // TO_BOOL
-        S_TO_DATE = 179,                         // TO_DATE
-        S_TO_DECIMAL = 180,                      // TO_DECIMAL
-        S_TO_DOUBLE = 181,                       // TO_DOUBLE
-        S_TO_INT = 182,                          // TO_INT
-        S_TO_LONG = 183,                         // TO_LONG
-        S_TO_LOWER = 184,                        // TO_LOWER
-        S_TO_OBJECT_ID = 185,                    // TO_OBJECT_ID
-        S_TO_STRING = 186,                       // TO_STRING
-        S_TO_UPPER = 187,                        // TO_UPPER
-        S_TRIM = 188,                            // TRIM
-        S_TRUNC = 189,                           // TRUNC
-        S_TYPE = 190,                            // TYPE
-        S_WEEK = 191,                            // WEEK
-        S_WHERE = 192,                           // WHERE
-        S_YEAR = 193,                            // YEAR
-        S_FIELDNAME = 194,                       // "fieldname"
-        S_DOTTED_FIELDNAME = 195,                // "fieldname containing dotted path"
-        S_DOLLAR_PREF_FIELDNAME = 196,           // "$-prefixed fieldname"
-        S_STRING = 197,                          // "string"
-        S_DOLLAR_STRING = 198,                   // "$-prefixed string"
-        S_DOLLAR_DOLLAR_STRING = 199,            // "$$-prefixed string"
-        S_BINARY = 200,                          // "BinData"
-        S_UNDEFINED = 201,                       // "undefined"
-        S_OBJECT_ID = 202,                       // "ObjectID"
-        S_DATE_LITERAL = 203,                    // "Date"
-        S_JSNULL = 204,                          // "null"
-        S_REGEX = 205,                           // "regex"
-        S_DB_POINTER = 206,                      // "dbPointer"
-        S_JAVASCRIPT = 207,                      // "Code"
-        S_SYMBOL = 208,                          // "Symbol"
-        S_JAVASCRIPT_W_SCOPE = 209,              // "CodeWScope"
-        S_INT_OTHER = 210,                       // "arbitrary integer"
-        S_LONG_OTHER = 211,                      // "arbitrary long"
-        S_DOUBLE_OTHER = 212,                    // "arbitrary double"
-        S_DECIMAL_OTHER = 213,                   // "arbitrary decimal"
-        S_TIMESTAMP = 214,                       // "Timestamp"
-        S_MIN_KEY = 215,                         // "minKey"
-        S_MAX_KEY = 216,                         // "maxKey"
-        S_START_PIPELINE = 217,                  // START_PIPELINE
-        S_START_MATCH = 218,                     // START_MATCH
-        S_START_PROJECT = 219,                   // START_PROJECT
-        S_START_SORT = 220,                      // START_SORT
-        S_YYACCEPT = 221,                        // $accept
-        S_start = 222,                           // start
-        S_pipeline = 223,                        // pipeline
-        S_stageList = 224,                       // stageList
-        S_START_ORDERED_OBJECT = 225,            // START_ORDERED_OBJECT
-        S_stage = 226,                           // stage
-        S_sample = 227,                          // sample
-        S_inhibitOptimization = 228,             // inhibitOptimization
-        S_unionWith = 229,                       // unionWith
-        S_num = 230,                             // num
-        S_skip = 231,                            // skip
-        S_limit = 232,                           // limit
-        S_matchStage = 233,                      // matchStage
-        S_project = 234,                         // project
-        S_aggregationProjectFields = 235,        // aggregationProjectFields
-        S_aggregationProjectField = 236,         // aggregationProjectField
-        S_topLevelAggregationProjection = 237,   // topLevelAggregationProjection
-        S_aggregationProjection = 238,           // aggregationProjection
-        S_projectionCommon = 239,                // projectionCommon
-        S_aggregationProjectionFieldname = 240,  // aggregationProjectionFieldname
-        S_projectionFieldname = 241,             // projectionFieldname
-        S_aggregationProjectionObject = 242,     // aggregationProjectionObject
-        S_aggregationProjectionObjectFields = 243, // aggregationProjectionObjectFields
-        S_aggregationProjectionObjectField = 244, // aggregationProjectionObjectField
-        S_matchExpression = 245,                 // matchExpression
-        S_predicates = 246,                      // predicates
-        S_predicate = 247,                       // predicate
-        S_fieldPredicate = 248,                  // fieldPredicate
-        S_predValue = 249,                       // predValue
-        S_compoundMatchExprs = 250,              // compoundMatchExprs
-        S_operatorExpression = 251,              // operatorExpression
-        S_existsExpr = 252,                      // existsExpr
-        S_typeArray = 253,                       // typeArray
-        S_typeValues = 254,                      // typeValues
-        S_typeValue = 255,                       // typeValue
-        S_typeExpr = 256,                        // typeExpr
-        S_commentExpr = 257,                     // commentExpr
-        S_notExpr = 258,                         // notExpr
-        S_matchMod = 259,                        // matchMod
-        S_logicalExpr = 260,                     // logicalExpr
-        S_logicalExprField = 261,                // logicalExprField
-        S_additionalExprs = 262,                 // additionalExprs
-        S_predFieldname = 263,                   // predFieldname
-        S_invariableUserFieldname = 264,         // invariableUserFieldname
-        S_matchExpr = 265,                       // matchExpr
-        S_matchText = 266,                       // matchText
-        S_textArgCaseSensitive = 267,            // textArgCaseSensitive
-        S_textArgDiacriticSensitive = 268,       // textArgDiacriticSensitive
-        S_textArgLanguage = 269,                 // textArgLanguage
-        S_textArgSearch = 270,                   // textArgSearch
-        S_matchWhere = 271,                      // matchWhere
-        S_stageAsUserFieldname = 272,            // stageAsUserFieldname
-        S_argAsUserFieldname = 273,              // argAsUserFieldname
-        S_argAsProjectionPath = 274,             // argAsProjectionPath
-        S_arg = 275,                             // arg
-        S_aggExprAsUserFieldname = 276,          // aggExprAsUserFieldname
-        S_string = 277,                          // string
-        S_aggregationFieldPath = 278,            // aggregationFieldPath
-        S_variable = 279,                        // variable
-        S_binary = 280,                          // binary
-        S_undefined = 281,                       // undefined
-        S_objectId = 282,                        // objectId
-        S_date = 283,                            // date
-        S_null = 284,                            // null
-        S_regex = 285,                           // regex
-        S_dbPointer = 286,                       // dbPointer
-        S_javascript = 287,                      // javascript
-        S_symbol = 288,                          // symbol
-        S_javascriptWScope = 289,                // javascriptWScope
-        S_timestamp = 290,                       // timestamp
-        S_minKey = 291,                          // minKey
-        S_maxKey = 292,                          // maxKey
-        S_int = 293,                             // int
-        S_long = 294,                            // long
-        S_double = 295,                          // double
-        S_decimal = 296,                         // decimal
-        S_bool = 297,                            // bool
-        S_simpleValue = 298,                     // simpleValue
-        S_expressions = 299,                     // expressions
-        S_expression = 300,                      // expression
-        S_nonArrayExpression = 301,              // nonArrayExpression
-        S_nonArrayNonObjExpression = 302,        // nonArrayNonObjExpression
-        S_nonArrayCompoundExpression = 303,      // nonArrayCompoundExpression
-        S_aggregationOperator = 304,             // aggregationOperator
-        S_aggregationOperatorWithoutSlice = 305, // aggregationOperatorWithoutSlice
-        S_exprFixedTwoArg = 306,                 // exprFixedTwoArg
-        S_exprFixedThreeArg = 307,               // exprFixedThreeArg
-        S_slice = 308,                           // slice
-        S_expressionArray = 309,                 // expressionArray
-        S_expressionSingletonArray = 310,        // expressionSingletonArray
-        S_singleArgExpression = 311,             // singleArgExpression
-        S_expressionObject = 312,                // expressionObject
-        S_expressionFields = 313,                // expressionFields
-        S_expressionField = 314,                 // expressionField
-        S_expressionFieldname = 315,             // expressionFieldname
-        S_idAsUserFieldname = 316,               // idAsUserFieldname
-        S_elemMatchAsUserFieldname = 317,        // elemMatchAsUserFieldname
-        S_idAsProjectionPath = 318,              // idAsProjectionPath
-        S_maths = 319,                           // maths
-        S_meta = 320,                            // meta
-        S_trig = 321,                            // trig
-        S_add = 322,                             // add
-        S_atan2 = 323,                           // atan2
-        S_abs = 324,                             // abs
-        S_ceil = 325,                            // ceil
-        S_divide = 326,                          // divide
-        S_exponent = 327,                        // exponent
-        S_floor = 328,                           // floor
-        S_ln = 329,                              // ln
-        S_log = 330,                             // log
-        S_logten = 331,                          // logten
-        S_mod = 332,                             // mod
-        S_multiply = 333,                        // multiply
-        S_cosineDistance = 334,                  // cosineDistance
-        S_cosineDistanceSparseVec = 335,         // cosineDistanceSparseVec
-        S_innerProductDistance = 336,            // innerProductDistance
-        S_innerProductDistanceSparseVec = 337,   // innerProductDistanceSparseVec
-        S_euclideanDistance = 338,               // euclideanDistance
-        S_euclideanDistanceSparseVec = 339,      // euclideanDistanceSparseVec
-        S_normalizeVector = 340,                 // normalizeVector
-        S_normalizeSparseVector = 341,           // normalizeSparseVector
-        S_pow = 342,                             // pow
-        S_round = 343,                           // round
-        S_sqrt = 344,                            // sqrt
-        S_subtract = 345,                        // subtract
-        S_trunc = 346,                           // trunc
-        S_sin = 347,                             // sin
-        S_cos = 348,                             // cos
-        S_tan = 349,                             // tan
-        S_sinh = 350,                            // sinh
-        S_cosh = 351,                            // cosh
-        S_tanh = 352,                            // tanh
-        S_asin = 353,                            // asin
-        S_acos = 354,                            // acos
-        S_atan = 355,                            // atan
-        S_asinh = 356,                           // asinh
-        S_acosh = 357,                           // acosh
-        S_atanh = 358,                           // atanh
-        S_degreesToRadians = 359,                // degreesToRadians
-        S_radiansToDegrees = 360,                // radiansToDegrees
-        S_boolExprs = 361,                       // boolExprs
-        S_and = 362,                             // and
-        S_or = 363,                              // or
-        S_not = 364,                             // not
-        S_arrayExps = 365,                       // arrayExps
-        S_arrayElemAt = 366,                     // arrayElemAt
-        S_arrayToObject = 367,                   // arrayToObject
-        S_concatArrays = 368,                    // concatArrays
-        S_asArg = 369,                           // asArg
-        S_filter = 370,                          // filter
-        S_first = 371,                           // first
-        S_in = 372,                              // in
-        S_indexOfArray = 373,                    // indexOfArray
-        S_isArray = 374,                         // isArray
-        S_stringExps = 375,                      // stringExps
-        S_concat = 376,                          // concat
-        S_formatArg = 377,                       // formatArg
-        S_timezoneArg = 378,                     // timezoneArg
-        S_dateFromString = 379,                  // dateFromString
-        S_dateToString = 380,                    // dateToString
-        S_dateExps = 381,                        // dateExps
-        S_hourArg = 382,                         // hourArg
-        S_minuteArg = 383,                       // minuteArg
-        S_secondArg = 384,                       // secondArg
-        S_millisecondArg = 385,                  // millisecondArg
-        S_dayArg = 386,                          // dayArg
-        S_isoDayOfWeekArg = 387,                 // isoDayOfWeekArg
-        S_isoWeekArg = 388,                      // isoWeekArg
-        S_iso8601Arg = 389,                      // iso8601Arg
-        S_monthArg = 390,                        // monthArg
-        S_dateFromParts = 391,                   // dateFromParts
-        S_dateToParts = 392,                     // dateToParts
-        S_dayOfMonth = 393,                      // dayOfMonth
-        S_dayOfWeek = 394,                       // dayOfWeek
-        S_isoDayOfWeek = 395,                    // isoDayOfWeek
-        S_dayOfYear = 396,                       // dayOfYear
-        S_hour = 397,                            // hour
-        S_month = 398,                           // month
-        S_week = 399,                            // week
-        S_isoWeek = 400,                         // isoWeek
-        S_isoWeekYear = 401,                     // isoWeekYear
-        S_year = 402,                            // year
-        S_second = 403,                          // second
-        S_millisecond = 404,                     // millisecond
-        S_minute = 405,                          // minute
-        S_exprZeroToTwo = 406,                   // exprZeroToTwo
-        S_indexOfBytes = 407,                    // indexOfBytes
-        S_indexOfCP = 408,                       // indexOfCP
-        S_charsArg = 409,                        // charsArg
-        S_ltrim = 410,                           // ltrim
-        S_rtrim = 411,                           // rtrim
-        S_trim = 412,                            // trim
-        S_optionsArg = 413,                      // optionsArg
-        S_regexArgs = 414,                       // regexArgs
-        S_regexFind = 415,                       // regexFind
-        S_regexFindAll = 416,                    // regexFindAll
-        S_regexMatch = 417,                      // regexMatch
-        S_replaceOne = 418,                      // replaceOne
-        S_replaceAll = 419,                      // replaceAll
-        S_split = 420,                           // split
-        S_strLenBytes = 421,                     // strLenBytes
-        S_strLenCP = 422,                        // strLenCP
-        S_strcasecmp = 423,                      // strcasecmp
-        S_substr = 424,                          // substr
-        S_substrBytes = 425,                     // substrBytes
-        S_substrCP = 426,                        // substrCP
-        S_toLower = 427,                         // toLower
-        S_toUpper = 428,                         // toUpper
-        S_metaSortKeyword = 429,                 // metaSortKeyword
-        S_metaSort = 430,                        // metaSort
-        S_sortSpecs = 431,                       // sortSpecs
-        S_specList = 432,                        // specList
-        S_oneOrNegOne = 433,                     // oneOrNegOne
-        S_sortFieldname = 434,                   // sortFieldname
-        S_sortSpec = 435,                        // sortSpec
-        S_findProject = 436,                     // findProject
-        S_findProjectFields = 437,               // findProjectFields
-        S_findProjectField = 438,                // findProjectField
-        S_topLevelFindProjection = 439,          // topLevelFindProjection
-        S_findProjection = 440,                  // findProjection
-        S_elemMatch = 441,                       // elemMatch
-        S_findProjectionSlice = 442,             // findProjectionSlice
-        S_findProjectionObject = 443,            // findProjectionObject
-        S_findProjectionObjectFields = 444,      // findProjectionObjectFields
-        S_findProjectionObjectField = 445,       // findProjectionObjectField
-        S_setExpression = 446,                   // setExpression
-        S_allElementsTrue = 447,                 // allElementsTrue
-        S_anyElementTrue = 448,                  // anyElementTrue
-        S_setDifference = 449,                   // setDifference
-        S_setEquals = 450,                       // setEquals
-        S_setIntersection = 451,                 // setIntersection
-        S_setIsSubset = 452,                     // setIsSubset
-        S_setUnion = 453,                        // setUnion
-        S_literalEscapes = 454,                  // literalEscapes
-        S_const = 455,                           // const
-        S_literal = 456,                         // literal
-        S_value = 457,                           // value
-        S_compoundValue = 458,                   // compoundValue
-        S_valueArray = 459,                      // valueArray
-        S_values = 460,                          // values
-        S_valueObject = 461,                     // valueObject
-        S_valueFields = 462,                     // valueFields
-        S_valueField = 463,                      // valueField
-        S_valueFieldname = 464,                  // valueFieldname
-        S_compExprs = 465,                       // compExprs
-        S_cmp = 466,                             // cmp
-        S_eq = 467,                              // eq
-        S_gt = 468,                              // gt
-        S_gte = 469,                             // gte
-        S_lt = 470,                              // lt
-        S_lte = 471,                             // lte
-        S_ne = 472,                              // ne
-        S_typeExpression = 473,                  // typeExpression
-        S_onErrorArg = 474,                      // onErrorArg
-        S_onNullArg = 475,                       // onNullArg
-        S_convert = 476,                         // convert
-        S_toBool = 477,                          // toBool
-        S_toDate = 478,                          // toDate
-        S_toDecimal = 479,                       // toDecimal
-        S_toDouble = 480,                        // toDouble
-        S_toInt = 481,                           // toInt
-        S_toLong = 482,                          // toLong
-        S_toObjectId = 483,                      // toObjectId
-        S_toString = 484,                        // toString
-        S_type = 485                             // type
+        S_INT_NEGATIVE_ONE = 103,                // "-1 (int)"
+        S_INT_ONE = 104,                         // "1 (int)"
+        S_INT_ZERO = 105,                        // "zero (int)"
+        S_IS_ARRAY = 106,                        // IS_ARRAY
+        S_ISO_DAY_OF_WEEK = 107,                 // ISO_DAY_OF_WEEK
+        S_ISO_WEEK = 108,                        // ISO_WEEK
+        S_ISO_WEEK_YEAR = 109,                   // ISO_WEEK_YEAR
+        S_LITERAL = 110,                         // LITERAL
+        S_LN = 111,                              // LN
+        S_LOG = 112,                             // LOG
+        S_LOGTEN = 113,                          // LOGTEN
+        S_LONG_NEGATIVE_ONE = 114,               // "-1 (long)"
+        S_LONG_ONE = 115,                        // "1 (long)"
+        S_LONG_ZERO = 116,                       // "zero (long)"
+        S_LT = 117,                              // LT
+        S_LTE = 118,                             // LTE
+        S_LTRIM = 119,                           // LTRIM
+        S_META = 120,                            // META
+        S_MILLISECOND = 121,                     // MILLISECOND
+        S_MINUTE = 122,                          // MINUTE
+        S_MOD = 123,                             // MOD
+        S_MONTH = 124,                           // MONTH
+        S_MULTIPLY = 125,                        // MULTIPLY
+        S_NE = 126,                              // NE
+        S_NOR = 127,                             // NOR
+        S_NORMALIZE_VECTOR = 128,                // NORMALIZE_VECTOR
+        S_NOT = 129,                             // NOT
+        S_OR = 130,                              // OR
+        S_POW = 131,                             // POW
+        S_RADIANS_TO_DEGREES = 132,              // RADIANS_TO_DEGREES
+        S_RAND_VAL = 133,                        // "randVal"
+        S_RECORD_ID = 134,                       // "recordId"
+        S_REGEX_FIND = 135,                      // REGEX_FIND
+        S_REGEX_FIND_ALL = 136,                  // REGEX_FIND_ALL
+        S_REGEX_MATCH = 137,                     // REGEX_MATCH
+        S_REPLACE_ALL = 138,                     // REPLACE_ALL
+        S_REPLACE_ONE = 139,                     // REPLACE_ONE
+        S_ROUND = 140,                           // ROUND
+        S_RTRIM = 141,                           // RTRIM
+        S_SEARCH_HIGHLIGHTS = 142,               // "searchHighlights"
+        S_SEARCH_SCORE = 143,                    // "searchScore"
+        S_SECOND = 144,                          // SECOND
+        S_SET_DIFFERENCE = 145,                  // "setDifference"
+        S_SET_EQUALS = 146,                      // "setEquals"
+        S_SET_INTERSECTION = 147,                // "setIntersection"
+        S_SET_IS_SUBSET = 148,                   // "setIsSubset"
+        S_SET_UNION = 149,                       // "setUnion"
+        S_SIN = 150,                             // SIN
+        S_SINH = 151,                            // SINH
+        S_SLICE = 152,                           // "slice"
+        S_SORT_KEY = 153,                        // "sortKey"
+        S_SPLIT = 154,                           // SPLIT
+        S_SQRT = 155,                            // SQRT
+        S_STAGE_INHIBIT_OPTIMIZATION = 156,      // STAGE_INHIBIT_OPTIMIZATION
+        S_STAGE_LIMIT = 157,                     // STAGE_LIMIT
+        S_STAGE_MATCH = 158,                     // STAGE_MATCH
+        S_STAGE_PROJECT = 159,                   // STAGE_PROJECT
+        S_STAGE_SAMPLE = 160,                    // STAGE_SAMPLE
+        S_STAGE_SKIP = 161,                      // STAGE_SKIP
+        S_STAGE_UNION_WITH = 162,                // STAGE_UNION_WITH
+        S_START_ARRAY = 163,                     // "array"
+        S_START_OBJECT = 164,                    // "object"
+        S_STR_CASE_CMP = 165,                    // STR_CASE_CMP
+        S_STR_LEN_BYTES = 166,                   // STR_LEN_BYTES
+        S_STR_LEN_CP = 167,                      // STR_LEN_CP
+        S_SUBSTR = 168,                          // SUBSTR
+        S_SUBSTR_BYTES = 169,                    // SUBSTR_BYTES
+        S_SUBSTR_CP = 170,                       // SUBSTR_CP
+        S_SUBTRACT = 171,                        // SUBTRACT
+        S_TAN = 172,                             // TAN
+        S_TANH = 173,                            // TANH
+        S_TEXT = 174,                            // TEXT
+        S_TEXT_SCORE = 175,                      // "textScore"
+        S_TO_BOOL = 176,                         // TO_BOOL
+        S_TO_DATE = 177,                         // TO_DATE
+        S_TO_DECIMAL = 178,                      // TO_DECIMAL
+        S_TO_DOUBLE = 179,                       // TO_DOUBLE
+        S_TO_INT = 180,                          // TO_INT
+        S_TO_LONG = 181,                         // TO_LONG
+        S_TO_LOWER = 182,                        // TO_LOWER
+        S_TO_OBJECT_ID = 183,                    // TO_OBJECT_ID
+        S_TO_STRING = 184,                       // TO_STRING
+        S_TO_UPPER = 185,                        // TO_UPPER
+        S_TRIM = 186,                            // TRIM
+        S_TRUNC = 187,                           // TRUNC
+        S_TYPE = 188,                            // TYPE
+        S_WEEK = 189,                            // WEEK
+        S_WHERE = 190,                           // WHERE
+        S_YEAR = 191,                            // YEAR
+        S_FIELDNAME = 192,                       // "fieldname"
+        S_DOTTED_FIELDNAME = 193,                // "fieldname containing dotted path"
+        S_DOLLAR_PREF_FIELDNAME = 194,           // "$-prefixed fieldname"
+        S_STRING = 195,                          // "string"
+        S_DOLLAR_STRING = 196,                   // "$-prefixed string"
+        S_DOLLAR_DOLLAR_STRING = 197,            // "$$-prefixed string"
+        S_BINARY = 198,                          // "BinData"
+        S_UNDEFINED = 199,                       // "undefined"
+        S_OBJECT_ID = 200,                       // "ObjectID"
+        S_DATE_LITERAL = 201,                    // "Date"
+        S_JSNULL = 202,                          // "null"
+        S_REGEX = 203,                           // "regex"
+        S_DB_POINTER = 204,                      // "dbPointer"
+        S_JAVASCRIPT = 205,                      // "Code"
+        S_SYMBOL = 206,                          // "Symbol"
+        S_JAVASCRIPT_W_SCOPE = 207,              // "CodeWScope"
+        S_INT_OTHER = 208,                       // "arbitrary integer"
+        S_LONG_OTHER = 209,                      // "arbitrary long"
+        S_DOUBLE_OTHER = 210,                    // "arbitrary double"
+        S_DECIMAL_OTHER = 211,                   // "arbitrary decimal"
+        S_TIMESTAMP = 212,                       // "Timestamp"
+        S_MIN_KEY = 213,                         // "minKey"
+        S_MAX_KEY = 214,                         // "maxKey"
+        S_START_PIPELINE = 215,                  // START_PIPELINE
+        S_START_MATCH = 216,                     // START_MATCH
+        S_START_PROJECT = 217,                   // START_PROJECT
+        S_START_SORT = 218,                      // START_SORT
+        S_YYACCEPT = 219,                        // $accept
+        S_start = 220,                           // start
+        S_pipeline = 221,                        // pipeline
+        S_stageList = 222,                       // stageList
+        S_START_ORDERED_OBJECT = 223,            // START_ORDERED_OBJECT
+        S_stage = 224,                           // stage
+        S_sample = 225,                          // sample
+        S_inhibitOptimization = 226,             // inhibitOptimization
+        S_unionWith = 227,                       // unionWith
+        S_num = 228,                             // num
+        S_skip = 229,                            // skip
+        S_limit = 230,                           // limit
+        S_matchStage = 231,                      // matchStage
+        S_project = 232,                         // project
+        S_aggregationProjectFields = 233,        // aggregationProjectFields
+        S_aggregationProjectField = 234,         // aggregationProjectField
+        S_topLevelAggregationProjection = 235,   // topLevelAggregationProjection
+        S_aggregationProjection = 236,           // aggregationProjection
+        S_projectionCommon = 237,                // projectionCommon
+        S_aggregationProjectionFieldname = 238,  // aggregationProjectionFieldname
+        S_projectionFieldname = 239,             // projectionFieldname
+        S_aggregationProjectionObject = 240,     // aggregationProjectionObject
+        S_aggregationProjectionObjectFields = 241, // aggregationProjectionObjectFields
+        S_aggregationProjectionObjectField = 242, // aggregationProjectionObjectField
+        S_matchExpression = 243,                 // matchExpression
+        S_predicates = 244,                      // predicates
+        S_predicate = 245,                       // predicate
+        S_fieldPredicate = 246,                  // fieldPredicate
+        S_predValue = 247,                       // predValue
+        S_compoundMatchExprs = 248,              // compoundMatchExprs
+        S_operatorExpression = 249,              // operatorExpression
+        S_existsExpr = 250,                      // existsExpr
+        S_typeArray = 251,                       // typeArray
+        S_typeValues = 252,                      // typeValues
+        S_typeValue = 253,                       // typeValue
+        S_typeExpr = 254,                        // typeExpr
+        S_commentExpr = 255,                     // commentExpr
+        S_notExpr = 256,                         // notExpr
+        S_matchMod = 257,                        // matchMod
+        S_logicalExpr = 258,                     // logicalExpr
+        S_logicalExprField = 259,                // logicalExprField
+        S_additionalExprs = 260,                 // additionalExprs
+        S_predFieldname = 261,                   // predFieldname
+        S_invariableUserFieldname = 262,         // invariableUserFieldname
+        S_matchExpr = 263,                       // matchExpr
+        S_matchText = 264,                       // matchText
+        S_textArgCaseSensitive = 265,            // textArgCaseSensitive
+        S_textArgDiacriticSensitive = 266,       // textArgDiacriticSensitive
+        S_textArgLanguage = 267,                 // textArgLanguage
+        S_textArgSearch = 268,                   // textArgSearch
+        S_matchWhere = 269,                      // matchWhere
+        S_stageAsUserFieldname = 270,            // stageAsUserFieldname
+        S_argAsUserFieldname = 271,              // argAsUserFieldname
+        S_argAsProjectionPath = 272,             // argAsProjectionPath
+        S_arg = 273,                             // arg
+        S_aggExprAsUserFieldname = 274,          // aggExprAsUserFieldname
+        S_string = 275,                          // string
+        S_aggregationFieldPath = 276,            // aggregationFieldPath
+        S_variable = 277,                        // variable
+        S_binary = 278,                          // binary
+        S_undefined = 279,                       // undefined
+        S_objectId = 280,                        // objectId
+        S_date = 281,                            // date
+        S_null = 282,                            // null
+        S_regex = 283,                           // regex
+        S_dbPointer = 284,                       // dbPointer
+        S_javascript = 285,                      // javascript
+        S_symbol = 286,                          // symbol
+        S_javascriptWScope = 287,                // javascriptWScope
+        S_timestamp = 288,                       // timestamp
+        S_minKey = 289,                          // minKey
+        S_maxKey = 290,                          // maxKey
+        S_int = 291,                             // int
+        S_long = 292,                            // long
+        S_double = 293,                          // double
+        S_decimal = 294,                         // decimal
+        S_bool = 295,                            // bool
+        S_simpleValue = 296,                     // simpleValue
+        S_expressions = 297,                     // expressions
+        S_expression = 298,                      // expression
+        S_nonArrayExpression = 299,              // nonArrayExpression
+        S_nonArrayNonObjExpression = 300,        // nonArrayNonObjExpression
+        S_nonArrayCompoundExpression = 301,      // nonArrayCompoundExpression
+        S_aggregationOperator = 302,             // aggregationOperator
+        S_aggregationOperatorWithoutSlice = 303, // aggregationOperatorWithoutSlice
+        S_exprFixedTwoArg = 304,                 // exprFixedTwoArg
+        S_exprFixedThreeArg = 305,               // exprFixedThreeArg
+        S_slice = 306,                           // slice
+        S_expressionArray = 307,                 // expressionArray
+        S_expressionSingletonArray = 308,        // expressionSingletonArray
+        S_singleArgExpression = 309,             // singleArgExpression
+        S_expressionObject = 310,                // expressionObject
+        S_expressionFields = 311,                // expressionFields
+        S_expressionField = 312,                 // expressionField
+        S_expressionFieldname = 313,             // expressionFieldname
+        S_idAsUserFieldname = 314,               // idAsUserFieldname
+        S_elemMatchAsUserFieldname = 315,        // elemMatchAsUserFieldname
+        S_idAsProjectionPath = 316,              // idAsProjectionPath
+        S_maths = 317,                           // maths
+        S_meta = 318,                            // meta
+        S_trig = 319,                            // trig
+        S_add = 320,                             // add
+        S_atan2 = 321,                           // atan2
+        S_abs = 322,                             // abs
+        S_ceil = 323,                            // ceil
+        S_divide = 324,                          // divide
+        S_exponent = 325,                        // exponent
+        S_floor = 326,                           // floor
+        S_ln = 327,                              // ln
+        S_log = 328,                             // log
+        S_logten = 329,                          // logten
+        S_mod = 330,                             // mod
+        S_multiply = 331,                        // multiply
+        S_cosineDistance = 332,                  // cosineDistance
+        S_cosineDistanceSparseVec = 333,         // cosineDistanceSparseVec
+        S_innerProductDistance = 334,            // innerProductDistance
+        S_euclideanDistance = 335,               // euclideanDistance
+        S_euclideanDistanceSparseVec = 336,      // euclideanDistanceSparseVec
+        S_normalizeVector = 337,                 // normalizeVector
+        S_pow = 338,                             // pow
+        S_round = 339,                           // round
+        S_sqrt = 340,                            // sqrt
+        S_subtract = 341,                        // subtract
+        S_trunc = 342,                           // trunc
+        S_sin = 343,                             // sin
+        S_cos = 344,                             // cos
+        S_tan = 345,                             // tan
+        S_sinh = 346,                            // sinh
+        S_cosh = 347,                            // cosh
+        S_tanh = 348,                            // tanh
+        S_asin = 349,                            // asin
+        S_acos = 350,                            // acos
+        S_atan = 351,                            // atan
+        S_asinh = 352,                           // asinh
+        S_acosh = 353,                           // acosh
+        S_atanh = 354,                           // atanh
+        S_degreesToRadians = 355,                // degreesToRadians
+        S_radiansToDegrees = 356,                // radiansToDegrees
+        S_boolExprs = 357,                       // boolExprs
+        S_and = 358,                             // and
+        S_or = 359,                              // or
+        S_not = 360,                             // not
+        S_arrayExps = 361,                       // arrayExps
+        S_arrayElemAt = 362,                     // arrayElemAt
+        S_arrayToObject = 363,                   // arrayToObject
+        S_concatArrays = 364,                    // concatArrays
+        S_asArg = 365,                           // asArg
+        S_filter = 366,                          // filter
+        S_first = 367,                           // first
+        S_in = 368,                              // in
+        S_indexOfArray = 369,                    // indexOfArray
+        S_isArray = 370,                         // isArray
+        S_stringExps = 371,                      // stringExps
+        S_concat = 372,                          // concat
+        S_formatArg = 373,                       // formatArg
+        S_timezoneArg = 374,                     // timezoneArg
+        S_dateFromString = 375,                  // dateFromString
+        S_dateToString = 376,                    // dateToString
+        S_dateExps = 377,                        // dateExps
+        S_hourArg = 378,                         // hourArg
+        S_minuteArg = 379,                       // minuteArg
+        S_secondArg = 380,                       // secondArg
+        S_millisecondArg = 381,                  // millisecondArg
+        S_dayArg = 382,                          // dayArg
+        S_isoDayOfWeekArg = 383,                 // isoDayOfWeekArg
+        S_isoWeekArg = 384,                      // isoWeekArg
+        S_iso8601Arg = 385,                      // iso8601Arg
+        S_monthArg = 386,                        // monthArg
+        S_dateFromParts = 387,                   // dateFromParts
+        S_dateToParts = 388,                     // dateToParts
+        S_dayOfMonth = 389,                      // dayOfMonth
+        S_dayOfWeek = 390,                       // dayOfWeek
+        S_isoDayOfWeek = 391,                    // isoDayOfWeek
+        S_dayOfYear = 392,                       // dayOfYear
+        S_hour = 393,                            // hour
+        S_month = 394,                           // month
+        S_week = 395,                            // week
+        S_isoWeek = 396,                         // isoWeek
+        S_isoWeekYear = 397,                     // isoWeekYear
+        S_year = 398,                            // year
+        S_second = 399,                          // second
+        S_millisecond = 400,                     // millisecond
+        S_minute = 401,                          // minute
+        S_exprZeroToTwo = 402,                   // exprZeroToTwo
+        S_indexOfBytes = 403,                    // indexOfBytes
+        S_indexOfCP = 404,                       // indexOfCP
+        S_charsArg = 405,                        // charsArg
+        S_ltrim = 406,                           // ltrim
+        S_rtrim = 407,                           // rtrim
+        S_trim = 408,                            // trim
+        S_optionsArg = 409,                      // optionsArg
+        S_regexArgs = 410,                       // regexArgs
+        S_regexFind = 411,                       // regexFind
+        S_regexFindAll = 412,                    // regexFindAll
+        S_regexMatch = 413,                      // regexMatch
+        S_replaceOne = 414,                      // replaceOne
+        S_replaceAll = 415,                      // replaceAll
+        S_split = 416,                           // split
+        S_strLenBytes = 417,                     // strLenBytes
+        S_strLenCP = 418,                        // strLenCP
+        S_strcasecmp = 419,                      // strcasecmp
+        S_substr = 420,                          // substr
+        S_substrBytes = 421,                     // substrBytes
+        S_substrCP = 422,                        // substrCP
+        S_toLower = 423,                         // toLower
+        S_toUpper = 424,                         // toUpper
+        S_metaSortKeyword = 425,                 // metaSortKeyword
+        S_metaSort = 426,                        // metaSort
+        S_sortSpecs = 427,                       // sortSpecs
+        S_specList = 428,                        // specList
+        S_oneOrNegOne = 429,                     // oneOrNegOne
+        S_sortFieldname = 430,                   // sortFieldname
+        S_sortSpec = 431,                        // sortSpec
+        S_findProject = 432,                     // findProject
+        S_findProjectFields = 433,               // findProjectFields
+        S_findProjectField = 434,                // findProjectField
+        S_topLevelFindProjection = 435,          // topLevelFindProjection
+        S_findProjection = 436,                  // findProjection
+        S_elemMatch = 437,                       // elemMatch
+        S_findProjectionSlice = 438,             // findProjectionSlice
+        S_findProjectionObject = 439,            // findProjectionObject
+        S_findProjectionObjectFields = 440,      // findProjectionObjectFields
+        S_findProjectionObjectField = 441,       // findProjectionObjectField
+        S_setExpression = 442,                   // setExpression
+        S_allElementsTrue = 443,                 // allElementsTrue
+        S_anyElementTrue = 444,                  // anyElementTrue
+        S_setDifference = 445,                   // setDifference
+        S_setEquals = 446,                       // setEquals
+        S_setIntersection = 447,                 // setIntersection
+        S_setIsSubset = 448,                     // setIsSubset
+        S_setUnion = 449,                        // setUnion
+        S_literalEscapes = 450,                  // literalEscapes
+        S_const = 451,                           // const
+        S_literal = 452,                         // literal
+        S_value = 453,                           // value
+        S_compoundValue = 454,                   // compoundValue
+        S_valueArray = 455,                      // valueArray
+        S_values = 456,                          // values
+        S_valueObject = 457,                     // valueObject
+        S_valueFields = 458,                     // valueFields
+        S_valueField = 459,                      // valueField
+        S_valueFieldname = 460,                  // valueFieldname
+        S_compExprs = 461,                       // compExprs
+        S_cmp = 462,                             // cmp
+        S_eq = 463,                              // eq
+        S_gt = 464,                              // gt
+        S_gte = 465,                             // gte
+        S_lt = 466,                              // lt
+        S_lte = 467,                             // lte
+        S_ne = 468,                              // ne
+        S_typeExpression = 469,                  // typeExpression
+        S_onErrorArg = 470,                      // onErrorArg
+        S_onNullArg = 471,                       // onNullArg
+        S_convert = 472,                         // convert
+        S_toBool = 473,                          // toBool
+        S_toDate = 474,                          // toDate
+        S_toDecimal = 475,                       // toDecimal
+        S_toDouble = 476,                        // toDouble
+        S_toInt = 477,                           // toInt
+        S_toLong = 478,                          // toLong
+        S_toObjectId = 479,                      // toObjectId
+        S_toString = 480,                        // toString
+        S_type = 481                             // type
       };
     };
 
@@ -1546,7 +1526,7 @@ namespace mongo {
       typedef Base super_type;
 
       /// Default constructor.
-      basic_symbol () YY_NOEXCEPT
+      basic_symbol ()
         : value ()
         , location ()
       {}
@@ -1666,11 +1646,9 @@ namespace mongo {
       case symbol_kind::S_cosineDistance: // cosineDistance
       case symbol_kind::S_cosineDistanceSparseVec: // cosineDistanceSparseVec
       case symbol_kind::S_innerProductDistance: // innerProductDistance
-      case symbol_kind::S_innerProductDistanceSparseVec: // innerProductDistanceSparseVec
       case symbol_kind::S_euclideanDistance: // euclideanDistance
       case symbol_kind::S_euclideanDistanceSparseVec: // euclideanDistanceSparseVec
       case symbol_kind::S_normalizeVector: // normalizeVector
-      case symbol_kind::S_normalizeSparseVector: // normalizeSparseVector
       case symbol_kind::S_pow: // pow
       case symbol_kind::S_round: // round
       case symbol_kind::S_sqrt: // sqrt
@@ -1924,7 +1902,7 @@ namespace mongo {
       /// Copy constructor.
       basic_symbol (const basic_symbol& that);
 
-      /// Constructors for typed symbols.
+      /// Constructor for valueless symbols, and symbols from each type.
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, location_type&& l)
         : Base (t)
@@ -1936,7 +1914,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, BSONBinData&& v, location_type&& l)
         : Base (t)
@@ -1950,7 +1927,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, BSONCode&& v, location_type&& l)
         : Base (t)
@@ -1964,7 +1940,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, BSONCodeWScope&& v, location_type&& l)
         : Base (t)
@@ -1978,7 +1953,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, BSONDBRef&& v, location_type&& l)
         : Base (t)
@@ -1992,7 +1966,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, BSONRegEx&& v, location_type&& l)
         : Base (t)
@@ -2006,7 +1979,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, BSONSymbol&& v, location_type&& l)
         : Base (t)
@@ -2020,7 +1992,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, CNode&& v, location_type&& l)
         : Base (t)
@@ -2034,7 +2005,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, CNode::Fieldname&& v, location_type&& l)
         : Base (t)
@@ -2048,7 +2018,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, Date_t&& v, location_type&& l)
         : Base (t)
@@ -2062,7 +2031,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, Decimal128&& v, location_type&& l)
         : Base (t)
@@ -2076,7 +2044,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, OID&& v, location_type&& l)
         : Base (t)
@@ -2090,7 +2057,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, Timestamp&& v, location_type&& l)
         : Base (t)
@@ -2104,7 +2070,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, UserMaxKey&& v, location_type&& l)
         : Base (t)
@@ -2118,7 +2083,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, UserMinKey&& v, location_type&& l)
         : Base (t)
@@ -2132,7 +2096,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, UserNull&& v, location_type&& l)
         : Base (t)
@@ -2146,7 +2109,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, UserUndefined&& v, location_type&& l)
         : Base (t)
@@ -2160,7 +2122,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, double&& v, location_type&& l)
         : Base (t)
@@ -2174,7 +2135,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, int&& v, location_type&& l)
         : Base (t)
@@ -2188,7 +2148,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, long long&& v, location_type&& l)
         : Base (t)
@@ -2202,7 +2161,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, std::pair<CNode::Fieldname, CNode>&& v, location_type&& l)
         : Base (t)
@@ -2216,7 +2174,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, std::string&& v, location_type&& l)
         : Base (t)
@@ -2230,7 +2187,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, std::vector<CNode>&& v, location_type&& l)
         : Base (t)
@@ -2244,7 +2200,6 @@ namespace mongo {
         , location (l)
       {}
 #endif
-
 #if 201103L <= YY_CPLUSPLUS
       basic_symbol (typename Base::kind_type t, std::vector<std::string>&& v, location_type&& l)
         : Base (t)
@@ -2265,10 +2220,8 @@ namespace mongo {
         clear ();
       }
 
-
-
       /// Destroy contents, and record that is empty.
-      void clear () YY_NOEXCEPT
+      void clear ()
       {
         // User destructor.
         symbol_kind_type yykind = this->kind ();
@@ -2389,11 +2342,9 @@ switch (yykind)
       case symbol_kind::S_cosineDistance: // cosineDistance
       case symbol_kind::S_cosineDistanceSparseVec: // cosineDistanceSparseVec
       case symbol_kind::S_innerProductDistance: // innerProductDistance
-      case symbol_kind::S_innerProductDistanceSparseVec: // innerProductDistanceSparseVec
       case symbol_kind::S_euclideanDistance: // euclideanDistance
       case symbol_kind::S_euclideanDistanceSparseVec: // euclideanDistanceSparseVec
       case symbol_kind::S_normalizeVector: // normalizeVector
-      case symbol_kind::S_normalizeSparseVector: // normalizeSparseVector
       case symbol_kind::S_pow: // pow
       case symbol_kind::S_round: // round
       case symbol_kind::S_sqrt: // sqrt
@@ -2660,7 +2611,7 @@ switch (yykind)
       void move (basic_symbol& s);
 
       /// The semantic value.
-      value_type value;
+      semantic_type value;
 
       /// The location.
       location_type location;
@@ -2675,27 +2626,25 @@ switch (yykind)
     /// Type access provider for token (enum) based symbols.
     struct by_kind
     {
-      /// The symbol kind as needed by the constructor.
-      typedef token_kind_type kind_type;
-
       /// Default constructor.
-      by_kind () YY_NOEXCEPT;
+      by_kind ();
 
 #if 201103L <= YY_CPLUSPLUS
       /// Move constructor.
-      by_kind (by_kind&& that) YY_NOEXCEPT;
+      by_kind (by_kind&& that);
 #endif
 
       /// Copy constructor.
-      by_kind (const by_kind& that) YY_NOEXCEPT;
+      by_kind (const by_kind& that);
+
+      /// The symbol kind as needed by the constructor.
+      typedef token_kind_type kind_type;
 
       /// Constructor from (external) token numbers.
-      by_kind (kind_type t) YY_NOEXCEPT;
-
-
+      by_kind (kind_type t);
 
       /// Record that this symbol is empty.
-      void clear () YY_NOEXCEPT;
+      void clear ();
 
       /// Steal the symbol kind from \a that.
       void move (by_kind& that);
@@ -2722,252 +2671,269 @@ switch (yykind)
       typedef basic_symbol<by_kind> super_type;
 
       /// Empty symbol.
-      symbol_type () YY_NOEXCEPT {}
+      symbol_type () {}
 
       /// Constructor for valueless symbols, and symbols from each type.
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, location_type l)
-        : super_type (token_kind_type (tok), std::move (l))
+        : super_type(token_type (tok), std::move (l))
+      {
+        YY_ASSERT (tok == token::END_OF_FILE || tok == token::YYerror || tok == token::YYUNDEF || tok == token::ABS || tok == token::ACOS || tok == token::ACOSH || tok == token::ADD || tok == token::ALL_ELEMENTS_TRUE || tok == token::AND || tok == token::ANY_ELEMENT_TRUE || tok == token::ARG_CASE_SENSITIVE || tok == token::ARRAY_ELEM_AT || tok == token::ARRAY_TO_OBJECT || tok == token::ARG_AS || tok == token::ARG_CHARS || tok == token::ARG_COLL || tok == token::ARG_COND || tok == token::ARG_DATE || tok == token::ARG_DATE_STRING || tok == token::ARG_DAY || tok == token::ARG_DIACRITIC_SENSITIVE || tok == token::ARG_FILTER || tok == token::ARG_FIND || tok == token::ARG_FORMAT || tok == token::ARG_HOUR || tok == token::ARG_INPUT || tok == token::ARG_ISO_8601 || tok == token::ARG_ISO_DAY_OF_WEEK || tok == token::ARG_ISO_WEEK || tok == token::ARG_ISO_WEEK_YEAR || tok == token::ARG_LANGUAGE || tok == token::ARG_MILLISECOND || tok == token::ARG_MINUTE || tok == token::ARG_MONTH || tok == token::ARG_ON_ERROR || tok == token::ARG_ON_NULL || tok == token::ARG_OPTIONS || tok == token::ARG_PIPELINE || tok == token::ARG_REGEX || tok == token::ARG_REPLACEMENT || tok == token::ARG_SEARCH || tok == token::ARG_SECOND || tok == token::ARG_SIZE || tok == token::ARG_TIMEZONE || tok == token::ARG_TO || tok == token::ARG_YEAR || tok == token::ASIN || tok == token::ASINH || tok == token::ATAN || tok == token::ATAN2 || tok == token::ATANH || tok == token::BOOL_FALSE || tok == token::BOOL_TRUE || tok == token::CEIL || tok == token::CMP || tok == token::COMMENT || tok == token::CONCAT || tok == token::CONCAT_ARRAYS || tok == token::CONST_EXPR || tok == token::CONVERT || tok == token::COS || tok == token::COSH || tok == token::COSINE_DISTANCE || tok == token::COSINE_DISTANCE_SPARSE_VEC || tok == token::DATE_FROM_PARTS || tok == token::DATE_FROM_STRING || tok == token::DATE_TO_PARTS || tok == token::DATE_TO_STRING || tok == token::DAY_OF_MONTH || tok == token::DAY_OF_WEEK || tok == token::DAY_OF_YEAR || tok == token::DECIMAL_NEGATIVE_ONE || tok == token::DECIMAL_ONE || tok == token::DECIMAL_ZERO || tok == token::DEGREES_TO_RADIANS || tok == token::DIVIDE || tok == token::DOUBLE_NEGATIVE_ONE || tok == token::DOUBLE_ONE || tok == token::DOUBLE_ZERO || tok == token::ELEM_MATCH || tok == token::END_ARRAY || tok == token::END_OBJECT || tok == token::EQ || tok == token::EUCLIDEAN_DISTANCE || tok == token::EUCLIDEAN_DISTANCE_SPARSE_VEC || tok == token::EXISTS || tok == token::EXPONENT || tok == token::EXPR || tok == token::FILTER || tok == token::FIRST || tok == token::FLOOR || tok == token::GEO_NEAR_DISTANCE || tok == token::GEO_NEAR_POINT || tok == token::GT || tok == token::GTE || tok == token::HOUR || tok == token::ID || tok == token::IN_ || tok == token::INDEX_KEY || tok == token::INDEX_OF_ARRAY || tok == token::INDEX_OF_BYTES || tok == token::INDEX_OF_CP || tok == token::INNERPRODUCT_DISTANCE || tok == token::INT_NEGATIVE_ONE || tok == token::INT_ONE || tok == token::INT_ZERO || tok == token::IS_ARRAY || tok == token::ISO_DAY_OF_WEEK || tok == token::ISO_WEEK || tok == token::ISO_WEEK_YEAR || tok == token::LITERAL || tok == token::LN || tok == token::LOG || tok == token::LOGTEN || tok == token::LONG_NEGATIVE_ONE || tok == token::LONG_ONE || tok == token::LONG_ZERO || tok == token::LT || tok == token::LTE || tok == token::LTRIM || tok == token::META || tok == token::MILLISECOND || tok == token::MINUTE || tok == token::MOD || tok == token::MONTH || tok == token::MULTIPLY || tok == token::NE || tok == token::NOR || tok == token::NORMALIZE_VECTOR || tok == token::NOT || tok == token::OR || tok == token::POW || tok == token::RADIANS_TO_DEGREES || tok == token::RAND_VAL || tok == token::RECORD_ID || tok == token::REGEX_FIND || tok == token::REGEX_FIND_ALL || tok == token::REGEX_MATCH || tok == token::REPLACE_ALL || tok == token::REPLACE_ONE || tok == token::ROUND || tok == token::RTRIM || tok == token::SEARCH_HIGHLIGHTS || tok == token::SEARCH_SCORE || tok == token::SECOND || tok == token::SET_DIFFERENCE || tok == token::SET_EQUALS || tok == token::SET_INTERSECTION || tok == token::SET_IS_SUBSET || tok == token::SET_UNION || tok == token::SIN || tok == token::SINH || tok == token::SLICE || tok == token::SORT_KEY || tok == token::SPLIT || tok == token::SQRT || tok == token::STAGE_INHIBIT_OPTIMIZATION || tok == token::STAGE_LIMIT || tok == token::STAGE_MATCH || tok == token::STAGE_PROJECT || tok == token::STAGE_SAMPLE || tok == token::STAGE_SKIP || tok == token::STAGE_UNION_WITH || tok == token::START_ARRAY || tok == token::START_OBJECT || tok == token::STR_CASE_CMP || tok == token::STR_LEN_BYTES || tok == token::STR_LEN_CP || tok == token::SUBSTR || tok == token::SUBSTR_BYTES || tok == token::SUBSTR_CP || tok == token::SUBTRACT || tok == token::TAN || tok == token::TANH || tok == token::TEXT || tok == token::TEXT_SCORE || tok == token::TO_BOOL || tok == token::TO_DATE || tok == token::TO_DECIMAL || tok == token::TO_DOUBLE || tok == token::TO_INT || tok == token::TO_LONG || tok == token::TO_LOWER || tok == token::TO_OBJECT_ID || tok == token::TO_STRING || tok == token::TO_UPPER || tok == token::TRIM || tok == token::TRUNC || tok == token::TYPE || tok == token::WEEK || tok == token::WHERE || tok == token::YEAR || tok == token::START_PIPELINE || tok == token::START_MATCH || tok == token::START_PROJECT || tok == token::START_SORT);
+      }
 #else
       symbol_type (int tok, const location_type& l)
-        : super_type (token_kind_type (tok), l)
-#endif
+        : super_type(token_type (tok), l)
       {
-#if !defined _MSC_VER || defined __clang__
-        YY_ASSERT (tok == token::END_OF_FILE
-                   || (token::YYerror <= tok && tok <= token::YEAR)
-                   || (token::START_PIPELINE <= tok && tok <= token::START_SORT));
-#endif
+        YY_ASSERT (tok == token::END_OF_FILE || tok == token::YYerror || tok == token::YYUNDEF || tok == token::ABS || tok == token::ACOS || tok == token::ACOSH || tok == token::ADD || tok == token::ALL_ELEMENTS_TRUE || tok == token::AND || tok == token::ANY_ELEMENT_TRUE || tok == token::ARG_CASE_SENSITIVE || tok == token::ARRAY_ELEM_AT || tok == token::ARRAY_TO_OBJECT || tok == token::ARG_AS || tok == token::ARG_CHARS || tok == token::ARG_COLL || tok == token::ARG_COND || tok == token::ARG_DATE || tok == token::ARG_DATE_STRING || tok == token::ARG_DAY || tok == token::ARG_DIACRITIC_SENSITIVE || tok == token::ARG_FILTER || tok == token::ARG_FIND || tok == token::ARG_FORMAT || tok == token::ARG_HOUR || tok == token::ARG_INPUT || tok == token::ARG_ISO_8601 || tok == token::ARG_ISO_DAY_OF_WEEK || tok == token::ARG_ISO_WEEK || tok == token::ARG_ISO_WEEK_YEAR || tok == token::ARG_LANGUAGE || tok == token::ARG_MILLISECOND || tok == token::ARG_MINUTE || tok == token::ARG_MONTH || tok == token::ARG_ON_ERROR || tok == token::ARG_ON_NULL || tok == token::ARG_OPTIONS || tok == token::ARG_PIPELINE || tok == token::ARG_REGEX || tok == token::ARG_REPLACEMENT || tok == token::ARG_SEARCH || tok == token::ARG_SECOND || tok == token::ARG_SIZE || tok == token::ARG_TIMEZONE || tok == token::ARG_TO || tok == token::ARG_YEAR || tok == token::ASIN || tok == token::ASINH || tok == token::ATAN || tok == token::ATAN2 || tok == token::ATANH || tok == token::BOOL_FALSE || tok == token::BOOL_TRUE || tok == token::CEIL || tok == token::CMP || tok == token::COMMENT || tok == token::CONCAT || tok == token::CONCAT_ARRAYS || tok == token::CONST_EXPR || tok == token::CONVERT || tok == token::COS || tok == token::COSH || tok == token::COSINE_DISTANCE || tok == token::COSINE_DISTANCE_SPARSE_VEC || tok == token::DATE_FROM_PARTS || tok == token::DATE_FROM_STRING || tok == token::DATE_TO_PARTS || tok == token::DATE_TO_STRING || tok == token::DAY_OF_MONTH || tok == token::DAY_OF_WEEK || tok == token::DAY_OF_YEAR || tok == token::DECIMAL_NEGATIVE_ONE || tok == token::DECIMAL_ONE || tok == token::DECIMAL_ZERO || tok == token::DEGREES_TO_RADIANS || tok == token::DIVIDE || tok == token::DOUBLE_NEGATIVE_ONE || tok == token::DOUBLE_ONE || tok == token::DOUBLE_ZERO || tok == token::ELEM_MATCH || tok == token::END_ARRAY || tok == token::END_OBJECT || tok == token::EQ || tok == token::EUCLIDEAN_DISTANCE || tok == token::EUCLIDEAN_DISTANCE_SPARSE_VEC || tok == token::EXISTS || tok == token::EXPONENT || tok == token::EXPR || tok == token::FILTER || tok == token::FIRST || tok == token::FLOOR || tok == token::GEO_NEAR_DISTANCE || tok == token::GEO_NEAR_POINT || tok == token::GT || tok == token::GTE || tok == token::HOUR || tok == token::ID || tok == token::IN_ || tok == token::INDEX_KEY || tok == token::INDEX_OF_ARRAY || tok == token::INDEX_OF_BYTES || tok == token::INDEX_OF_CP || tok == token::INNERPRODUCT_DISTANCE || tok == token::INT_NEGATIVE_ONE || tok == token::INT_ONE || tok == token::INT_ZERO || tok == token::IS_ARRAY || tok == token::ISO_DAY_OF_WEEK || tok == token::ISO_WEEK || tok == token::ISO_WEEK_YEAR || tok == token::LITERAL || tok == token::LN || tok == token::LOG || tok == token::LOGTEN || tok == token::LONG_NEGATIVE_ONE || tok == token::LONG_ONE || tok == token::LONG_ZERO || tok == token::LT || tok == token::LTE || tok == token::LTRIM || tok == token::META || tok == token::MILLISECOND || tok == token::MINUTE || tok == token::MOD || tok == token::MONTH || tok == token::MULTIPLY || tok == token::NE || tok == token::NOR || tok == token::NORMALIZE_VECTOR || tok == token::NOT || tok == token::OR || tok == token::POW || tok == token::RADIANS_TO_DEGREES || tok == token::RAND_VAL || tok == token::RECORD_ID || tok == token::REGEX_FIND || tok == token::REGEX_FIND_ALL || tok == token::REGEX_MATCH || tok == token::REPLACE_ALL || tok == token::REPLACE_ONE || tok == token::ROUND || tok == token::RTRIM || tok == token::SEARCH_HIGHLIGHTS || tok == token::SEARCH_SCORE || tok == token::SECOND || tok == token::SET_DIFFERENCE || tok == token::SET_EQUALS || tok == token::SET_INTERSECTION || tok == token::SET_IS_SUBSET || tok == token::SET_UNION || tok == token::SIN || tok == token::SINH || tok == token::SLICE || tok == token::SORT_KEY || tok == token::SPLIT || tok == token::SQRT || tok == token::STAGE_INHIBIT_OPTIMIZATION || tok == token::STAGE_LIMIT || tok == token::STAGE_MATCH || tok == token::STAGE_PROJECT || tok == token::STAGE_SAMPLE || tok == token::STAGE_SKIP || tok == token::STAGE_UNION_WITH || tok == token::START_ARRAY || tok == token::START_OBJECT || tok == token::STR_CASE_CMP || tok == token::STR_LEN_BYTES || tok == token::STR_LEN_CP || tok == token::SUBSTR || tok == token::SUBSTR_BYTES || tok == token::SUBSTR_CP || tok == token::SUBTRACT || tok == token::TAN || tok == token::TANH || tok == token::TEXT || tok == token::TEXT_SCORE || tok == token::TO_BOOL || tok == token::TO_DATE || tok == token::TO_DECIMAL || tok == token::TO_DOUBLE || tok == token::TO_INT || tok == token::TO_LONG || tok == token::TO_LOWER || tok == token::TO_OBJECT_ID || tok == token::TO_STRING || tok == token::TO_UPPER || tok == token::TRIM || tok == token::TRUNC || tok == token::TYPE || tok == token::WEEK || tok == token::WHERE || tok == token::YEAR || tok == token::START_PIPELINE || tok == token::START_MATCH || tok == token::START_PROJECT || tok == token::START_SORT);
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, BSONBinData v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::BINARY);
+      }
 #else
       symbol_type (int tok, const BSONBinData& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::BINARY);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, BSONCode v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::JAVASCRIPT);
+      }
 #else
       symbol_type (int tok, const BSONCode& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::JAVASCRIPT);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, BSONCodeWScope v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::JAVASCRIPT_W_SCOPE);
+      }
 #else
       symbol_type (int tok, const BSONCodeWScope& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::JAVASCRIPT_W_SCOPE);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, BSONDBRef v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::DB_POINTER);
+      }
 #else
       symbol_type (int tok, const BSONDBRef& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::DB_POINTER);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, BSONRegEx v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::REGEX);
+      }
 #else
       symbol_type (int tok, const BSONRegEx& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::REGEX);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, BSONSymbol v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::SYMBOL);
+      }
 #else
       symbol_type (int tok, const BSONSymbol& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::SYMBOL);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, Date_t v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::DATE_LITERAL);
+      }
 #else
       symbol_type (int tok, const Date_t& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::DATE_LITERAL);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, Decimal128 v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::DECIMAL_OTHER);
+      }
 #else
       symbol_type (int tok, const Decimal128& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::DECIMAL_OTHER);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, OID v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::OBJECT_ID);
+      }
 #else
       symbol_type (int tok, const OID& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::OBJECT_ID);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, Timestamp v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::TIMESTAMP);
+      }
 #else
       symbol_type (int tok, const Timestamp& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::TIMESTAMP);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, UserMaxKey v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::MAX_KEY);
+      }
 #else
       symbol_type (int tok, const UserMaxKey& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::MAX_KEY);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, UserMinKey v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::MIN_KEY);
+      }
 #else
       symbol_type (int tok, const UserMinKey& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::MIN_KEY);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, UserNull v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::JSNULL);
+      }
 #else
       symbol_type (int tok, const UserNull& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::JSNULL);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, UserUndefined v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::UNDEFINED);
+      }
 #else
       symbol_type (int tok, const UserUndefined& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::UNDEFINED);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, double v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::DOUBLE_OTHER);
+      }
 #else
       symbol_type (int tok, const double& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::DOUBLE_OTHER);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, int v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::INT_OTHER);
+      }
 #else
       symbol_type (int tok, const int& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::INT_OTHER);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, long long v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::LONG_OTHER);
+      }
 #else
       symbol_type (int tok, const long long& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::LONG_OTHER);
-#endif
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, std::string v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::FIELDNAME || tok == token::DOLLAR_PREF_FIELDNAME || tok == token::STRING || tok == token::DOLLAR_STRING || tok == token::DOLLAR_DOLLAR_STRING);
+      }
 #else
       symbol_type (int tok, const std::string& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
-        YY_ASSERT (tok == token::FIELDNAME
-                   || (token::DOLLAR_PREF_FIELDNAME <= tok && tok <= token::DOLLAR_DOLLAR_STRING));
-#endif
+        YY_ASSERT (tok == token::FIELDNAME || tok == token::DOLLAR_PREF_FIELDNAME || tok == token::STRING || tok == token::DOLLAR_STRING || tok == token::DOLLAR_DOLLAR_STRING);
       }
+#endif
 #if 201103L <= YY_CPLUSPLUS
       symbol_type (int tok, std::vector<std::string> v, location_type l)
-        : super_type (token_kind_type (tok), std::move (v), std::move (l))
+        : super_type(token_type (tok), std::move (v), std::move (l))
+      {
+        YY_ASSERT (tok == token::DOTTED_FIELDNAME);
+      }
 #else
       symbol_type (int tok, const std::vector<std::string>& v, const location_type& l)
-        : super_type (token_kind_type (tok), v, l)
-#endif
+        : super_type(token_type (tok), v, l)
       {
-#if !defined _MSC_VER || defined __clang__
         YY_ASSERT (tok == token::DOTTED_FIELDNAME);
-#endif
       }
+#endif
     };
 
     /// Build a parser object.
@@ -3015,7 +2981,7 @@ switch (yykind)
     /// YYSYMBOL.  No bounds checking.
     static std::string symbol_name (symbol_kind_type yysymbol);
 
-    // Implementation of make_symbol for each token kind.
+    // Implementation of make_symbol for each symbol type.
 #if 201103L <= YY_CPLUSPLUS
       static
       symbol_type
@@ -4564,21 +4530,6 @@ switch (yykind)
 #if 201103L <= YY_CPLUSPLUS
       static
       symbol_type
-      make_INNERPRODUCT_DISTANCE_SPARSE_VEC (location_type l)
-      {
-        return symbol_type (token::INNERPRODUCT_DISTANCE_SPARSE_VEC, std::move (l));
-      }
-#else
-      static
-      symbol_type
-      make_INNERPRODUCT_DISTANCE_SPARSE_VEC (const location_type& l)
-      {
-        return symbol_type (token::INNERPRODUCT_DISTANCE_SPARSE_VEC, l);
-      }
-#endif
-#if 201103L <= YY_CPLUSPLUS
-      static
-      symbol_type
       make_INT_NEGATIVE_ONE (location_type l)
       {
         return symbol_type (token::INT_NEGATIVE_ONE, std::move (l));
@@ -4949,21 +4900,6 @@ switch (yykind)
       make_NOR (const location_type& l)
       {
         return symbol_type (token::NOR, l);
-      }
-#endif
-#if 201103L <= YY_CPLUSPLUS
-      static
-      symbol_type
-      make_NORMALIZE_SPARSE_VECTOR (location_type l)
-      {
-        return symbol_type (token::NORMALIZE_SPARSE_VECTOR, std::move (l));
-      }
-#else
-      static
-      symbol_type
-      make_NORMALIZE_SPARSE_VECTOR (const location_type& l)
-      {
-        return symbol_type (token::NORMALIZE_SPARSE_VECTOR, l);
       }
 #endif
 #if 201103L <= YY_CPLUSPLUS
@@ -6337,9 +6273,9 @@ switch (yykind)
     {
     public:
       context (const ParserGen& yyparser, const symbol_type& yyla);
-      const symbol_type& lookahead () const YY_NOEXCEPT { return yyla_; }
-      symbol_kind_type token () const YY_NOEXCEPT { return yyla_.kind (); }
-      const location_type& location () const YY_NOEXCEPT { return yyla_.location; }
+      const symbol_type& lookahead () const { return yyla_; }
+      symbol_kind_type token () const { return yyla_.kind (); }
+      const location_type& location () const { return yyla_.location; }
 
       /// Put in YYARG at most YYARGN of the expected tokens, and return the
       /// number of tokens stored in YYARG.  If YYARG is null, return the
@@ -6377,19 +6313,19 @@ switch (yykind)
 
     /// Whether the given \c yypact_ value indicates a defaulted state.
     /// \param yyvalue   the value to check
-    static bool yy_pact_value_is_default_ (int yyvalue) YY_NOEXCEPT;
+    static bool yy_pact_value_is_default_ (int yyvalue);
 
     /// Whether the given \c yytable_ value indicates a syntax error.
     /// \param yyvalue   the value to check
-    static bool yy_table_value_is_error_ (int yyvalue) YY_NOEXCEPT;
+    static bool yy_table_value_is_error_ (int yyvalue);
 
     static const short yypact_ninf_;
     static const short yytable_ninf_;
 
     /// Convert a scanner token kind \a t to a symbol kind.
     /// In theory \a t should be a token_kind_type, but character literals
-    /// are valid, yet not members of the token_kind_type enum.
-    static symbol_kind_type yytranslate_ (int t) YY_NOEXCEPT;
+    /// are valid, yet not members of the token_type enum.
+    static symbol_kind_type yytranslate_ (int t);
 
     /// Convert the symbol name \a n to a form suitable for a diagnostic.
     static std::string yytnamerr_ (const char *yystr);
@@ -6421,14 +6357,14 @@ switch (yykind)
 
     static const short yycheck_[];
 
-    // YYSTOS[STATE-NUM] -- The symbol kind of the accessing symbol of
-    // state STATE-NUM.
+    // YYSTOS[STATE-NUM] -- The (internal number of the) accessing
+    // symbol of state STATE-NUM.
     static const short yystos_[];
 
-    // YYR1[RULE-NUM] -- Symbol kind of the left-hand side of rule RULE-NUM.
+    // YYR1[YYN] -- Symbol number of symbol that rule YYN derives.
     static const short yyr1_[];
 
-    // YYR2[RULE-NUM] -- Number of symbols on the right-hand side of rule RULE-NUM.
+    // YYR2[YYN] -- Number of symbols on the right hand side of rule YYN.
     static const signed char yyr2_[];
 
 
@@ -6527,7 +6463,7 @@ switch (yykind)
       typedef typename S::size_type size_type;
       typedef typename std::ptrdiff_t index_type;
 
-      stack (size_type n = 200) YY_NOEXCEPT
+      stack (size_type n = 200)
         : seq_ (n)
       {}
 
@@ -6606,7 +6542,7 @@ switch (yykind)
       class slice
       {
       public:
-        slice (const stack& stack, index_type range) YY_NOEXCEPT
+        slice (const stack& stack, index_type range)
           : stack_ (stack)
           , range_ (range)
         {}
@@ -6656,13 +6592,13 @@ switch (yykind)
     void yypush_ (const char* m, state_type s, YY_MOVE_REF (symbol_type) sym);
 
     /// Pop \a n symbols from the stack.
-    void yypop_ (int n = 1) YY_NOEXCEPT;
+    void yypop_ (int n = 1);
 
     /// Constants.
     enum
     {
-      yylast_ = 5894,     ///< Last index in yytable_.
-      yynnts_ = 265,  ///< Number of nonterminal symbols.
+      yylast_ = 5718,     ///< Last index in yytable_.
+      yynnts_ = 263,  ///< Number of nonterminal symbols.
       yyfinal_ = 14 ///< Termination state number.
     };
 
@@ -6675,7 +6611,7 @@ switch (yykind)
 
   inline
   ParserGen::symbol_kind_type
-  ParserGen::yytranslate_ (int t) YY_NOEXCEPT
+  ParserGen::yytranslate_ (int t)
   {
     return static_cast<symbol_kind_type> (t);
   }
@@ -6795,11 +6731,9 @@ switch (yykind)
       case symbol_kind::S_cosineDistance: // cosineDistance
       case symbol_kind::S_cosineDistanceSparseVec: // cosineDistanceSparseVec
       case symbol_kind::S_innerProductDistance: // innerProductDistance
-      case symbol_kind::S_innerProductDistanceSparseVec: // innerProductDistanceSparseVec
       case symbol_kind::S_euclideanDistance: // euclideanDistance
       case symbol_kind::S_euclideanDistanceSparseVec: // euclideanDistanceSparseVec
       case symbol_kind::S_normalizeVector: // normalizeVector
-      case symbol_kind::S_normalizeSparseVector: // normalizeSparseVector
       case symbol_kind::S_pow: // pow
       case symbol_kind::S_round: // round
       case symbol_kind::S_sqrt: // sqrt
@@ -7051,14 +6985,12 @@ switch (yykind)
 
 
 
-
   template <typename Base>
   ParserGen::symbol_kind_type
   ParserGen::basic_symbol<Base>::type_get () const YY_NOEXCEPT
   {
     return this->kind ();
   }
-
 
   template <typename Base>
   bool
@@ -7180,11 +7112,9 @@ switch (yykind)
       case symbol_kind::S_cosineDistance: // cosineDistance
       case symbol_kind::S_cosineDistanceSparseVec: // cosineDistanceSparseVec
       case symbol_kind::S_innerProductDistance: // innerProductDistance
-      case symbol_kind::S_innerProductDistanceSparseVec: // innerProductDistanceSparseVec
       case symbol_kind::S_euclideanDistance: // euclideanDistance
       case symbol_kind::S_euclideanDistanceSparseVec: // euclideanDistanceSparseVec
       case symbol_kind::S_normalizeVector: // normalizeVector
-      case symbol_kind::S_normalizeSparseVector: // normalizeSparseVector
       case symbol_kind::S_pow: // pow
       case symbol_kind::S_round: // round
       case symbol_kind::S_sqrt: // sqrt
@@ -7437,13 +7367,13 @@ switch (yykind)
 
   // by_kind.
   inline
-  ParserGen::by_kind::by_kind () YY_NOEXCEPT
+  ParserGen::by_kind::by_kind ()
     : kind_ (symbol_kind::S_YYEMPTY)
   {}
 
 #if 201103L <= YY_CPLUSPLUS
   inline
-  ParserGen::by_kind::by_kind (by_kind&& that) YY_NOEXCEPT
+  ParserGen::by_kind::by_kind (by_kind&& that)
     : kind_ (that.kind_)
   {
     that.clear ();
@@ -7451,20 +7381,18 @@ switch (yykind)
 #endif
 
   inline
-  ParserGen::by_kind::by_kind (const by_kind& that) YY_NOEXCEPT
+  ParserGen::by_kind::by_kind (const by_kind& that)
     : kind_ (that.kind_)
   {}
 
   inline
-  ParserGen::by_kind::by_kind (token_kind_type t) YY_NOEXCEPT
+  ParserGen::by_kind::by_kind (token_kind_type t)
     : kind_ (yytranslate_ (t))
   {}
 
-
-
   inline
   void
-  ParserGen::by_kind::clear () YY_NOEXCEPT
+  ParserGen::by_kind::clear ()
   {
     kind_ = symbol_kind::S_YYEMPTY;
   }
@@ -7484,7 +7412,6 @@ switch (yykind)
     return kind_;
   }
 
-
   inline
   ParserGen::symbol_kind_type
   ParserGen::by_kind::type_get () const YY_NOEXCEPT
@@ -7492,12 +7419,11 @@ switch (yykind)
     return this->kind ();
   }
 
-
-#line 57 "grammar.yy"
+#line 57 "/opt/dds/src/mongo/db/cst/grammar.yy"
 } // mongo
-#line 7499 "parser_gen.hpp"
+#line 7425 "/opt/dds/src/mongo/db/cst/parser_gen.hpp"
 
 
 
 
-#endif // !YY_YY_PARSER_GEN_HPP_INCLUDED
+#endif // !YY_YY_OPT_DDS_SRC_MONGO_DB_CST_PARSER_GEN_HPP_INCLUDED

@@ -1000,7 +1000,7 @@ size_t VectorIndexIVF::_searchCluster(
         auto& keyString = ks->keyString;
         if (!context.isFiltered(ks->loc)) {
             auto extraInfo = keyString.getExtraInfo();
-            float dist = _space->calculateSimilarity(
+            float dist = _space->calcDist(
                 context.getQueryVector().getRawData(),
                 extraInfo.pos()
             );

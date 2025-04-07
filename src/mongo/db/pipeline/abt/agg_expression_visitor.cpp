@@ -767,10 +767,6 @@ public:
         pushSingleArgFunctionFromTop("normalizeVector");
     }
 
-    void visit(const ExpressionNormalizeSparseVector* expr) override final {
-        pushSingleArgFunctionFromTop("normalizeSparseVector");
-    }
-
     void visit(const ExpressionInternalRawSortKey* expr) override final {
         unsupportedExpression(expr->getOpName());
     }

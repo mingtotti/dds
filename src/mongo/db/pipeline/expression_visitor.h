@@ -96,7 +96,6 @@ class ExpressionInnerProductDistanceSparseVec;
 class ExpressionEuclideanDistance;
 class ExpressionEuclideanDistanceSparseVec;
 class ExpressionNormalizeVector;
-class ExpressionNormalizeSparseVector;
 class ExpressionInternalRawSortKey;
 class ExpressionNot;
 class ExpressionObject;
@@ -268,7 +267,6 @@ public:
     virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionEuclideanDistance>) = 0;
     virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionEuclideanDistanceSparseVec>) = 0;
     virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionNormalizeVector>) = 0;
-    virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionNormalizeSparseVector>) = 0;
     virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionInternalRawSortKey>) = 0;
     virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionNot>) = 0;
     virtual void visit(expression_walker::MaybeConstPtr<IsConst, ExpressionObject>) = 0;
@@ -459,7 +457,6 @@ struct SelectiveConstExpressionVisitorBase : public ExpressionConstVisitor {
     void visit(const ExpressionEuclideanDistance*) override {}
     void visit(const ExpressionEuclideanDistanceSparseVec*) override {}
     void visit(const ExpressionNormalizeVector*) override {}
-    void visit(const ExpressionNormalizeSparseVector*) override {}
     void visit(const ExpressionInternalRawSortKey*) override {}
     void visit(const ExpressionNot*) override {}
     void visit(const ExpressionObject*) override {}

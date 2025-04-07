@@ -134,17 +134,6 @@ public:
         }
     }
 
-    bool isSparse() const {
-        return 0 == _dim;
-    }
-
-    void resize(size_t dim) {
-        dassert(dim > 0);
-        if (dim > 0 && _dim > 0) {
-            _dim = dim;
-        }
-    }
-
 protected:
     void _normalizeDenseVector(float* vect) {
         static const float eps = std::numeric_limits<float>::min() * 2;

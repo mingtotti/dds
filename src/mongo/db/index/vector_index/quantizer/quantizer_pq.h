@@ -481,7 +481,7 @@ public:
         using SpacePQBase::_quantizer;
         using SpacePQBase::_space;
 
-        virtual float _calculateSimilarity(const void* pVect1, const void* pVect2) override {
+        virtual float _calcDist(const void* pVect1, const void* pVect2) override {
             float dist = 0.0;
             if (_cache.isValid()) {
                 const TO_TYPE* p1 = static_cast<const TO_TYPE*>(pVect1);
@@ -536,7 +536,7 @@ public:
                     );
                     offset += cluster->getDim();
                 }
-                dist = _space->calculateRawSimilarity(pDecoded1.get(), pDecoded2.get());
+                dist = _space->calcDistWithoutFixup(pDecoded1.get(), pDecoded2.get());
             }
             return dist;
         }
@@ -560,7 +560,7 @@ public:
         using SpacePQBase::_quantizer;
         using SpacePQBase::_space;
 
-        virtual float _calculateSimilarity(const void* pVect1, const void* pVect2) override {
+        virtual float _calcDist(const void* pVect1, const void* pVect2) override {
             const float* pDecoded1 = static_cast<const float*>(pVect1);
             const TO_TYPE* p2 = static_cast<const TO_TYPE*>(pVect2);
             auto pDecoded2 = std::make_unique<float[]>(_quantizer.getDim());
@@ -575,7 +575,7 @@ public:
                 );
                 offset += cluster->getDim();
             }
-            return _space->calculateRawSimilarity(pDecoded1, pDecoded2.get());
+            return _space->calcDistWithoutFixup(pDecoded1, pDecoded2.get());
         }
     };
 
@@ -717,7 +717,7 @@ protected:
                 size_t col = 0;
                 for (size_t j = 0; j < _centroids; ++j) {
                     for (size_t k = 0; k <= j; ++k) {
-                        float dist = space.calculateRawSimilarity(
+                        float dist = space.calcDistWithoutFixup(
                             cluster->getCentroid(j),
                             cluster->getCentroid(k)
                         );
@@ -731,7 +731,7 @@ protected:
                 size_t col = 0;
                 for (size_t j = 0; j < _centroids; ++j) {
                     for (size_t k = 0; k <= j; ++k) {
-                        float dist = cluster->getSpace()->calculateRawSimilarity(
+                        float dist = cluster->getSpace()->calcDistWithoutFixup(
                             cluster->getCentroid(j),
                             cluster->getCentroid(k)
                         );

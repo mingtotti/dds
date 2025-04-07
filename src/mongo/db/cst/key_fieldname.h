@@ -127,13 +127,12 @@ namespace mongo {
     ENUMIFY(monthArg)            \
     ENUMIFY(multiply)            \
     ENUMIFY(cosineDistance)      \
-    ENUMIFY(cosineDistanceSparseVec) \
-    ENUMIFY(innerProductDistance) \
+    ENUMIFY(cosineDistanceSparseVec)      \
+    ENUMIFY(innerProductDistance)\
     ENUMIFY(innerProductDistanceSparseVec) \
     ENUMIFY(euclideanDistance)   \
-    ENUMIFY(euclideanDistanceSparseVec) \
+    ENUMIFY(euclideanDistanceSparseVec)   \
     ENUMIFY(normalizeVector)     \
-    ENUMIFY(normalizeSparseVector) \
     ENUMIFY(ne)                  \
     ENUMIFY(norExpr)             \
     ENUMIFY(notExpr)             \

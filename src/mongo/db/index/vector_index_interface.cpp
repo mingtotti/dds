@@ -37,7 +37,6 @@
 #include "mongo/db/index/vector_index/space/space.h"
 #include "mongo/db/index/vector_index/quantizer/quantizer_sq.h"
 #include "mongo/db/index/vector_index/quantizer/quantizer_pq.h"
-#include "mongo/db/index/vector_index/roaring/roaring.hh"
 #include "mongo/db/pipeline/aggregate_command_gen.h"
 #include "mongo/logv2/log.h"
 
@@ -1071,12 +1070,8 @@ VectorIndexInterface::generateSparseVector(
                     };
                 }
                 valueIndex = static_cast<uint32_t>(intValue);
-            } else if (
-                indexElem.type() == BSONType::NumberLong ||
-                indexElem.type() == BSONType::NumberDouble ||
-                indexElem.type() == BSONType::NumberDecimal
-            ) {
-                auto longValue = indexElem.numberLong();
+            } else if (indexElem.type() == BSONType::NumberLong) {
+                auto longValue = indexElem._numberLong();
                 if (longValue < 0) {
                     return {
                         ErrorCodes::TypeMismatch,
@@ -1097,7 +1092,7 @@ VectorIndexInterface::generateSparseVector(
                 return {
                     ErrorCodes::TypeMismatch,
                     str::stream() << "sparse vector " << count << " index " <<
-                        indexElem << " is not a number"
+                        indexElem << " is not a number integer"
                 };
             }
         } else {
@@ -1213,10 +1208,8 @@ Status VectorIndexInterface::checkSparseVector(
         };
     }
 
-    roaring::Roaring vistedSet;
     int32_t count = 0;
     for (auto elem : ele.embeddedObject()) {
-        uint32_t index = 0;
         BSONObjIterator iter(elem.embeddedObject());
         if (iter.more()) {
             BSONElement indexElem = iter.next();
@@ -1230,13 +1223,8 @@ Status VectorIndexInterface::checkSparseVector(
                             << indexElem << " should be greater than 0"
                     };
                 }
-                index = static_cast<uint32_t>(intValue);
-            } else if (
-                indexElem.type() == BSONType::NumberLong ||
-                indexElem.type() == BSONType::NumberDouble ||
-                indexElem.type() == BSONType::NumberDecimal
-            ) {
-                auto longValue = indexElem.numberLong();
+            } else if (indexElem.type() == BSONType::NumberLong) {
+                auto longValue = indexElem._numberLong();
                 if (longValue < 0) {
                     return {
                         ErrorCodes::TypeMismatch,
@@ -1252,23 +1240,13 @@ Status VectorIndexInterface::checkSparseVector(
                             << indexElem << " is out of range"
                     };
                 }
-                index = static_cast<uint32_t>(longValue);
             } else {
                 return {
                     ErrorCodes::TypeMismatch,
                     str::stream() << "sparse vector " << count << " index " <<
-                        indexElem << " is not a number"
+                        indexElem << " is not a number integer"
                 };
             }
-            if (vistedSet.contains(index)) {
-                return {
-                    ErrorCodes::TypeMismatch,
-                    str::stream()
-                        << "sparse vector " << count << " index "
-                        << indexElem << " is duplicated"
-                };
-            }
-            vistedSet.add(index);
         } else {
             return {
                 ErrorCodes::TypeMismatch,
