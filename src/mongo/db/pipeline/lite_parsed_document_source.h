@@ -316,8 +316,7 @@ public:
     }
 
     PrivilegeVector requiredPrivileges(bool isMongos, bool bypassDocumentValidation) const final {
-        return {Privilege(ResourcePattern::forClusterResource(),
-                          ActionSet{ActionType::internal})};
+        return {Privilege(ResourcePattern::forClusterResource(), ActionSet{ActionType::internal})};
     }
 };
 
