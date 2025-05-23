@@ -1,3 +1,3 @@
 RPATH="\\$$$$\\$$$$ORIGIN/../lib"
-MONGO_VERSION="6.0.18"
+MONGO_VERSION="6.0.19"
 LIBS="stdc++fs"
