@@ -27,10 +27,6 @@ selector:
   - jstests/replsets/transactions_committed_with_tickets_exhausted.js
   # This test disables test commands which is incompatible with this suite.
   - jstests/replsets/test_only_repl_commands.js
-  - jstests/replsets/shard_merge_invalid_options.js
-  - jstests/replsets/tenant_migration_buildindex_shard_merge.js
-  - jstests/replsets/tenant_migration_recipient_vote_imported_files.js
-  - jstests/replsets/tenant_migration_advance_stable_ts_after_clone.js
 
   exclude_with_any_tags:
   - disabled_due_to_server_61671

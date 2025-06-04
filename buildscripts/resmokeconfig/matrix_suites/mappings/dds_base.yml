@@ -233,11 +233,6 @@
   overrides:
     - "dds_base.secondary_reads_passthrough"
 
-- suite_name: serverless_dds_base
-  base_suite: serverless
-  overrides:
-    - "dds_base.serverless"
-
 - suite_name: sharding_jscore_passthrough_dds_base
   base_suite: sharding_jscore_passthrough
   overrides:
@@ -262,11 +257,6 @@
   base_suite: tde_sm4_cbc
   overrides:
     - "dds_base.tde_sm4_cbc"
-
-- suite_name: tenant_migration_jscore_passthrough_dds_base
-  base_suite: tenant_migration_jscore_passthrough
-  overrides:
-    - "dds_base.tenant_migration_jscore_passthrough"
 
 - suite_name: vector_index_dds_base
   base_suite: vector_index
