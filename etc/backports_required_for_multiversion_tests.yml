@@ -404,7 +404,7 @@ last-continuous:
   - test_file: jstests/core/elem_match_index_diff_types.js
   - test_file: jstests/sharding/sharded_data_distribution.js
     ticket: SERVER-88400
-  - test_file: jstests/core/query/json_schema_validate_empty_path.js
+  - test_file: jstests/core/query/doc_validation/json_schema_validate_empty_path.js
     ticket: SERVER-97254
   - test_file: jstests/replsets/auth_coordinateCommitTransaction.js
     ticket: SERVER-103618
@@ -861,7 +861,7 @@ last-lts:
     ticket: SERVER-92806
   - test_file: jstests/sharding/sharded_data_distribution.js
     ticket: SERVER-88400
-  - test_file: jstests/core/query/json_schema_validate_empty_path.js
+  - test_file: jstests/core/query/doc_validation/json_schema_validate_empty_path.js
     ticket: SERVER-97254
   - test_file: jstests/replsets/auth_coordinateCommitTransaction.js
     ticket: SERVER-103618
