@@ -92,6 +92,7 @@ public:
     static constexpr StringData kOriginalSpecFieldName = "originalSpec"_sd;
     static constexpr StringData kPrepareUniqueFieldName = "prepareUnique"_sd;
     static constexpr StringData kVectorSearchDefinitionFieldName = "vectorSearchDefinition"_sd;
+    static constexpr StringData kClusteredFieldName = "clustered"_sd;
 
     /**
      * infoObj is a copy of the index-describing BSONObj contained in the catalog.
