@@ -45,6 +45,9 @@ constexpr StringData kBackupId = "backupId"_sd;
 constexpr StringData kFile = "file"_sd;
 constexpr StringData kByteOffset = "byteOffset"_sd;
 
+// 16MB - 8KB
+static constexpr int kBlockSize = 16769024;
+
 // We only link this file into mongod so this stage doesn't exist in mongos
 REGISTER_INTERNAL_DOCUMENT_SOURCE(_backupFile,
                                   DocumentSourceBackupFile::LiteParsed::parse,
@@ -73,20 +76,40 @@ Value DocumentSourceBackupFile::serialize(const SerializationOptions& opts) cons
 
 DocumentSource::GetNextResult DocumentSourceBackupFile::doGetNext() {
     Document doc;
-    if (_fd.eof())
+    if (_fd.eof()) {
         return GetNextResult::makeEOF();
-
-    static constexpr int bufsz = 16777215;
-    if (!_buf) {
-        _buf = std::make_unique<char[]>(bufsz);
     }
 
-    _fd.read(_buf.get(), bufsz);
+    if (!_buf) {
+        _buf = std::make_unique<char[]>(kBlockSize);
+    }
+
+    auto offset = _fd.tellg();
+    uassert(
+        ErrorCodes::FileStreamFailed,
+        str::stream() << "Error reading file " << _options.file
+            << ", expected offset " << _offset << ", actural offset " << offset,
+        offset == _offset
+    );
+    _fd.read(_buf.get(), kBlockSize);
+    uassert(
+        ErrorCodes::FileStreamFailed,
+        str::stream() << "Error reading file " << _options.file << " at offset " << _offset,
+        !_fd.bad()
+    );
     int byteRead = _fd.gcount();
+    bool eof = _fd.eof();
+
+    // check backup ID
+    auto hooks = BackupCursorHooks::get(pExpCtx->opCtx->getServiceContext());
+    uassert(ErrorCodes::BadValue,
+            "backupId provided to $_backupFile does not match active backup or the specified file "
+            "was not been retrieved from the backup cursor",
+            hooks->isFileReturnedByCursor(_options.backupId, _options.file));
 
     doc = Document{{"byteOffset", Value(static_cast<long long>(_offset))},
                    {"data", Value(BSONBinData(_buf.get(), byteRead, BinDataGeneral))},
-                   {"endOfFile", _fd.eof()}};
+                   {"endOfFile", Value(eof)}};
 
     _offset += byteRead;
 
@@ -168,10 +191,13 @@ DocumentSourceBackupFile::DocumentSourceBackupFile(Options&& options,
       _options(std::move(options)),
       _fd(_options.file, std::ios::binary),
       _offset(_options.byteOffset) {
-    uassert(ErrorCodes::FileNotOpen,
+    uassert(ErrorCodes::FileOpenFailed,
             str::stream() << "File " << _options.file << " is not open",
             _fd.is_open());
     _fd.seekg(_offset);
+    uassert(ErrorCodes::FileOpenFailed,
+            str::stream() << "Failed to set read position " << _offset << " in file " << _options.file,
+            !_fd.fail());
 }
 
 DocumentSourceBackupFile::~DocumentSourceBackupFile() {
