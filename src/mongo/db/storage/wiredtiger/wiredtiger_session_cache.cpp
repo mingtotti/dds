@@ -566,17 +566,10 @@ void WiredTigerSessionCache::releaseSession(WiredTigerSession* session) {
     session->dropQueuedIdentsAtSessionEndAllowed(true);
     session->setIdleExpireTime(_clockSource->now());
 
-    if (session->_getEpoch() == currentEpoch) {  // check outside of lock to reduce contention
+    {
         stdx::lock_guard<Latch> lock(_cacheLock);
-        if (session->_getEpoch() == _epoch.load()) {  // recheck inside the lock for correctness
-            returnedToCache = true;
-            _sessions.push_back(session);
-        }
-    } else
-        invariant(session->_getEpoch() < currentEpoch);
-
-    if (!returnedToCache)
-        delete session;
+        _sessions.push_back(session);
+    }
 
     if (dropQueuedIdentsAtSessionEnd && _engine && _engine->haveDropsQueued())
         _engine->dropSomeQueuedIdents();
