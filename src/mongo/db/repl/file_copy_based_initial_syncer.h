@@ -142,6 +142,11 @@ private:
     StatusWith<OpTime> _cloneFromSyncSourceCursorExtend(
         OpTime targetOpTime, std::shared_ptr<OnCompletionGuard> onCompletionGuard);
 
+    Status _cloneFiles(
+        stdx::unique_lock<Latch>& lock,
+        std::shared_ptr<OnCompletionGuard>& onCompletionGuard
+    );
+
     Status _getListOfOldFilesToBeDeleted(WithLock);
 
     Status _prepareStorageDirectoriesForMovingPhase(
@@ -196,7 +201,10 @@ private:
     // The initial sync attempt has been canceled
     bool _attemptCanceled = false;  // (X)
 
-    BSONObj _completedProgress;
+    BSONObj _completedProgress; // (M)
+
+    // interval to keep backup cursor alive
+    Milliseconds _cursorKeepAliveIntervalMS; // (M)
 };
 }  // namespace repl
 }  // namespace mongo

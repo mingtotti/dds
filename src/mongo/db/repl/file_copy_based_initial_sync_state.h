@@ -31,6 +31,8 @@
 
 #include "mongo/bson/timestamp.h"
 #include "mongo/db/repl/backup_file_cloner.h"
+#include <queue>
+
 namespace mongo {
 namespace repl {
 /**
@@ -39,7 +41,38 @@ namespace repl {
 struct FileCopyBasedInitialSyncState {
     FileCopyBasedInitialSyncState() {}
 
-    std::vector<std::unique_ptr<BackupFileCloner>> backupFileCloners;
+    void appendStats(BSONObjBuilder& bob) {
+        if (!finishedStats.empty() || currentCloner) {
+            BSONArrayBuilder filesBuilder(bob.subarrayStart("files"));
+            for (auto& stats : finishedStats) {
+                BSONObjBuilder subBuilder(filesBuilder.subobjStart());
+                stats.append(&subBuilder);
+                subBuilder.doneFast();
+            }
+            if (currentCloner) {
+                BSONObjBuilder subBuilder(filesBuilder.subobjStart());
+                currentCloner->getStats().append(&subBuilder);
+                subBuilder.doneFast();
+            }
+            filesBuilder.doneFast();
+        }
+    }
+
+    void getApproxSizes(long long& approxTotalBytesCopied) {
+        if (!finishedStats.empty() || currentCloner) {
+            for (auto& stats : finishedStats) {
+                approxTotalBytesCopied += stats.bytesCopied;
+            }
+            if (currentCloner) {
+                approxTotalBytesCopied += currentCloner->getStats().bytesCopied;
+            }
+        }
+    }
+
+    std::queue<BackupFileCloner::FileMetadata> waitingList;
+    std::unique_ptr<BackupFileCloner> currentCloner;
+    size_t currentIndex = 0;
+    std::vector<BackupFileCloner::Stats> finishedStats;
     std::string remoteDBPath;
     long long initialBackupDataSize = 0;
     OpTime previousOplogEnd;

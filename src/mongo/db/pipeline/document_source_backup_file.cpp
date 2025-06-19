@@ -102,9 +102,9 @@ DocumentSource::GetNextResult DocumentSourceBackupFile::doGetNext() {
 
     // check backup ID
     auto hooks = BackupCursorHooks::get(pExpCtx->opCtx->getServiceContext());
-    uassert(ErrorCodes::BadValue,
-            "backupId provided to $_backupFile does not match active backup or the specified file "
-            "was not been retrieved from the backup cursor",
+    uassert(ErrorCodes::CursorKilled,
+            str::stream() << "Backup with ID " << _options.backupId.toString() << " was closed while "
+                << "reading backup file " << _options.file,
             hooks->isFileReturnedByCursor(_options.backupId, _options.file));
 
     doc = Document{{"byteOffset", Value(static_cast<long long>(_offset))},
@@ -171,9 +171,9 @@ intrusive_ptr<DocumentSource> DocumentSourceBackupFile::createFromBson(
             byteOffset);
 
     auto hooks = BackupCursorHooks::get(pExpCtx->opCtx->getServiceContext());
-    uassert(ErrorCodes::BadValue,
-            "backupId provided to $_backupFile does not match active backup or the specified file "
-            "was not been retrieved from the backup cursor",
+    uassert(ErrorCodes::CursorKilled,
+            str::stream() << "Backup with ID " << backupId->toString() << " was closed while "
+                << "reading backup file " << *fileName,
             hooks->isFileReturnedByCursor(*backupId, *fileName));
 
     return new DocumentSourceBackupFile(

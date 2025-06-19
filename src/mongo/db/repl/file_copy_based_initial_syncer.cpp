@@ -136,7 +136,8 @@ FileCopyBasedInitialSyncer::FileCopyBasedInitialSyncer(
                         storage,
                         replicationProcess,
                         onCompletion),
-      _mover(storageGlobalParams.dbpath) {}
+      _mover(storageGlobalParams.dbpath),
+      _cursorKeepAliveIntervalMS(getDefaultCursorTimeoutMillis() / 2) {}
 
 FileCopyBasedInitialSyncer::~FileCopyBasedInitialSyncer() {
     DESTRUCTOR_GUARD({
@@ -191,7 +192,6 @@ void FileCopyBasedInitialSyncer::_cancelRemainingWork_inlock() {
     _cancelHandle_inlock(_chooseSyncSourceHandle);
     _cancelHandle_inlock(_keepCursorOpenHandle);
     _cancelHandle_inlock(_movingPhaseHandle);
-    _cancelHandle_inlock(_keepCursorOpenHandle);
     if (_sharedData) {
         stdx::lock_guard<InitialSyncSharedData> lock(*_sharedData);
         _sharedData->setStatusIfOK(
@@ -262,14 +262,8 @@ BSONObj FileCopyBasedInitialSyncer::_getInitialSyncProgress_inlock() const {
     try {
         BSONObjBuilder bob;
         _appendInitialSyncProgressMinimal_inlock(&bob);
-        if (_initialSyncState && !_initialSyncState->backupFileCloners.empty()) {
-            BSONArrayBuilder filesBuilder(bob.subarrayStart("files"));
-            for (const auto& cloner : _initialSyncState->backupFileCloners) {
-                BSONObjBuilder subBuilder(filesBuilder.subobjStart());
-                cloner->getStats().append(&subBuilder);
-                subBuilder.doneFast();
-            }
-            filesBuilder.doneFast();
+        if (_initialSyncState) {
+            _initialSyncState->appendStats(bob);
         }
         return bob.obj();
     } catch (const DBException& e) {
@@ -291,12 +285,10 @@ void FileCopyBasedInitialSyncer::_appendInitialSyncProgressMinimal_inlock(
         return;
     }
 
-    long long approxTotalDataSize = 0;
+    long long approxTotalDataSize = _initialSyncState->initialBackupDataSize;
     long long approxTotalBytesCopied = 0;
-    for (const auto& cloner : _initialSyncState->backupFileCloners) {
-        auto stats = cloner->getStats();
-        approxTotalDataSize += stats.fileSize;
-        approxTotalBytesCopied += stats.bytesCopied;
+    if (_initialSyncState) {
+        _initialSyncState->getApproxSizes(approxTotalBytesCopied);
     }
     bob->appendNumber("approxTotalDataSize", approxTotalDataSize);
     bob->appendNumber("approxTotalBytesCopied", approxTotalBytesCopied);
@@ -307,16 +299,14 @@ void FileCopyBasedInitialSyncer::_appendInitialSyncProgressMinimal_inlock(
         const auto downloadRate =
             (double)totalInitialSyncElapsedMillis / (double)approxTotalBytesCopied;
         const auto remainingInitialSyncEstimatedMillis =
-            downloadRate * (double)(approxTotalDataSize - approxTotalBytesCopied);
+            approxTotalDataSize > approxTotalBytesCopied ?
+            downloadRate * (double)(approxTotalDataSize - approxTotalBytesCopied) : 0;
         bob->appendNumber("remainingInitialSyncEstimatedMillis",
                           (long long)remainingInitialSyncEstimatedMillis);
     }
     // Only include the beginFetchingTimestamp if it's different from the beginApplyingTimestamp.
     bob->appendNumber("initialBackupDataSize", _initialSyncState->initialBackupDataSize);
-
     bob->append("previousOplogEnd", _initialSyncState->previousOplogEnd.getTimestamp());
-
-
     bob->append("currentOplogEnd", _initialSyncState->currentOplogEnd.getTimestamp());
 
     if (_sharedData) {
@@ -411,7 +401,7 @@ void switchStorage_inGlobalXLock(OperationContext* opCtx,
         getGlobalServiceContext()->getStorageEngine()->notifyStartupComplete();
     } catch (...) {
         Status err = mongo::exceptionToStatus();
-        LOGV2_FATAL(7000042,
+        LOGV2_FATAL(7000043,
                     "Occur exception while switching storage",
                     "error"_attr = err,
                     "dbpath"_attr = newPath);
@@ -436,14 +426,49 @@ Status FileCopyBasedInitialSyncer::_startSyncingFiles(
 
         _sharedData = std::make_unique<InitialSyncSharedData>(
             0, _allowedOutageDuration, getGlobalServiceContext()->getFastClockSource());
-        _client = _createClientFn();
         _initialSyncState = std::make_unique<FileCopyBasedInitialSyncState>();
 
-        uassertStatusOK(_client->connect(_syncSource, StringData(), boost::none));
+        _client = _createClientFn();
+        auto connStatus = _client->connect(_syncSource, "FileCopyBasedInitialSyncer", boost::none);
+        if (!connStatus.isOK()) {
+            return connStatus;
+        }
+        connStatus = replAuthenticate(_client.get())
+                .withContext(str::stream() << "Failed to authenticate to " << _syncSource);
+        if (!connStatus.isOK()) {
+            return connStatus;
+        }
 
-        uassertStatusOK(
-            replAuthenticate(_client.get())
-                .withContext(str::stream() << "Failed to authenticate to " << _syncSource));
+        // estimate backup cursor timeout
+        try {
+            BSONObj info;
+            _client->runCommand(
+                "admin",
+                BSON("getParameter" << 1 << "cursorTimeoutMillis" << 1),
+                info
+            );
+            if (info.hasField("cursorTimeoutMillis")) {
+                long long timeoutValue = info.getField("cursorTimeoutMillis").Long();
+                if (timeoutValue > 1) {
+                    timeoutValue /= 2;
+                }
+                Milliseconds intervalMS(timeoutValue);
+                if (intervalMS < _cursorKeepAliveIntervalMS) {
+                    _cursorKeepAliveIntervalMS = intervalMS;
+                }
+            }
+            LOGV2_DEBUG(7000700,
+                        1,
+                        "Estimated backup cursor keep alive timeout",
+                        "source"_attr = _syncSource,
+                        "cursorKeepAliveIntervalMS"_attr = _cursorKeepAliveIntervalMS);
+        } catch (DBException& e) {
+            _opts.syncSourceSelector->denylistSyncSource(
+                _syncSource,
+                (*_attemptExec)->now() + Seconds(kBackupCursorDenylistSeconds)
+            );
+            return e.toStatus();
+        }
     }
 
     auto swCursorOpTime = _cloneFromSyncSourceCursor(onCompletionGuard);
@@ -599,19 +624,11 @@ StatusWith<OpTime> FileCopyBasedInitialSyncer::_cloneFromSyncSourceCursor(
 
             while (cursor->more()) {
                 BSONObj fileInfo = cursor->nextSafe();
-                std::string remoteFilename = fileInfo.getField("filename").String();
-                auto fileSize = fileInfo.getField("fileSize").Long();
-                _initialSyncState->initialBackupDataSize += fileSize;
-                _initialSyncState->backupFileCloners.push_back(
-                    std::make_unique<BackupFileCloner>(*_backupId,
-                                                       remoteFilename,
-                                                       fileSize,
-                                                       fs::relative(remoteFilename, remoteDBPath),
-                                                       _sharedData.get(),
-                                                       _syncSource,
-                                                       _client.get(),
-                                                       _storage,
-                                                       _writerPool));
+                BackupFileCloner::FileMetadata metadata;
+                metadata.remoteFilename = fileInfo.getField("filename").String();
+                metadata.fileSize = fileInfo.getField("fileSize").Long();
+                _initialSyncState->initialBackupDataSize += metadata.fileSize;
+                _initialSyncState->waitingList.push(std::move(metadata));
             }
         }
     } catch (const DBException& e) {
@@ -625,21 +642,7 @@ StatusWith<OpTime> FileCopyBasedInitialSyncer::_cloneFromSyncSourceCursor(
         throw;
     }
 
-    for (auto& cloner : _initialSyncState->backupFileCloners) {
-        lock.unlock();
-        LOGV2_DEBUG(7000013,
-                    1,
-                    "Attempting to clone file in FileCopyBasedInitialSyncer",
-                    "fileName"_attr = cloner->getRemoteFileName(),
-                    "fileSize"_attr = cloner->getRemoteFileSize());
-        auto status = cloner->run();
-        lock.lock();
-        if (!status.isOK()) {
-            return status;
-        }
-    }
-
-    auto when = (*_attemptExec)->now() + Milliseconds(getCursorTimeoutMillis()) / 2;
+    auto when = (*_attemptExec)->now() + _cursorKeepAliveIntervalMS;
     auto status = _scheduleWorkAtAndSaveHandle_inlock(
         when,
         [=, cursor = std::move(cursor)](const executor::TaskExecutor::CallbackArgs& args) mutable {
@@ -647,6 +650,11 @@ StatusWith<OpTime> FileCopyBasedInitialSyncer::_cloneFromSyncSourceCursor(
         },
         &_keepCursorOpenHandle,
         "_keepCursorOpenCallback");
+    if (!status.isOK()) {
+        return status;
+    }
+
+    status = _cloneFiles(lock, onCompletionGuard);
     if (!status.isOK()) {
         return status;
     }
@@ -696,25 +704,16 @@ StatusWith<OpTime> FileCopyBasedInitialSyncer::_cloneFromSyncSourceCursorExtend(
     std::unique_ptr<DBClientCursor> cursor = std::move(swCursor.getValue());
 
     stdx::unique_lock<Latch> lock(_mutex);
-    auto lastEndIt = _initialSyncState->backupFileCloners.cend();
     try {
         while (cursor->more()) {
             BSONObj fileInfo = cursor->nextSafe();
-            std::string remoteFilename = fileInfo.getField("filename").String();
+            BackupFileCloner::FileMetadata metadata;
+            metadata.remoteFilename = fileInfo.getField("filename").String();
             // $backupCursorExtend would not return the filesize, the size of a journal file is
             // 100MB. However, in some cases it is not correct. We would not handle it.
-            long long fileSize = 104857600;
-            _initialSyncState->initialBackupDataSize += fileSize;
-            _initialSyncState->backupFileCloners.push_back(std::make_unique<BackupFileCloner>(
-                *_backupId,
-                remoteFilename,
-                fileSize,
-                fs::relative(remoteFilename, _initialSyncState->remoteDBPath),
-                _sharedData.get(),
-                _syncSource,
-                _client.get(),
-                _storage,
-                _writerPool));
+            metadata.fileSize = 104857600;
+            _initialSyncState->initialBackupDataSize += metadata.fileSize;
+            _initialSyncState->waitingList.push(std::move(metadata));
         }
 
     } catch (const DBException& e) {
@@ -728,18 +727,9 @@ StatusWith<OpTime> FileCopyBasedInitialSyncer::_cloneFromSyncSourceCursorExtend(
         throw;
     }
 
-    for (auto it = lastEndIt; it != _initialSyncState->backupFileCloners.cend(); ++it) {
-        lock.unlock();
-        LOGV2_DEBUG(7000018,
-                    1,
-                    "Attempting to clone file in FileCopyBasedInitialSyncer",
-                    "fileName"_attr = (*it)->getRemoteFileName(),
-                    "metadata"_attr = (*it)->getRemoteFileSize());
-        auto status = (*it)->run();
-        lock.lock();
-        if (!status.isOK()) {
-            return status;
-        }
+    auto status = _cloneFiles(lock, onCompletionGuard);
+    if (!status.isOK()) {
+        return status;
     }
 
     if (MONGO_unlikely(fCBISHangAfterExtendingBackupCursor.shouldFail())) {
@@ -757,6 +747,81 @@ StatusWith<OpTime> FileCopyBasedInitialSyncer::_cloneFromSyncSourceCursorExtend(
     _initialSyncState->previousOplogEnd = _initialSyncState->currentOplogEnd;
     _initialSyncState->currentOplogEnd = targetOpTime;
     return targetOpTime;
+}
+
+Status FileCopyBasedInitialSyncer::_cloneFiles(
+    stdx::unique_lock<Latch>& lock,
+    std::shared_ptr<OnCompletionGuard>& onCompletionGuard
+) {
+    invariant(lock.owns_lock());
+    auto syncSourceConn = _createClientFn();
+    auto connStatus = syncSourceConn->connect(_syncSource, "BackupFileCloner", boost::none);
+    if (!connStatus.isOK()) {
+        return connStatus;
+    }
+    connStatus = replAuthenticate(syncSourceConn.get())
+        .withContext(str::stream() << "Failed to authenticate to " << _syncSource);
+    if (!connStatus.isOK()) {
+        return connStatus;
+    }
+
+    while (!_initialSyncState->waitingList.empty()) {
+        auto& fileMetadata = _initialSyncState->waitingList.front();
+        _initialSyncState->currentCloner =
+            std::make_unique<BackupFileCloner>(
+                *_backupId,
+                fileMetadata.remoteFilename,
+                fileMetadata.fileSize,
+                fs::relative(
+                    fileMetadata.remoteFilename,
+                    _initialSyncState->remoteDBPath
+                ),
+                _sharedData.get(),
+                _syncSource,
+                syncSourceConn.get(),
+                _storage,
+                _writerPool
+        );
+        lock.unlock();
+        LOGV2_DEBUG(7000013,
+                    1,
+                    "Attempting to clone file in FileCopyBasedInitialSyncer",
+                    "fileName"_attr = _initialSyncState->currentCloner->getRemoteFileName(),
+                    "fileSize"_attr = _initialSyncState->currentCloner->getRemoteFileSize());
+        auto status = _initialSyncState->currentCloner->run();
+        lock.lock();
+        if (!status.isOK()) {
+            if (status.code() == ErrorCodes::CursorKilled) {
+                Milliseconds currentIntervalMS = _cursorKeepAliveIntervalMS;
+                if (_cursorKeepAliveIntervalMS.count() > 1) {
+                    _cursorKeepAliveIntervalMS /= 2;
+                }
+                LOGV2_WARNING(7000700,
+                              "Failed to clone file due to cursor timeout",
+                              "fileName"_attr = _initialSyncState->currentCloner->getRemoteFileName(),
+                              "currentKeepAliveIntervalMS"_attr = currentIntervalMS,
+                              "nextKeepAliveIntervalMS"_attr = _cursorKeepAliveIntervalMS,
+                              "error"_attr = status);
+
+            } else {
+                LOGV2_WARNING(7000018,
+                              "Failed to clone file",
+                              "fileName"_attr = _initialSyncState->currentCloner->getRemoteFileName(),
+                              "error"_attr = status);
+            }
+            return status;
+        } else {
+            LOGV2_DEBUG(7000049,
+                        1,
+                        "Cloned file",
+                        "fileName"_attr = _initialSyncState->currentCloner->getRemoteFileName());
+        }
+        _initialSyncState->finishedStats.push_back(_initialSyncState->currentCloner->getStats());
+        _initialSyncState->currentCloner.reset();
+        _initialSyncState->waitingList.pop();
+    }
+
+    return Status::OK();
 }
 
 Status FileCopyBasedInitialSyncer::_cleanUpLocalCollectionsAfterSync(OperationContext* opCtx,
@@ -1024,7 +1089,7 @@ void FileCopyBasedInitialSyncer::_syncingFilesCallback(
     {
         stdx::unique_lock<Latch> lock(_mutex);
         auto status = _checkForShutdownAndConvertStatus_inlock(callbackArgs,
-                                                               "error while choosing sync source");
+                                                               "error while syncing files");
         if (!status.isOK()) {
             onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, status);
             return;
@@ -1063,7 +1128,7 @@ void FileCopyBasedInitialSyncer::_movingPhaseCallback(
     std::shared_ptr<OnCompletionGuard> onCompletionGuard) noexcept {
     stdx::unique_lock<Latch> lock(_mutex);
     auto status =
-        _checkForShutdownAndConvertStatus_inlock(callbackArgs, "error while choosing sync source");
+        _checkForShutdownAndConvertStatus_inlock(callbackArgs, "error while moving files");
     if (!status.isOK()) {
         onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, status);
         return;
@@ -1204,7 +1269,7 @@ void FileCopyBasedInitialSyncer::_keepCursorOpenCallback(
         return;
     }
     cursor->more();
-    auto when = (*_attemptExec)->now() + Milliseconds(getCursorTimeoutMillis()) / 2;
+    auto when = (*_attemptExec)->now() + _cursorKeepAliveIntervalMS;
     auto status = _scheduleWorkAtAndSaveHandle_inlock(
         when,
         [=, cursor = std::move(cursor)](const executor::TaskExecutor::CallbackArgs& args) mutable {

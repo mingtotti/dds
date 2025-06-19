@@ -38,9 +38,14 @@ namespace mongo {
 namespace repl {
 class BackupFileCloner : public InitialSyncBaseCloner {
 public:
+    struct FileMetadata {
+        std::string remoteFilename;
+        size_t fileSize = 0;
+    };
+
     struct Stats {
         std::string filePath;
-        size_t fileSize;
+        size_t fileSize = 0;
         Date_t start;
         Date_t end;
         size_t receivedBatches{0};
@@ -51,7 +56,6 @@ public:
         BSONObj toBSON() const;
         void append(BSONObjBuilder* builder) const;
     };
-
 
     /**
      * Type of function to schedule file system tasks with the executor.
