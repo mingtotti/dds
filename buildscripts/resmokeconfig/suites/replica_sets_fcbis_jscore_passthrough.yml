@@ -63,6 +63,7 @@ executor:
         collectionClonerBatchSize: 10
         initialSyncOplogFetcherBatchSize: 10
         initialSyncMethod: "fileCopyBased"
+        failpoint.fCBISForceExtendBackupCursor: "{mode: {activationProbability: 0.5}}"
         logComponentVerbosity:
           replication: 3
           command: 2
