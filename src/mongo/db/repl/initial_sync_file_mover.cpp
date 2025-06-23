@@ -41,15 +41,19 @@
 namespace mongo {
 namespace repl {
 
-constexpr auto kDeleteMarkerFilename = "INITIAL_SYNC_FILES_TO_DELETE"_sd;
-constexpr auto kMoveMarkerFilename = "INITIAL_SYNC_MOVING_FILES"_sd;
-
 namespace fs = std::filesystem;
 
 InitialSyncFileMover::InitialSyncFileMover(fs::path originDBPath)
     : _originDBPath(std::move(originDBPath)),
       _syncDBPath(_originDBPath / kSyncTargetTempDBPath.toString()),
-      _dummyDBPath(_syncDBPath / kDummyPath.toString()) {}
+      _dummyDBPath(_syncDBPath / kDummyPath.toString()),
+      _deleteMarkerPath(_originDBPath / kDeleteMarkerFilename.toString()),
+      _tempDeleteMarkerPath(_deleteMarkerPath),
+      _moveMarkerPath(_originDBPath / kMoveMarkerFilename.toString()),
+      _tempMoveMarkerPath(_moveMarkerPath) {
+    _tempDeleteMarkerPath.replace_extension("tmp");
+    _tempMoveMarkerPath.replace_filename("tmp");
+}
 
 inline namespace mover {
 auto remove(const fs::path& p) {
@@ -86,37 +90,42 @@ auto remove_all(const fs::path& p) {
 
 void InitialSyncFileMover::completeCrashRecovery() {
     if (_initialsyncDirExists()) {
-        if (!_moveMarkerExists() && !_deleteMarkerExists()) {
+        bool moveMarkerExists = _moveMarkerExists();
+        bool deleteMarkerExists = _deleteMarkerExists();
+        if (!moveMarkerExists && !deleteMarkerExists) {
             LOGV2_WARNING(7000154,
                           "A previous file based initial sync was in progress when the server "
                           "stopped, but it cannot be completed.",
                           "dbpath"_attr = _originDBPath.string(),
                           "initialSyncDir"_attr = _syncDBPath.string());
-            mover::remove_all(_syncDBPath);
-            return;
-        }
-
+        } else {
         LOGV2_INFO(7000155,
                    "A previous file based initial sync was in progress when the server stopped.  "
                    "Attempting to complete it.",
                    "dbpath"_attr = _originDBPath.string(),
-                   "initialSyncDir"_attr = _syncDBPath.string());
-
-        if (_moveMarkerExists()) {
+                   "initialSyncDir"_attr = _syncDBPath.string(),
+                   "moveMarkerExists"_attr = moveMarkerExists,
+                   "deleteMarkerExists"_attr = deleteMarkerExists);
+        if (moveMarkerExists) {
             auto movingFiles = readMoveMarker();
             moveFiles(movingFiles);
-        } else {  // only the delete marker exists
+        } else {
+            // only the delete marker exists
             auto filesToDelete = readDeleteMarker();
             addFilesToDelete(std::move(filesToDelete));
             deleteOldStorageFiles();
             auto movingFiles = writeMoveMarker();
-            removeTheDeleteMarker();
             moveFiles(movingFiles);
         }
     }
+    }
+    // make sure to remove markers and sync directory
+    removeTheDeleteMarker();
+    removeTheMoveMarker();
+    removeSyncDir();
 }
 
-void InitialSyncFileMover::addFilesToDelete(std::vector<std::string> filesToDelete) noexcept {
+void InitialSyncFileMover::addFilesToDelete(std::vector<std::string>&& filesToDelete) noexcept {
     _filesToDelete = std::move(filesToDelete);
 }
 
@@ -124,15 +133,11 @@ bool InitialSyncFileMover::_initialsyncDirExists() const {
     return fs::exists(_syncDBPath);
 }
 
-fs::path InitialSyncFileMover::getOriginDBPath() const {
-    return _originDBPath;
-}
-
 bool InitialSyncFileMover::_deleteMarkerExists() const {
-    return fs::exists(_originDBPath / kDeleteMarkerFilename.toString());
+    return fs::exists(_deleteMarkerPath);
 }
 bool InitialSyncFileMover::_moveMarkerExists() const {
-    return fs::exists(_originDBPath / kMoveMarkerFilename.toString());
+    return fs::exists(_moveMarkerPath);
 }
 
 void InitialSyncFileMover::deleteOldStorageFiles() const {
@@ -149,7 +154,7 @@ void InitialSyncFileMover::moveFiles(const std::vector<std::string>& files) cons
         auto dest = _originDBPath / relative;
         std::error_code ec;
         fs::create_directories(dest.parent_path(), ec);
-        uassert(6113303,
+        uassert(7003303,
                 str::stream() << "Failed to create directory " << src.parent_path().string()
                               << " Error " << ec.message(),
                 !ec);
@@ -170,6 +175,7 @@ void InitialSyncFileMover::moveFiles(const std::vector<std::string>& files) cons
                             "fullSourcePath"_attr = src.string(),
                             "destinationPath"_attr = dest.string());
             } else {
+                mover::remove_all(_syncDBPath);
                 LOGV2_FATAL(7000158,
                             "A file to be moved does not exist in either the source or the "
                             "destination directory. This is unrecoverable; the node must be "
@@ -177,7 +183,6 @@ void InitialSyncFileMover::moveFiles(const std::vector<std::string>& files) cons
                             "filename"_attr = src.filename().string(),
                             "fullSourcePath"_attr = src.string(),
                             "destinationPath"_attr = dest.string());
-                mover::remove_all(_syncDBPath);
                 fassertFailed(7000159);
             }
         }
@@ -185,20 +190,16 @@ void InitialSyncFileMover::moveFiles(const std::vector<std::string>& files) cons
 }
 
 void InitialSyncFileMover::writeDeleteMarker() const {
-    auto temp = fs::temp_directory_path() /
-        (kDeleteMarkerFilename.toString() + '.' + ProcessId::getCurrent().toString());
-    std::ofstream marker(temp, std::ios_base::binary | std::ios_base::trunc);
+    std::ofstream marker(_tempDeleteMarkerPath, std::ios_base::binary | std::ios_base::trunc);
     for (auto& p : _filesToDelete) {
         marker << p << '\0';
     }
     marker.flush();
     marker.close();
-    fs::copy_file(temp, _originDBPath / kDeleteMarkerFilename.toString());
+    fs::rename(_tempDeleteMarkerPath, _deleteMarkerPath);
 }
 
 std::vector<std::string> InitialSyncFileMover::writeMoveMarker() const {
-    auto temp = fs::temp_directory_path() /
-        (kMoveMarkerFilename.toString() + '.' + ProcessId::getCurrent().toString());
     std::vector<std::string> movingFiles;
     for (auto& entry : fs::recursive_directory_iterator(_syncDBPath)) {
         if (entry.is_regular_file()) {
@@ -206,19 +207,20 @@ std::vector<std::string> InitialSyncFileMover::writeMoveMarker() const {
             const std::string filename = path.filename().string();
             const auto relative = fs::relative(path, _syncDBPath);
 
-            if (filename.find("WiredTigerPreplog") != 0 && filename.find("WiredTigerTmpLog") != 0 &&
+            if (filename.find("WiredTigerPreplog") != 0 &&
+                filename.find("WiredTigerTmpLog") != 0 &&
                 relative.string().find(kDummyPath.rawData()) != 0) {
                 movingFiles.push_back(std::move(path));
             }
         }
     }
-    std::ofstream marker(temp, std::ios_base::binary | std::ios_base::trunc);
+    std::ofstream marker(_tempMoveMarkerPath, std::ios_base::binary | std::ios_base::trunc);
     for (auto& p : movingFiles) {
         marker << p << '\0';
     }
     marker.flush();
     marker.close();
-    fs::copy_file(temp, _originDBPath / kMoveMarkerFilename.toString());
+    fs::rename(_tempMoveMarkerPath, _moveMarkerPath);
     return movingFiles;
 }
 
@@ -233,19 +235,54 @@ std::vector<std::string> _readMarker(const fs::path& path) {
 }
 
 std::vector<std::string> InitialSyncFileMover::readDeleteMarker() const {
-    return _readMarker(_originDBPath / kDeleteMarkerFilename.toString());
+    return _readMarker(_deleteMarkerPath);
 }
 
 std::vector<std::string> InitialSyncFileMover::readMoveMarker() const {
-    return _readMarker(_originDBPath / kMoveMarkerFilename.toString());
+    return _readMarker(_moveMarkerPath);
 }
 
 void InitialSyncFileMover::removeTheDeleteMarker() const {
-    mover::remove(_originDBPath / kDeleteMarkerFilename.toString());
+    mover::remove(_tempDeleteMarkerPath);
+    mover::remove(_deleteMarkerPath);
 }
-void InitialSyncFileMover::removeTheMoveMarkerAndSyncDir() const {
-    mover::remove(_originDBPath / kMoveMarkerFilename.toString());
-    mover::remove_all(_originDBPath / kSyncTargetTempDBPath.toString());
+
+void InitialSyncFileMover::removeTheMoveMarker() const {
+    mover::remove(_tempMoveMarkerPath);
+    mover::remove(_moveMarkerPath);
+}
+
+void InitialSyncFileMover::removeSyncDir() const {
+    mover::remove_all(_syncDBPath);
+}
+
+const fs::path& InitialSyncFileMover::prepareSyncDBPath() const {
+    removeTheDeleteMarker();
+    removeTheMoveMarker();
+    if (fs::exists(_syncDBPath)) {
+        try {
+            fs::remove_all(_syncDBPath);
+        } catch (...) {
+            Status err = mongo::exceptionToStatus();
+            LOGV2_FATAL(7000003,
+                        "Occur exception while remove sync db path",
+                        "error"_attr = err);
+        }
+    }
+    return _syncDBPath;
+}
+
+const fs::path& InitialSyncFileMover::prepareDummyDBPath() const {
+    try {
+        fs::remove_all(_dummyDBPath);
+        fs::create_directory(_dummyDBPath);
+    } catch (...) {
+        Status err = mongo::exceptionToStatus();
+        LOGV2_FATAL(7000040,
+                    "Occur exception while creating dummy db path",
+                    "error"_attr = err);
+    }
+    return _dummyDBPath;
 }
 
 }  // namespace repl

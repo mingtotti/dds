@@ -27,7 +27,7 @@
  *    exception statement from all source files in the program, then also delete
  *    it in the license file.
  */
- 
+
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kReplicationInitialSync
 
 #include "backup_file_cloner.h"
@@ -42,12 +42,13 @@ MONGO_FAIL_POINT_DEFINE(initialSyncHangBackupFileClonerAfterHandlingBatchRespons
 MONGO_FAIL_POINT_DEFINE(initialSyncHangDuringBackupFileClone);
 MONGO_FAIL_POINT_DEFINE(initialSyncBackupFileClonerDisableExhaust);
 
-constexpr auto kSyncTargetTempDBPath = ".initialsync"_sd;
+namespace fs = std::filesystem;
 
 BackupFileCloner::BackupFileCloner(const UUID& backupId,
                                    const std::string& remoteFileName,
                                    size_t remoteFileSize,
-                                   const std::string& relativePath,
+                                   const std::filesystem::path& remoteDBPath,
+                                   const std::filesystem::path& localDBPath,
                                    InitialSyncSharedData* sharedData,
                                    const HostAndPort& source,
                                    DBClientConnection* client,
@@ -57,8 +58,8 @@ BackupFileCloner::BackupFileCloner(const UUID& backupId,
           "BackupFileCloner"_sd, sharedData, source, client, storageInterface, dbPool),
       _backupId(backupId),
       _remoteFileName(remoteFileName),
-      _remoteFileSize(remoteFileSize),
-      _relativePathString(relativePath),
+      _remoteDBPath(remoteDBPath),
+      _localDBPath(localDBPath),
       _queryStage("query", this, &BackupFileCloner::queryStage),
       _fsWorkTaskRunner(dbPool),
       _scheduleFsWorkFn([this](executor::TaskExecutor::CallbackFn work) {
@@ -80,8 +81,8 @@ BackupFileCloner::BackupFileCloner(const UUID& backupId,
                      kProgressMeterCheckInterval,
                      "bytes copied",
                      str::stream() << _remoteFileName << " Backup file clone progress") {
-    _stats.filePath = _relativePathString;
-    _stats.fileSize = _remoteFileSize;
+    _stats.filePath = fs::relative(_remoteFileName, _remoteDBPath);
+    _stats.fileSize = remoteFileSize;
 }
 
 BaseCloner::ClonerStages BackupFileCloner::getStages() {
@@ -93,39 +94,40 @@ void BackupFileCloner::preStage() {
     _stats.start = getSharedData()->getClock()->now();
 
     // Construct local path name from the relative path and the temp dbpath.
-    boost::filesystem::path relativePath(_relativePathString);
-    uassert(6113300,
-            str::stream() << "Path " << _relativePathString << " should be a relative path",
+    fs::path relativePath(_stats.filePath);
+    uassert(7003300,
+            str::stream() << "Path " << _stats.filePath << " should be a relative path",
             relativePath.is_relative());
 
-    boost::filesystem::path syncTargetTempDBPath =
-        boost::filesystem::path(storageGlobalParams.dbpath) / kSyncTargetTempDBPath.toString();
-    _localFilePath = syncTargetTempDBPath;
+    _localFilePath = _localDBPath;
 
     _localFilePath /= relativePath;
     _localFilePath = _localFilePath.lexically_normal();
-    uassert(6113301,
-            str::stream() << "Path " << _relativePathString
+    uassert(7003301,
+            str::stream() << "Path " << _stats.filePath
                           << " must not escape its parent directory.",
             StringData(_localFilePath.generic_string())
-                .startsWith(syncTargetTempDBPath.generic_string()));
+                .startsWith(_localDBPath.generic_string()));
 
     // Create and open files and any parent directories.
-    if (boost::filesystem::exists(_localFilePath)) {
+    if (fs::exists(_localFilePath)) {
         LOGV2(7000110,
               "Local file exists at start of BackupFileCloner; truncating.",
               "localFilePath"_attr = _localFilePath.string());
     } else {
         auto localFileDir = _localFilePath.parent_path();
-        boost::system::error_code ec;
-        boost::filesystem::create_directories(localFileDir, ec);
-        uassert(6113303,
-                str::stream() << "Failed to create directory " << localFileDir.string() << " Error "
+        std::error_code ec;
+        fs::create_directories(localFileDir, ec);
+        uassert(7003303,
+                str::stream() << "Failed to create directory "
+                              << localFileDir.string() << " Error "
                               << ec.message(),
                 !ec);
     }
-    _localFile.open(_localFilePath.string(),
-                    std::ios_base::out | std::ios_base::binary | std::ios_base::trunc);
+    _localFile.open(
+        _localFilePath.string(),
+        std::ios_base::out | std::ios_base::binary | std::ios_base::trunc
+    );
     uassert(ErrorCodes::FileOpenFailed,
             str::stream() << "Failed to open file " << _localFilePath.string(),
             !_localFile.fail());
@@ -146,7 +148,7 @@ BaseCloner::AfterStageBehavior BackupFileCloner::queryStage() {
     runQuery();
     waitForFilesystemWorkToComplete();
     uassert(
-        6113304,
+        7003304,
         str::stream()
             << "Received entire file, but did not get end of file marker. File may be incomplete "
             << _localFilePath.string(),
@@ -273,7 +275,7 @@ void BackupFileCloner::writeDataToFilesystemCallback(
                           "remoteFile"_attr = _remoteFileName);
         }
         for (const auto& doc : _dataToWrite) {
-            uassert(6113311,
+            uassert(7003311,
                     str::stream() << "Saw multiple end-of-file-markers in file " << _remoteFileName,
                     !_sawEof);
             // Received file data should always be in sync with the stream and where we think
@@ -282,7 +284,7 @@ void BackupFileCloner::writeDataToFilesystemCallback(
             invariant(byteOffset == _localFile.tellp());
             invariant(byteOffset == _fileOffset);
             const auto& dataElem = doc["data"];
-            uassert(6113312,
+            uassert(7003312,
                     str::stream() << "Expected file data to be type BinDataGeneral. " << doc,
                     dataElem.type() == BinData && dataElem.binDataType() == BinDataGeneral);
             int dataLength;

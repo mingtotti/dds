@@ -30,11 +30,27 @@
 #pragma once
 
 #include "mongo/bson/timestamp.h"
+#include "mongo/db/cursor_id.h"
 #include "mongo/db/repl/backup_file_cloner.h"
 #include <queue>
 
 namespace mongo {
 namespace repl {
+
+struct BackupCursorInfo {
+    BackupCursorInfo() = default;
+    BackupCursorInfo(CursorId cursorId,
+                     NamespaceString nss,
+                     UUID backupId)
+        : cursorId(cursorId),
+          nss(std::move(nss)),
+          backupId(backupId) {}
+
+    CursorId cursorId = 0;
+    NamespaceString nss;
+    boost::optional<UUID> backupId;
+};
+
 /**
  * Holder of state for file copy based initial sync (FileCopyBasedInitialSyncer).
  */
@@ -69,13 +85,31 @@ struct FileCopyBasedInitialSyncState {
         }
     }
 
+    const UUID& getBackupId() const {
+        invariant(backupCursorInfo && backupCursorInfo->backupId);
+        return backupCursorInfo->backupId.get();
+    }
+
+    const NamespaceString& getBackupNSS() const {
+        invariant(backupCursorInfo);
+        return backupCursorInfo->nss;
+    }
+
+    const CursorId& getBackupCursorId() {
+        invariant(backupCursorInfo);
+        return backupCursorInfo->cursorId;
+    }
+
+    std::unique_ptr<BackupCursorInfo> backupCursorInfo;
     std::queue<BackupFileCloner::FileMetadata> waitingList;
-    std::unique_ptr<BackupFileCloner> currentCloner;
+    std::shared_ptr<BackupFileCloner> currentCloner;
     size_t currentIndex = 0;
     std::vector<BackupFileCloner::Stats> finishedStats;
     std::string remoteDBPath;
     long long initialBackupDataSize = 0;
+    int cycles = 0;
     OpTime previousOplogEnd;
+    OpTime expectingOplogEnd;
     OpTime currentOplogEnd;
     Timer timer;
 };

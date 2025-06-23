@@ -38,33 +38,53 @@
 namespace mongo {
 namespace repl {
 
-constexpr auto kSyncTargetTempDBPath = ".initialsync"_sd;
-constexpr auto kDummyPath = ".dummy"_sd;
-
 class InitialSyncFileMover {
 public:
     InitialSyncFileMover(std::filesystem::path originDBPath);
-    void addFilesToDelete(std::vector<std::string>) noexcept;
+    void addFilesToDelete(std::vector<std::string>&&) noexcept;
     void completeCrashRecovery();
-    std::filesystem::path getOriginDBPath() const;
     void deleteOldStorageFiles() const;
-    void moveFiles(const std::vector<std::string> &files) const;
+    void moveFiles(const std::vector<std::string>& files) const;
     void writeDeleteMarker() const;
     std::vector<std::string> writeMoveMarker() const;
     std::vector<std::string> readDeleteMarker() const;
     std::vector<std::string> readMoveMarker() const;
     void removeTheDeleteMarker() const;
-    void removeTheMoveMarkerAndSyncDir() const;
+    void removeTheMoveMarker() const;
+    void removeSyncDir() const;
+    const std::filesystem::path& prepareSyncDBPath() const;
+    const std::filesystem::path& prepareDummyDBPath() const;
 
+    const std::filesystem::path& getOriginDBPath() const {
+        return _originDBPath;
+    }
+
+    const std::filesystem::path& getSyncDBPath() const {
+        return _syncDBPath;
+    }
+
+    const std::filesystem::path& getDummyDBPath() const {
+        return _dummyDBPath;
+    }
 
 private:
     bool _initialsyncDirExists() const;
     bool _deleteMarkerExists() const;
     bool _moveMarkerExists() const;
 
+    static constexpr StringData kSyncTargetTempDBPath = ".initialsync"_sd;
+    static constexpr StringData kDummyPath = ".dummy"_sd;
+
+    static constexpr StringData kDeleteMarkerFilename = "INITIAL_SYNC_FILES_TO_DELETE"_sd;
+    static constexpr StringData kMoveMarkerFilename = "INITIAL_SYNC_MOVING_FILES"_sd;
+
     std::filesystem::path _originDBPath;
     std::filesystem::path _syncDBPath;
     std::filesystem::path _dummyDBPath;
+    std::filesystem::path _deleteMarkerPath;
+    std::filesystem::path _tempDeleteMarkerPath;
+    std::filesystem::path _moveMarkerPath;
+    std::filesystem::path _tempMoveMarkerPath;
     std::vector<std::string> _filesToDelete;
 };
 }  // namespace repl

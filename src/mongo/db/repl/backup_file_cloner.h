@@ -34,6 +34,8 @@
 #include "mongo/db/repl/task_runner.h"
 #include "mongo/util/progress_meter.h"
 
+#include <filesystem>
+
 namespace mongo {
 namespace repl {
 class BackupFileCloner : public InitialSyncBaseCloner {
@@ -76,7 +78,8 @@ public:
     BackupFileCloner(const UUID& backupId,
                      const std::string& remoteFileName,
                      size_t remoteFileSize,
-                     const std::string& relativePath,
+                     const std::filesystem::path& remoteDBPath,
+                     const std::filesystem::path& localDBPath,
                      InitialSyncSharedData* sharedData,
                      const HostAndPort& source,
                      DBClientConnection* client,
@@ -99,7 +102,7 @@ public:
     }
 
     const size_t &getRemoteFileSize() const{
-        return _remoteFileSize;
+        return _stats.fileSize;
     }
 
 protected:
@@ -193,9 +196,9 @@ private:
     // (X)  Access only allowed from the main flow of control called from run() or constructor.
     const UUID _backupId;                    // (R)
     const std::string _remoteFileName;       // (R)
-    size_t _remoteFileSize;                  // (R)
-    const std::string _relativePathString;   // (R)
-    boost::filesystem::path _localFilePath;  // (X)
+    std::filesystem::path _remoteDBPath;   // (R)
+    std::filesystem::path _localDBPath;    // (R)
+    std::filesystem::path _localFilePath;  // (X)
 
     BackupFileClonerQueryStage _queryStage;  // (R)
 

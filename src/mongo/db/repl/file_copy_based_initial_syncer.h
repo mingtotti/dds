@@ -66,6 +66,7 @@ public:
 
 private:
     void _cancelRemainingWork_inlock();
+    void _shutdownFetcher_inlock(std::unique_ptr<Fetcher>& fetcher);
 
     /**
      * Callback to start a single initial sync attempt.
@@ -87,21 +88,33 @@ private:
     /**
      * Callback to syncing files from sync source
      */
-    void _syncingFilesCallback(const executor::TaskExecutor::CallbackArgs& callbackArgs,
-                               std::shared_ptr<OnCompletionGuard> onCompletionGuard) noexcept;
+    void _prepareSyncingFilesCallback(const executor::TaskExecutor::CallbackArgs& callbackArgs,
+                                      std::shared_ptr<OnCompletionGuard> onCompletionGuard) noexcept;
+
+    /**
+     * Callback to fetch backup cursor from sync source
+     */
+    void _fetchBackupCursorCallback(const executor::TaskExecutor::CallbackArgs& callbackArgs,
+                                    std::shared_ptr<OnCompletionGuard> onCompletionGuard) noexcept;
+
+    /**
+     * Callback to fetch backup extend cursor from sync source
+     */
+    void _fetchBackupExtendCursorCallback(const executor::TaskExecutor::CallbackArgs& callbackArgs,
+                                          OpTime targetOpTime,
+                                          std::shared_ptr<OnCompletionGuard> onCompletionGuard) noexcept;
+
+    /**
+     * Callback to clone file from sync source
+     */
+    void _cloneFileCallback(const executor::TaskExecutor::CallbackArgs& callbackArgs,
+                            std::shared_ptr<OnCompletionGuard> onCompletionGuard) noexcept;
 
     /**
      * Callback to start to delete old storage files
      */
     void _movingPhaseCallback(const executor::TaskExecutor::CallbackArgs& callbackArgs,
                               std::shared_ptr<OnCompletionGuard> onCompletionGuard) noexcept;
-
-    /**
-     * Callback to keep $backupCursor open.
-     */
-    void _keepCursorOpenCallback(const executor::TaskExecutor::CallbackArgs& callbackArgs,
-                                 std::unique_ptr<DBClientCursor> cursor,
-                                 std::shared_ptr<OnCompletionGuard> onCompletionGuard) noexcept;
 
     /**
      * Reports result of current initial sync attempt. May schedule another initial sync attempt
@@ -132,25 +145,11 @@ private:
     // must called without _mutex
     StatusWith<HostAndPort> _selectAndValidateSyncSource();
 
-    Status _startSyncingFiles(std::shared_ptr<OnCompletionGuard> onCompletionGuard);
-
-    StatusWith<OpTime> _getSyncSourceLastAppliedOpTime();
-
-    StatusWith<OpTime> _cloneFromSyncSourceCursor(
-        std::shared_ptr<OnCompletionGuard> onCompletionGuard);
-
-    StatusWith<OpTime> _cloneFromSyncSourceCursorExtend(
-        OpTime targetOpTime, std::shared_ptr<OnCompletionGuard> onCompletionGuard);
-
-    Status _cloneFiles(
-        stdx::unique_lock<Latch>& lock,
-        std::shared_ptr<OnCompletionGuard>& onCompletionGuard
-    );
+    StatusWith<OpTime> _getSyncSourceLastOpTime(std::unique_lock<Latch>& lock);
 
     Status _getListOfOldFilesToBeDeleted(WithLock);
 
-    Status _prepareStorageDirectoriesForMovingPhase(
-        std::unique_lock<Latch>& lock, std::shared_ptr<OnCompletionGuard> onCompletionGuard);
+    Status _prepareMovingPhase_inlock(std::unique_lock<Latch>& lock);
 
     Status _cleanUpLocalCollectionsAfterSync(OperationContext* opCtx, const BSONObj& replSetConfig);
 
@@ -159,6 +158,14 @@ private:
     StatusWith<OpTimeAndWallTime> _updateLastAppliedOpTime();
 
     void _startMovingFiles(std::unique_lock<Latch>& lock);
+
+    StatusWith<std::unique_ptr<DBClientConnection>> _createConnection_inlock(WithLock, StringData name);
+
+    Status _prepareSyncingFiles_inlock(WithLock);
+    Status _detectCursorTimeout_inlock(WithLock);
+
+    void _scheduleKeepBackupCursorAlive_inlock(WithLock);
+    void _killBackupCursor_inlock();
 
     //
     // All member variables are labeled with one of the following codes indicating the
@@ -180,11 +187,13 @@ private:
     // Handle to currently scheduled _syncingFilesCallback() task.
     executor::TaskExecutor::CallbackHandle _syncingFilesHandle;  // (M)
 
+    executor::TaskExecutor::CallbackHandle _fetchBackupCursorHandle;  // (M)
+    executor::TaskExecutor::CallbackHandle _fetchBackupExtendCursorHandle;  // (M)
+
     // Handle to currently scheduled _movingPhaseCallback() task.
     executor::TaskExecutor::CallbackHandle _movingPhaseHandle;  // (M)
 
-    // Handle to currently scheduled _keepCursorOpenCallback() task.
-    executor::TaskExecutor::CallbackHandle _keepCursorOpenHandle;  // (M)
+    executor::TaskExecutor::CallbackHandle _cloneFileHandle;  // (M)
 
     // The operation, if any, currently being retried because of a network error.
     InitialSyncSharedData::RetryableOperation _retryingOperation;  // (M)
@@ -194,17 +203,21 @@ private:
     // Data shared by cloners and syncer.  Follow InitialSyncSharedData synchronization rules.
     std::unique_ptr<InitialSyncSharedData> _sharedData;  // (S)
 
-    std::optional<UUID> _backupId;  // (M)
+    std::unique_ptr<Fetcher> _backupCursorFetcher; // (M)
+    std::unique_ptr<Fetcher> _backupCursorExtendFetcher; // (M)
 
+    CancellationSource _backupCursorKeepAliveCancellation; // (X)
+    boost::optional<SemiFuture<void>> _backupCursorKeepAliveFuture; // (M)
+    // Interval to keep backup cursor alive
+    Milliseconds _keepBackupCursorAliveIntervalMS; // (M)
+
+    // File mover after clone from remote
     InitialSyncFileMover _mover;  // (X)
 
     // The initial sync attempt has been canceled
     bool _attemptCanceled = false;  // (X)
 
     BSONObj _completedProgress; // (M)
-
-    // interval to keep backup cursor alive
-    Milliseconds _cursorKeepAliveIntervalMS; // (M)
 };
 }  // namespace repl
 }  // namespace mongo
