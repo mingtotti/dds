@@ -724,10 +724,7 @@ write_ops::FindAndModifyCommandReply CmdFindAndModify::Invocation::typedRun(
                     }
 
                     if (!write_ops_exec::shouldRetryDuplicateKeyException(
-                            opCtx,
-                            parsedUpdate,
-                            *ex.extraInfo<DuplicateKeyErrorInfo>(),
-                            retryAttempts)) {
+                            parsedUpdate, *ex.extraInfo<DuplicateKeyErrorInfo>(), retryAttempts)) {
                         throw;
                     }
 
