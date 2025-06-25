@@ -396,7 +396,6 @@ last-continuous:
   - test_file: jstests/core/upsert_duplicate_key_retry_collation.js
     ticket: SERVER-84089
   - test_file: jstests/core/elem_match_index_diff_types.js
-    ticket: SERVER-92806
   - test_file: jstests/sharding/sharded_data_distribution.js
     ticket: SERVER-88400
   - test_file: jstests/core/query/json_schema_validate_empty_path.js
@@ -798,18 +797,16 @@ last-lts:
     ticket: SERVER-72703
   - test_file: jstests/core/query/bittest.js
     ticket: SERVER-86419
+  - test_file: jstests/core/command_let_variables_expressions.js
+    ticket: SERVER-89268
   - test_file: jstests/core/query/internal_strip_invalid_assignment.js
     ticket: SERVER-82717
   - test_file: jstests/core/timeseries/timeseries_project.js
     ticket: SERVER-87987
-  - test_file: jstests/core/command_let_variables_expressions.js
-    ticket: SERVER-89268
   - test_file: jstests/sharding/swallow_unnecessary_uuid_mismatch_error.js
     ticket: SERVER-79049
   - test_file: jstests/noPassthrough/server_status_metrics_retryable_writes.js
     ticket: SERVER-86253
-  - test_file: jstests/replsets/log_wt_stats_during_secondary_oplog_application.js
-    ticket: SERVER-78509
   - test_file: jstests/replsets/reconstruct_prepared_transactions_initial_sync.js
     ticket: SERVER-89618
   - test_file: jstests/core/timeseries/timeseries_geonear_lookup.js
