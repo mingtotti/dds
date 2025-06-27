@@ -61,7 +61,7 @@
    );
    let attempts = res.initialSyncStatus.initialSyncAttempts;
    assert.eq( 2, attempts.length, attempts );
-   assert.eq( "Location50886: The existing backup cursor must be closed before $backupCursor can succeed.", attempts[0].status );
+   assert.eq( "InvalidSyncSource: The existing backup cursor must be closed before $backupCursor can succeed.", attempts[0].status );
    assert.eq( primary.name, attempts[0].syncSource );
    assert.eq( "OK", attempts[1].status );
    assert.eq( secondary.name, attempts[1].syncSource );
