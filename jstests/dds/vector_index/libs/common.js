@@ -792,7 +792,29 @@ function _test_score(
             break;
         }
     }
-    assert(found, collname + " not found");
+    if (!found) {
+        var res = coll.aggregate([
+            {
+                $vectorSearch: {
+                    queryVector: vec,
+                    path: "a",
+                    index: "a",
+                    exact: true,
+                    limit: 10,
+                    filter: {_id: 5000}
+                }
+            },
+            {
+                $project: {
+                    _id: 1,
+                    score: {$meta: "vectorSearchScore"}
+                }
+            }
+        ])
+        var arr = res.toArray()
+        assert(arr.length == 1, collname + " length " + arr.length);
+        assert(found, collname + " not found record with {_id: 5000} in search result, score: " + arr[0].score);
+    }
 }
 
 function test_score(
