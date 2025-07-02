@@ -399,6 +399,12 @@ last-continuous:
     ticket: SERVER-92806
   - test_file: jstests/sharding/sharded_data_distribution.js
     ticket: SERVER-88400
+  - test_file: jstests/core/query/json_schema_validate_empty_path.js
+    ticket: SERVER-97254
+  - test_file: jstests/replsets/auth_coordinateCommitTransaction.js
+    ticket: SERVER-103618
+  - test_file: jstests/sharding/catalog_cache_refresh_with_persisted_collection_cache_corrupted.js
+    ticket: SERVER-95807
   suites: null
 last-lts:
   all:
@@ -846,4 +852,10 @@ last-lts:
     ticket: SERVER-92806
   - test_file: jstests/sharding/sharded_data_distribution.js
     ticket: SERVER-88400
+  - test_file: jstests/core/query/json_schema_validate_empty_path.js
+    ticket: SERVER-97254
+  - test_file: jstests/replsets/auth_coordinateCommitTransaction.js
+    ticket: SERVER-103618
+  - test_file: jstests/sharding/catalog_cache_refresh_with_persisted_collection_cache_corrupted.js
+    ticket: SERVER-95807
   suites: null
