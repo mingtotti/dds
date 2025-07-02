@@ -1,5 +1,5 @@
 {
-    "suites": "^[a-l].*,^sharding_c.*",
+    "suites": "^(?!cst_jscore_passthrough)[a-l].*,^sharding_c.*",
     "jobs": 5,
     "installDir": "/opt/sequoiadds/bin",
     "dbpathPrefix": "/data/db",

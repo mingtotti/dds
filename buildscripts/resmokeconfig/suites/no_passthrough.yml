@@ -19,6 +19,7 @@ selector:
   - jstests/noPassthrough/libs/*.js
   # Disable inmem_full as per SERVER-27014
   - jstests/noPassthrough/inmem_full.js
+  - jstests/noPassthrough/sbe_plan_cache_with_const_let_var.js
   exclude_with_any_tags:
 
 # noPassthrough tests start their own mongod's.

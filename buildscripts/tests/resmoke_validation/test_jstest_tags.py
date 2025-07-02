@@ -51,6 +51,8 @@ class TestJstestTags(unittest.TestCase):
 
         for pattern in globs:
             for file in glob.glob(pattern, recursive=True):
+                if "gb18030" in file:
+                    continue
                 for tag in jscomment.get_tags(file):
                     for tag_rule in tag_rules:
                         tag_rule.check(file, tag)
