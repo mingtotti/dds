@@ -1496,6 +1496,9 @@ Status FileCopyBasedInitialSyncer::_detectCursorTimeout_inlock(WithLock) {
 }
 
 void FileCopyBasedInitialSyncer::_scheduleKeepBackupCursorAlive_inlock(WithLock) {
+    LOGV2_DEBUG(7003430,
+                2,
+                "Schedule keep backup cursor alive task");
     executor::RemoteCommandRequest getMoreRequest(
         _syncSource,
         _initialSyncState->getBackupNSS().db().toString(),
@@ -1505,6 +1508,9 @@ void FileCopyBasedInitialSyncer::_scheduleKeepBackupCursorAlive_inlock(WithLock)
     getMoreRequest.fireAndForgetMode = executor::RemoteCommandRequest::FireAndForgetMode::kOn;
     _backupCursorKeepAliveFuture = AsyncTry(
         [executor = **_attemptExec, getMoreRequest, cancellationSource = _backupCursorKeepAliveCancellation] {
+            LOGV2_DEBUG(7003431,
+                        2,
+                        "Schedule get more coomand to keep backup cursor alive");
             return executor->scheduleRemoteCommand(std::move(getMoreRequest),
                                                    cancellationSource.token());
         })
