@@ -52,7 +52,7 @@ InitialSyncFileMover::InitialSyncFileMover(fs::path originDBPath)
       _moveMarkerPath(_originDBPath / kMoveMarkerFilename.toString()),
       _tempMoveMarkerPath(_moveMarkerPath) {
     _tempDeleteMarkerPath.replace_extension("tmp");
-    _tempMoveMarkerPath.replace_filename("tmp");
+    _tempMoveMarkerPath.replace_extension("tmp");
 }
 
 inline namespace mover {

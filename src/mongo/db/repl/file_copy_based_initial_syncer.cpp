@@ -880,6 +880,9 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
 
             *fetchStatus = Status::OK();
             if (!getMoreBob || data.documents.empty()) {
+                LOGV2_DEBUG(7008417,
+                            1,
+                            "Backup cursor ended");
                 // Exit fetcher but keep the backupCursor alive to prevent WT on sync source
                 // from modifying file bytes. backupCursor can be closed after all files are
                 // copied
@@ -929,10 +932,14 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
             stdx::unique_lock<Latch> lock(_mutex);
             if (!*fetchStatus) {
                 // the callback was never invoked
-                uasserted(7008411, "Internal error running cursor callback in command");
+                uasserted(7008413, "Internal error running cursor callback in command");
             }
             auto status = fetchStatus->get();
             if (!status.isOK()) {
+                LOGV2_DEBUG(7008419,
+                            1,
+                            "Backup cursor fetch error",
+                            "status"_attr = status);
                 onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, status);
                 return;
             }
@@ -1036,6 +1043,9 @@ void FileCopyBasedInitialSyncer::_fetchBackupExtendCursorCallback(
 
             *fetchStatus = Status::OK();
             if (!getMoreBob || data.documents.empty()) {
+                LOGV2_DEBUG(7008418,
+                            1,
+                            "Backup extend cursor ended");
                 return;
             }
 
@@ -1085,6 +1095,10 @@ void FileCopyBasedInitialSyncer::_fetchBackupExtendCursorCallback(
             }
             auto status = fetchStatus->get();
             if (!status.isOK()) {
+                LOGV2_DEBUG(7008420,
+                            1,
+                            "Backup extend cursor fetch error",
+                            "status"_attr = status);
                 onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, status);
                 return;
             }
