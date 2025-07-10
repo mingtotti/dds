@@ -38,7 +38,6 @@
 #include "mongo/db/namespace_string.h"
 #include "mongo/db/index_builds_coordinator.h"
 #include "mongo/db/pipeline/aggregation_request_helper.h"
-#include "mongo/db/repl/file_copy_based_sync_source_resolver.h"
 #include "mongo/db/repl/initial_syncer_common_stats.h"
 #include "mongo/db/repl/initial_syncer_factory.h"
 #include "mongo/db/repl/optime.h"
@@ -93,7 +92,8 @@ MONGO_FAIL_POINT_DEFINE(fCBISHangBeforeMovingTheNewFiles);
 // Only move marker exists
 MONGO_FAIL_POINT_DEFINE(fCBISHangAfterMovingTheNewFiles);
 
-MONGO_FAIL_POINT_DEFINE(fCBISSkipDetectCursorTimeout);
+MONGO_FAIL_POINT_DEFINE(fCBISHangAfterBackupCursor);
+MONGO_FAIL_POINT_DEFINE(fCBISHangDuringBackupCursor);
 
 constexpr int kBackupCursorDenylistSeconds = 60;
 constexpr int kBackupCursorFileFetcherRetryAttempts = 10;
@@ -231,6 +231,7 @@ Status FileCopyBasedInitialSyncer::startup(OperationContext* opCtx,
 }
 
 void FileCopyBasedInitialSyncer::_cancelRemainingWork_inlock() {
+    LOGV2_DEBUG(7008424, 1, "Start cancel remaining works");
     _killBackupCursor_inlock();
     _cancelHandle_inlock(_startInitialSyncAttemptHandle);
     _cancelHandle_inlock(_chooseSyncSourceHandle);
@@ -255,6 +256,7 @@ void FileCopyBasedInitialSyncer::_cancelRemainingWork_inlock() {
     (*_attemptExec)->shutdown();
     (*_clonerAttemptExec)->shutdown();
     _attemptCanceled = true;
+    LOGV2_DEBUG(7008424, 1, "End cancel remaining works");
 }
 
 void FileCopyBasedInitialSyncer::_shutdownFetcher_inlock(std::unique_ptr<Fetcher>& fetcher) {
@@ -345,9 +347,7 @@ void FileCopyBasedInitialSyncer::_appendInitialSyncProgressMinimal_inlock(
 
     long long approxTotalDataSize = _initialSyncState->initialBackupDataSize;
     long long approxTotalBytesCopied = 0;
-    if (_initialSyncState) {
-        _initialSyncState->getApproxSizes(approxTotalBytesCopied);
-    }
+    _initialSyncState->getApproxSizes(approxTotalBytesCopied);
     bob->appendNumber("approxTotalDataSize", approxTotalDataSize);
     bob->appendNumber("approxTotalBytesCopied", approxTotalBytesCopied);
     if (approxTotalBytesCopied > 0) {
@@ -380,7 +380,8 @@ void FileCopyBasedInitialSyncer::_appendInitialSyncProgressMinimal_inlock(
     }
 }
 
-StatusWith<HostAndPort> FileCopyBasedInitialSyncer::_selectAndValidateSyncSource() {
+StatusWith<FileCopyBasedSyncSourceResolver::SyncSource>
+FileCopyBasedInitialSyncer::_selectAndValidateSyncSource() {
     FileCopyBasedSyncSourceResolver::Response response;
     FileCopyBasedSyncSourceResolver resolver(
         _exec.get(),
@@ -710,13 +711,13 @@ void FileCopyBasedInitialSyncer::_chooseSyncSourceCallback(
         return;
     }
 
-    auto syncSource = [&] {
+    auto syncSourceRes = [&] {
         WithoutLockGuard guard(lock);
         return _selectAndValidateSyncSource();
     } ();
-    if (!syncSource.isOK()) {
+    if (!syncSourceRes.isOK()) {
         if (chooseSyncSourceAttempt + 1 >= chooseSyncSourceMaxAttempts) {
-            onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, syncSource.getStatus());
+            onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, syncSourceRes.getStatus());
             return;
         }
 
@@ -727,7 +728,7 @@ void FileCopyBasedInitialSyncer::_chooseSyncSourceCallback(
                     "{syncSourceRetryWait} at {retryTime}. Attempt {chooseSyncSourceAttempt} of "
                     "{numInitialSyncConnectAttempts}",
                     "Error getting sync source. Waiting to retry",
-                    "error"_attr = syncSource.getStatus(),
+                    "error"_attr = syncSourceRes.getStatus(),
                     "syncSourceRetryWait"_attr = _opts.syncSourceRetryWait,
                     "retryTime"_attr = when.toString(),
                     "chooseSyncSourceAttempt"_attr = (chooseSyncSourceAttempt + 1),
@@ -748,7 +749,17 @@ void FileCopyBasedInitialSyncer::_chooseSyncSourceCallback(
         }
         return;
     }
-    _syncSource = syncSource.getValue();
+    auto syncSource = syncSourceRes.getValue();
+    _syncSource = syncSource.address;
+    _keepBackupCursorAliveIntervalMS = syncSource.cursorTimeoutMillis / 2;
+    if (_keepBackupCursorAliveIntervalMS < Milliseconds(1000)) {
+        _keepBackupCursorAliveIntervalMS = Milliseconds(1000);
+    }
+    LOGV2_DEBUG(7000700,
+                1,
+                "Estimated backup cursor keep alive timeout",
+                "source"_attr = _syncSource,
+                "cursorKeepAliveIntervalMS"_attr = _keepBackupCursorAliveIntervalMS);
 
     status = _scheduleWorkAndSaveHandle_inlock(
         [=](const executor::TaskExecutor::CallbackArgs& args) {
@@ -818,7 +829,8 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
     } ();
 
     auto fetchStatus = std::make_shared<boost::optional<Status>>();
-    const auto fetcherCallback = [this, fetchStatus] (
+    auto backupInfo = std::make_shared<BackupInfo>();
+    const auto fetcherCallback = [this, fetchStatus, backupInfo] (
         const Fetcher::QueryResponseStatus& dataStatus,
         Fetcher::NextAction* nextAction,
         BSONObjBuilder* getMoreBob
@@ -827,12 +839,11 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
             uassertStatusOK(dataStatus);
 
             if (MONGO_unlikely(fCBISHangAfterOpeningBackupCursor.shouldFail())) {
-                if (_initialSyncState->cycles == 0 && _initialSyncState->waitingList.empty()) {
+                if (backupInfo->fileList.empty()) {
                     LOGV2(7000012,
                           "initial sync - fCBISHangAfterOpeningBackupCursor fail point "
                           "enabled. Blocking until fail point is disabled.");
-                    while (MONGO_unlikely(fCBISHangAfterOpeningBackupCursor.shouldFail()) &&
-                        !_isShuttingDown()) {
+                    while (MONGO_unlikely(fCBISHangAfterOpeningBackupCursor.shouldFail()) && !_isShuttingDown_unsafe()) {
                         mongo::sleepsecs(1);
                     }
                 }
@@ -840,6 +851,14 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
 
             const auto& data = dataStatus.getValue();
             for (const BSONObj& doc : data.documents) {
+                if (MONGO_unlikely(fCBISHangDuringBackupCursor.shouldFail())) {
+                    LOGV2(7008422,
+                          "initial sync - fCBISHangAfterBackupCursor fail point "
+                          "enabled. Blocking until fail point is disabled.");
+                    while (MONGO_unlikely(fCBISHangDuringBackupCursor.shouldFail()) && !_isShuttingDown_unsafe()) {
+                        mongo::sleepsecs(1);
+                    }
+                }
                 if (doc["metadata"]) {
                     // First batch must contain the metadata.
                     const auto& metadata = doc["metadata"].Obj();
@@ -852,17 +871,11 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
                                 "backupCursorId"_attr = data.cursorId,
                                 "backupCursorCollection"_attr = data.nss);
 
-                    stdx::unique_lock<Latch> lock(_mutex);
-                    _initialSyncState->backupCursorInfo =
-                        std::make_unique<BackupCursorInfo>(
-                            data.cursorId,
-                            data.nss,
-                            UUID(uassertStatusOK(UUID::parse(metadata["backupId"])))
-                        );
-                    _initialSyncState->remoteDBPath = metadata.getField("dbpath").String();
-                    _initialSyncState->expectingOplogEnd = OpTime::parse(metadata.getObjectField("oplogEnd"));
-                    _initialSyncState->previousOplogEnd = _initialSyncState->expectingOplogEnd;
-                    _initialSyncState->waitingList = std::queue<BackupFileCloner::FileMetadata>();
+                    backupInfo->cursorId = data.cursorId;
+                    backupInfo->nss = data.nss;
+                    backupInfo->backupId = UUID(uassertStatusOK(UUID::parse(metadata["backupId"])));
+                    backupInfo->remoteDBPath = metadata.getField("dbpath").String();
+                    backupInfo->oplogEnd = OpTime::parse(metadata.getObjectField("oplogEnd"));
                 } else {
                     BackupFileCloner::FileMetadata metadata;
                     metadata.remoteFilename = doc.getField("filename").String();
@@ -872,9 +885,7 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
                                 "Backup cursor entry",
                                 "filename"_attr = metadata.remoteFilename,
                                 "fileSize"_attr = metadata.fileSize);
-                    stdx::unique_lock<Latch> lock(_mutex);
-                    _initialSyncState->initialBackupDataSize += metadata.fileSize;
-                    _initialSyncState->waitingList.push(std::move(metadata));
+                    backupInfo->fileList.push_back(std::move(metadata));
                 }
             }
 
@@ -883,6 +894,16 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
                 LOGV2_DEBUG(7008417,
                             1,
                             "Backup cursor ended");
+
+                if (MONGO_unlikely(fCBISHangAfterBackupCursor.shouldFail())) {
+                    LOGV2(7008421,
+                          "initial sync - fCBISHangAfterBackupCursor fail point "
+                          "enabled. Blocking until fail point is disabled.");
+                    while (MONGO_unlikely(fCBISHangAfterBackupCursor.shouldFail()) && !_isShuttingDown_unsafe()) {
+                        mongo::sleepsecs(1);
+                    }
+                }
+
                 // Exit fetcher but keep the backupCursor alive to prevent WT on sync source
                 // from modifying file bytes. backupCursor can be closed after all files are
                 // copied
@@ -928,7 +949,7 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
 
     auto future = _backupCursorFetcher->onCompletion()
         .thenRunOn(**_attemptExec)
-        .then([this, fetchStatus, onCompletionGuard] {
+        .then([this, fetchStatus, backupInfo, onCompletionGuard] {
             stdx::unique_lock<Latch> lock(_mutex);
             if (!*fetchStatus) {
                 // the callback was never invoked
@@ -943,7 +964,26 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
                 onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, status);
                 return;
             }
+            if (_isShuttingDown_inlock()) {
+                LOGV2_DEBUG(7008423, 1, "Initial sync is shutting down");
+                status = Status(ErrorCodes::Interrupted, "Initial sync is shutting down");
+                onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, status);
+                return;
+            }
 
+            _initialSyncState->backupCursorInfo =
+                std::make_unique<BackupCursorInfo>(
+                    backupInfo->cursorId,
+                    backupInfo->nss,
+                    backupInfo->backupId
+                );
+            _initialSyncState->remoteDBPath = backupInfo->remoteDBPath;
+            _initialSyncState->expectingOplogEnd = backupInfo->oplogEnd;
+            _initialSyncState->previousOplogEnd = backupInfo->oplogEnd;
+            for (auto fileMetadata : backupInfo->fileList) {
+                _initialSyncState->initialBackupDataSize += fileMetadata.fileSize;
+                _initialSyncState->waitingList.push(fileMetadata);
+            }
             uassert(7008415,
                     "Internal error: no file names collected from sync source",
                     !_initialSyncState->waitingList.empty());
@@ -989,7 +1029,7 @@ void FileCopyBasedInitialSyncer::_fetchBackupExtendCursorCallback(
         LOGV2(7000016,
               "initial sync - fCBISHangBeforeExtendBackupCursor fail point "
               "enabled. Blocking until fail point is disabled.");
-        while (MONGO_unlikely(fCBISHangBeforeExtendBackupCursor.shouldFail()) && !_isShuttingDown()) {
+        while (MONGO_unlikely(fCBISHangBeforeExtendBackupCursor.shouldFail()) && !_isShuttingDown_inlock()) {
             mongo::sleepsecs(1);
         }
     }
@@ -1016,7 +1056,8 @@ void FileCopyBasedInitialSyncer::_fetchBackupExtendCursorCallback(
     } ();
 
     auto fetchStatus = std::make_shared<boost::optional<Status>>();
-    const auto fetcherCallback = [this, fetchStatus] (
+    auto fileList = std::make_shared<std::vector<BackupFileCloner::FileMetadata>>();
+    const auto fetcherCallback = [fetchStatus, fileList] (
         const Fetcher::QueryResponseStatus& dataStatus,
         Fetcher::NextAction* nextAction,
         BSONObjBuilder* getMoreBob
@@ -1036,9 +1077,7 @@ void FileCopyBasedInitialSyncer::_fetchBackupExtendCursorCallback(
                             "Backup extend cursor entry",
                             "filename"_attr = metadata.remoteFilename,
                             "fileSize"_attr = metadata.fileSize);
-                stdx::unique_lock<Latch> lock(_mutex);
-                _initialSyncState->initialBackupDataSize += metadata.fileSize;
-                _initialSyncState->waitingList.push(std::move(metadata));
+                fileList->push_back(std::move(metadata));
             }
 
             *fetchStatus = Status::OK();
@@ -1087,7 +1126,7 @@ void FileCopyBasedInitialSyncer::_fetchBackupExtendCursorCallback(
 
     auto future = _backupCursorExtendFetcher->onCompletion()
         .thenRunOn(**_attemptExec)
-        .then([this, fetchStatus, onCompletionGuard] {
+        .then([this, fetchStatus, fileList, onCompletionGuard] {
             stdx::unique_lock<Latch> lock(_mutex);
             if (!*fetchStatus) {
                 // the callback was never invoked
@@ -1103,6 +1142,10 @@ void FileCopyBasedInitialSyncer::_fetchBackupExtendCursorCallback(
                 return;
             }
 
+            for (auto fileMetadata : *fileList) {
+                _initialSyncState->initialBackupDataSize += fileMetadata.fileSize;
+                _initialSyncState->waitingList.push(fileMetadata);
+            }
             uassert(7008414,
                     "Internal error: no file names collected from sync source",
                     !_initialSyncState->waitingList.empty());
@@ -1458,54 +1501,6 @@ Status FileCopyBasedInitialSyncer::_prepareSyncingFiles_inlock(WithLock lock) {
         return connRes.getStatus();
     }
     _client = std::move(connRes.getValue());
-    auto status = _detectCursorTimeout_inlock(lock);
-    if (!status.isOK()) {
-        return status;
-    }
-    return Status::OK();
-}
-
-Status FileCopyBasedInitialSyncer::_detectCursorTimeout_inlock(WithLock) {
-    if (MONGO_unlikely(fCBISSkipDetectCursorTimeout.shouldFail())) {
-        LOGV2_INFO(7003322,
-                   "fCBISSkipDetectCursorTimeout is on, skip detect cursor timeout");
-        Milliseconds intervalMS = getDefaultCursorTimeoutMillis() / 2;
-        if (intervalMS < _keepBackupCursorAliveIntervalMS) {
-            _keepBackupCursorAliveIntervalMS = intervalMS;
-        }
-        return Status::OK();
-    }
-    try {
-        BSONObj info;
-        _client->runCommand(
-            "admin",
-            BSON("getParameter" << 1 << "cursorTimeoutMillis" << 1),
-            info
-        );
-        if (info.hasField("cursorTimeoutMillis")) {
-            long long timeoutValue = info.getField("cursorTimeoutMillis").Long();
-            if (timeoutValue > 2000) {
-                timeoutValue /= 2;
-            } else {
-                timeoutValue = 1000;
-            }
-            Milliseconds intervalMS(timeoutValue);
-            if (intervalMS < _keepBackupCursorAliveIntervalMS) {
-                _keepBackupCursorAliveIntervalMS = intervalMS;
-            }
-        }
-        LOGV2_DEBUG(7000700,
-                    1,
-                    "Estimated backup cursor keep alive timeout",
-                    "source"_attr = _syncSource,
-                    "cursorKeepAliveIntervalMS"_attr = _keepBackupCursorAliveIntervalMS);
-    } catch (DBException& e) {
-        _opts.syncSourceSelector->denylistSyncSource(
-            _syncSource,
-            (*_attemptExec)->now() + Seconds(kBackupCursorDenylistSeconds)
-        );
-        return e.toStatus();
-    }
     return Status::OK();
 }
 

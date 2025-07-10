@@ -32,6 +32,7 @@
 #include "mongo/base/error_codes.h"
 #include "mongo/db/repl/backup_file_cloner.h"
 #include "mongo/db/repl/file_copy_based_initial_sync_state.h"
+#include "mongo/db/repl/file_copy_based_sync_source_resolver.h"
 #include "mongo/db/repl/initial_sync_file_mover.h"
 #include "mongo/db/repl/initial_syncer_base.h"
 #include <optional>
@@ -143,7 +144,7 @@ private:
     void _appendInitialSyncProgressMinimal_inlock(BSONObjBuilder* bob) const;
 
     // must called without _mutex
-    StatusWith<HostAndPort> _selectAndValidateSyncSource();
+    StatusWith<FileCopyBasedSyncSourceResolver::SyncSource> _selectAndValidateSyncSource();
 
     StatusWith<OpTime> _getSyncSourceLastOpTime(std::unique_lock<Latch>& lock);
 
@@ -162,7 +163,6 @@ private:
     StatusWith<std::unique_ptr<DBClientConnection>> _createConnection_inlock(WithLock, StringData name);
 
     Status _prepareSyncingFiles_inlock(WithLock);
-    Status _detectCursorTimeout_inlock(WithLock);
 
     void _scheduleKeepBackupCursorAlive_inlock(WithLock);
     void _killBackupCursor_inlock();

@@ -134,6 +134,10 @@ bool InitialSyncerBase::_isShuttingDown_inlock() const {
     return State::kShuttingDown == _state;
 }
 
+bool InitialSyncerBase::_isShuttingDown_unsafe() const {
+    return State::kShuttingDown == _state;
+}
+
 Status InitialSyncerBase::_checkForShutdownAndConvertStatus_inlock(
     const executor::TaskExecutor::CallbackArgs& callbackArgs, const std::string& message) {
     return _checkForShutdownAndConvertStatus_inlock(callbackArgs.status, message);

@@ -41,7 +41,7 @@ struct BackupCursorInfo {
     BackupCursorInfo() = default;
     BackupCursorInfo(CursorId cursorId,
                      NamespaceString nss,
-                     UUID backupId)
+                     boost::optional<UUID> backupId)
         : cursorId(cursorId),
           nss(std::move(nss)),
           backupId(backupId) {}
@@ -49,6 +49,15 @@ struct BackupCursorInfo {
     CursorId cursorId = 0;
     NamespaceString nss;
     boost::optional<UUID> backupId;
+};
+
+struct BackupInfo {
+    CursorId cursorId = 0;
+    NamespaceString nss;
+    boost::optional<UUID> backupId;
+    std::vector<BackupFileCloner::FileMetadata> fileList;
+    std::string remoteDBPath;
+    OpTime oplogEnd;
 };
 
 /**
@@ -103,7 +112,6 @@ struct FileCopyBasedInitialSyncState {
     std::unique_ptr<BackupCursorInfo> backupCursorInfo;
     std::queue<BackupFileCloner::FileMetadata> waitingList;
     std::shared_ptr<BackupFileCloner> currentCloner;
-    size_t currentIndex = 0;
     std::vector<BackupFileCloner::Stats> finishedStats;
     std::string remoteDBPath;
     long long initialBackupDataSize = 0;

@@ -31,6 +31,7 @@
 
 #include "mongo/base/status.h"
 #include "mongo/base/status_with.h"
+#include "mongo/db/cursor_server_params.h"
 #include "mongo/db/repl/optime.h"
 #include "mongo/db/repl/replication_process.h"
 #include "mongo/db/repl/sync_source_selector.h"
@@ -45,15 +46,20 @@ namespace mongo {
 namespace repl {
 class FileCopyBasedSyncSourceResolver {
 public:
+    struct SyncSource {
+        HostAndPort address;
+        Milliseconds cursorTimeoutMillis = getDefaultCursorTimeoutMillis();
+    };
+
     struct Response {
         // Contains the new syncSource if syncSourceStatus is OK and the HostAndPort is not empty.
-        StatusWith<HostAndPort> syncSourceStatus = {ErrorCodes::BadValue, "status not populated"};
+        StatusWith<SyncSource> syncSourceStatus = {ErrorCodes::BadValue, "status not populated"};
 
         bool isOK() {
             return syncSourceStatus.isOK();
         }
 
-        HostAndPort getSyncSource() {
+        SyncSource getSyncSource() {
             invariant(syncSourceStatus.isOK());
             return syncSourceStatus.getValue();
         }
@@ -106,7 +112,7 @@ private:
     void _getParameterCommandCallback(
         HostAndPort candidate, const executor::TaskExecutor::RemoteCommandCallbackArgs& reply);
     void _getCmdLineOptsCommandCallback(
-        HostAndPort candidate, const executor::TaskExecutor::RemoteCommandCallbackArgs& reply);
+        SyncSource candidate, const executor::TaskExecutor::RemoteCommandCallbackArgs& reply);
 
     /**
      * Obtains new sync source candidate and schedules remote commands to check .
@@ -119,7 +125,7 @@ private:
      * Invokes completion callback and transitions state to State::kComplete.
      * Returns result.getStatus().
      */
-    Status _finishCallback(HostAndPort hostAndPort);
+    Status _finishCallback(SyncSource candidate);
     Status _finishCallback(Status status);
     Status _finishCallback(const Response& response);
 

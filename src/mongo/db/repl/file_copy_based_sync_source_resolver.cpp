@@ -48,11 +48,17 @@
 namespace mongo {
 namespace repl {
 
+namespace {
+
 constexpr Seconds kCommandTimeout(30);
 constexpr Seconds kCommandErrorDenylistDuration(10);
 constexpr Seconds kNotPrimaryAndSecondaryDenylistDuration(60);
 constexpr Seconds kWireVersionDenylistDuration(600);
 constexpr Seconds kDirectoryOrEncryptionDenylistDuration(600);
+
+MONGO_FAIL_POINT_DEFINE(fCBISSkipDetectCursorTimeout);
+
+}
 
 FileCopyBasedSyncSourceResolver::FileCopyBasedSyncSourceResolver(
     executor::TaskExecutor* taskExecutor,
@@ -228,8 +234,10 @@ void FileCopyBasedSyncSourceResolver::_helloCommandCallback(
     status = _scheduleCommand(candidate,
                               {candidate,
                                "admin",
-                               BSON("getParameter" << 1 << "storageGlobalParams.directoryperdb" << 1
-                                                   << "wiredTigerDirectoryForIndexes" << 1),
+                               BSON("getParameter" << 1 <<
+                                    "cursorTimeoutMillis" << 1 <<
+                                    "storageGlobalParams.directoryperdb" << 1 <<
+                                    "wiredTigerDirectoryForIndexes" << 1),
                                nullptr,
                                kCommandTimeout},
                               [=](const executor::TaskExecutor::RemoteCommandCallbackArgs& reply) {
@@ -250,11 +258,20 @@ void FileCopyBasedSyncSourceResolver::_getParameterCommandCallback(
 
     bool directoryperdb = false;
     bool directoryForIndexes = false;
+    Milliseconds cursorTimeoutMillis = getDefaultCursorTimeoutMillis();
     try {
         uassertStatusOK(reply.response.status);
-        uassertStatusOK(getStatusFromCommandResult(reply.response.data));
-        directoryperdb = reply.response.data["storageGlobalParams.directoryperdb"].booleanSafe();
-        directoryForIndexes = reply.response.data["wiredTigerDirectoryForIndexes"].booleanSafe();
+        BSONObj data = reply.response.data;
+        uassertStatusOK(getStatusFromCommandResult(data));
+        directoryperdb = data["storageGlobalParams.directoryperdb"].booleanSafe();
+        directoryForIndexes = data["wiredTigerDirectoryForIndexes"].booleanSafe();
+        if (MONGO_unlikely(fCBISSkipDetectCursorTimeout.shouldFail())) {
+            LOGV2_INFO(7003322,
+                       "fCBISSkipDetectCursorTimeout is on, skip detect cursor timeout");
+        } else if (data.hasField("cursorTimeoutMillis")) {
+            long long timeoutValue = data.getField("cursorTimeoutMillis").Long();
+            cursorTimeoutMillis = Milliseconds(timeoutValue);
+        }
     } catch (const DBException& ex) {
         const auto until = _taskExecutor->now() + kCommandErrorDenylistDuration;
         LOGV2(7000101,
@@ -286,7 +303,8 @@ void FileCopyBasedSyncSourceResolver::_getParameterCommandCallback(
         candidate,
         {candidate, "admin", BSON("getCmdLineOpts" << 1), nullptr, kCommandTimeout},
         [=](const executor::TaskExecutor::RemoteCommandCallbackArgs& reply) {
-            _getCmdLineOptsCommandCallback(candidate, reply);
+            SyncSource syncSource{candidate, cursorTimeoutMillis};
+            _getCmdLineOptsCommandCallback(syncSource, reply);
         });
     if (!status.isOK()) {
         _finishCallback(status).transitional_ignore();
@@ -295,7 +313,7 @@ void FileCopyBasedSyncSourceResolver::_getParameterCommandCallback(
 }
 
 void FileCopyBasedSyncSourceResolver::_getCmdLineOptsCommandCallback(
-    HostAndPort candidate, const executor::TaskExecutor::RemoteCommandCallbackArgs& reply) {
+    SyncSource candidate, const executor::TaskExecutor::RemoteCommandCallbackArgs& reply) {
     if (reply.response.status == ErrorCodes::CallbackCanceled) {
         _finishCallback(reply.response.status).transitional_ignore();
         return;
@@ -320,22 +338,22 @@ void FileCopyBasedSyncSourceResolver::_getCmdLineOptsCommandCallback(
               "Denylisting {candidate} due to error: '{error}' for {denylistDuration} "
               "until: {denylistUntil}",
               "Denylisting candidate due to error",
-              "candidate"_attr = candidate,
+              "candidate"_attr = candidate.address,
               "error"_attr = ex,
               "denylistDuration"_attr = kCommandErrorDenylistDuration,
               "denylistUntil"_attr = until);
-        _syncSourceSelector->denylistSyncSource(candidate, until);
+        _syncSourceSelector->denylistSyncSource(candidate.address, until);
         _chooseAndProbeNextSyncSource().transitional_ignore();
         return;
     }
 
     if (encryptionGlobalParams.enableEncryption != remoteEnableEncryption) {
         _syncSourceSelector->denylistSyncSource(
-            candidate, _taskExecutor->now() + kDirectoryOrEncryptionDenylistDuration);
+            candidate.address, _taskExecutor->now() + kDirectoryOrEncryptionDenylistDuration);
         _finishCallback(Status(ErrorCodes::InvalidSyncSource,
                                str::stream()
                                    << "Encryption is turned on differently between the candidate "
-                                   << candidate << " and the syncing node."))
+                                   << candidate.address << " and the syncing node."))
             .transitional_ignore();
         return;
     }
@@ -369,9 +387,9 @@ Status FileCopyBasedSyncSourceResolver::_chooseAndProbeNextSyncSource() {
     return status;
 }
 
-Status FileCopyBasedSyncSourceResolver::_finishCallback(HostAndPort hostAndPort) {
+Status FileCopyBasedSyncSourceResolver::_finishCallback(SyncSource candidate) {
     Response response;
-    response.syncSourceStatus = std::move(hostAndPort);
+    response.syncSourceStatus = std::move(candidate);
     return _finishCallback(response);
 }
 

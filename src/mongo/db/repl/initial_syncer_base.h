@@ -116,6 +116,7 @@ protected:
      */
     bool _isShuttingDown() const;
     bool _isShuttingDown_inlock() const;
+    bool _isShuttingDown_unsafe() const;
 
     /**
      * Checks the given status (or embedded status inside the callback args) and current data
