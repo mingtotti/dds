@@ -447,8 +447,9 @@ void switchStorage_inGlobalXLock(OperationContext* opCtx,
             IndexBuildsCoordinator::get(opCtx)->stopIndexBuildsForRollback(opCtx);
         catalog::closeCatalog(opCtx);
         auto lastShutdownState =
-            reinitializeStorageEngine(opCtx, StorageEngineInitFlags(), [&newPath]() {
+            reinitializeStorageEngine(opCtx, StorageEngineInitFlags(), [&newPath, opCtx]() {
                 storageGlobalParams.dbpath = newPath;
+                repl::clearLocalOplogPtr(opCtx->getServiceContext());
             });
         runStartupRecoveryInMode(
             opCtx, lastShutdownState, startup_recovery::StartupRecoveryMode::kReplicaSetMember);

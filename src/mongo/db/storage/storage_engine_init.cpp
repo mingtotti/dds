@@ -367,6 +367,7 @@ StorageEngine::LastShutdownState reinitializeStorageEngine(
     opCtx->setRecoveryUnit(std::make_unique<RecoveryUnitNoop>(),
                            WriteUnitOfWork::RecoveryUnitState::kNotInUnitOfWork);
     changeConfigurationCallback();
+    LOGV2_DEBUG(7000439, 2, "Shutdown global storage engine");
     auto lastShutdownState =
         initializeStorageEngine(opCtx, initFlags | StorageEngineInitFlags::kForRestart);
     StorageControl::startStorageControls(service);
