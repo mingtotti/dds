@@ -137,6 +137,13 @@ public:
         return true;
     }
 
+    virtual void fullValidate(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface,
+        int64_t* numKeys,
+        IndexValidateResults* fullResults
+    ) override;
+
     virtual void close(
         OperationContext* opCtx,
         const std::unique_ptr<SortedDataInterface> &interface

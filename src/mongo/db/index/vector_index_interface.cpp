@@ -883,6 +883,21 @@ bool VectorIndexInterface::validateExtraKey(
     return _validateExtraKeyImpl(keyString, result, firstPass);
 }
 
+void VectorIndexInterface::fullValidate(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface,
+    int64_t* numKeys,
+    IndexValidateResults* fullResults
+) {
+    if (numKeys) {
+        long long keys = 0;
+        interface->fullValidate(opCtx, &keys, fullResults);
+        *numKeys = keys;
+    } else {
+        interface->fullValidate(opCtx, nullptr, fullResults);
+    }
+}
+
 StatusWith<vector_index::Vector>
 VectorIndexInterface::generateVector(
     const BSONObj& doc,

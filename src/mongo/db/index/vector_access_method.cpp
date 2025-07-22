@@ -60,6 +60,7 @@ namespace mongo {
 namespace {
 MONGO_FAIL_POINT_DEFINE(buildingVectorIndex);
 MONGO_FAIL_POINT_DEFINE(hangDuringRebuildVectorIndex);
+MONGO_FAIL_POINT_DEFINE(hangFullValidateVectorIndex);
 }
 
 
@@ -559,6 +560,30 @@ Status VectorAccessMethod::optimizeForRebuild(OperationContext* opCtx) {
 
 Status VectorAccessMethod::commitRebuild(OperationContext* opCtx) {
     return _index->commitRebuild(opCtx, _newInterface);
+}
+
+void VectorAccessMethod::validate(OperationContext* opCtx,
+                                  int64_t* numKeys,
+                                  IndexValidateResults* fullResults) const {
+    if (MONGO_unlikely(hangFullValidateVectorIndex.shouldFail())) {
+        LOGV2_INFO(
+            7000384,
+            "hangFullValidateVectorIndex",
+            "indexName"_attr = _descriptor->indexName()
+        );
+        hangFullValidateVectorIndex.pauseWhileSet(opCtx);
+    }
+    LOGV2_DEBUG(
+        7000380,
+        2,
+        "Start validate vector index"
+    );
+    _index->fullValidate(opCtx, _newInterface, numKeys, fullResults);
+    LOGV2_DEBUG(
+        7000381,
+        2,
+        "Finish validate vector index"
+    );
 }
 
 std::unique_ptr<IndexAccessMethod::BulkBuilder>

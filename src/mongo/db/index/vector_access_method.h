@@ -99,6 +99,10 @@ public:
     VectorIndexInterface::SearchResult searchKnn(OperationContext* opCtx,
                                                  VectorIndexInterface::VectorSearchContext &context);
 
+    void validate(OperationContext* opCtx,
+                  int64_t* numKeys,
+                  IndexValidateResults* fullResults) const override;
+
     std::unique_ptr<BulkBuilder> initiateBulk(
         size_t maxMemoryUsageBytes,
         const boost::optional<IndexStateInfo>& stateInfo,

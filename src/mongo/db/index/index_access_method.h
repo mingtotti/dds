@@ -615,7 +615,7 @@ public:
 
     void validate(OperationContext* opCtx,
                   int64_t* numKeys,
-                  IndexValidateResults* fullResults) const final;
+                  IndexValidateResults* fullResults) const override;
 
     bool appendCustomStats(OperationContext* opCtx,
                            BSONObjBuilder* result,

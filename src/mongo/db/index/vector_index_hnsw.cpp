@@ -53,6 +53,7 @@ MONGO_FAIL_POINT_DEFINE(afterUpdateHNSWVectorIndex);
 MONGO_FAIL_POINT_DEFINE(crashAfterPrepareRebuildHNSW);
 MONGO_FAIL_POINT_DEFINE(crashDuringRebuildHNSW);
 MONGO_FAIL_POINT_DEFINE(useHNSWStorageFormat0);
+MONGO_FAIL_POINT_DEFINE(hangMonitorFlushCache);
 
 struct ChangeForOneIndex {
     VectorIndexHNSW::HNSWNodeIDSet _createdNodeIDSet;
@@ -634,6 +635,16 @@ bool VectorIndexHNSW::flushCache(
     size_t batchSize,
     IndexCacheFlushStats& flushStats
 ) {
+    if (MONGO_unlikely(isMonitorClient)) {
+        if (MONGO_unlikely(hangMonitorFlushCache.shouldFail())) {
+            LOGV2_INFO(
+                7000383,
+                "hangMonitorFlushCache",
+                "indexName"_attr = _entry->descriptor()->indexName()
+            );
+            hangMonitorFlushCache.pauseWhileSet(opCtx);
+        }
+    }
     bool restart = false;
     std::unique_lock<std::timed_mutex> lk(_metadataLock, std::defer_lock);
     if (isMonitorClient) {
@@ -1187,6 +1198,17 @@ bool VectorIndexHNSW::_validateExtraKeyLinksV1(
         return false;
     }
     return true;
+}
+
+void VectorIndexHNSW::fullValidate(
+    OperationContext* opCtx,
+    const std::unique_ptr<SortedDataInterface> &interface,
+    int64_t* numKeys,
+    IndexValidateResults* fullResults
+) {
+    // disallow write
+    std::unique_lock<std::shared_mutex> lockRead(_writeLock);
+    VectorIndexInterface::fullValidate(opCtx, interface, numKeys, fullResults);
 }
 
 void VectorIndexHNSW::close(

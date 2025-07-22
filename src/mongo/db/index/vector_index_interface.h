@@ -280,6 +280,13 @@ public:
         return nullptr;
     }
 
+    virtual void fullValidate(
+        OperationContext* opCtx,
+        const std::unique_ptr<SortedDataInterface> &interface,
+        int64_t* numKeys,
+        IndexValidateResults* fullResults
+    );
+
     StatusWith<vector_index::Vector>
     generateVector(
         const BSONObj& doc,
