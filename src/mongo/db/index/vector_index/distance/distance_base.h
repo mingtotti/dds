@@ -1,5 +1,5 @@
 /**
- *    Copyright (C) 2023-present SequoaDB, Inc.
+ *    Copyright (C) 2024-present SequoiaDB Ltd.
  *
  *    This program is free software: you can redistribute it and/or modify
  *    it under the terms of the Server Side Public License, version 1,
@@ -42,7 +42,6 @@ static inline float
 _normScalarProductResultFix(float sum, float norm1, float norm2) {
     static const float eps = std::numeric_limits<float>::min() * 2;
     if (norm1 < eps || norm2 < eps) {
-      // Issue #321, let's make computation scikitlearn-compatible,
       // We return 0 if at least one vector has nearly zero norm,
       // to be compatible with sklearn
       return 0;
