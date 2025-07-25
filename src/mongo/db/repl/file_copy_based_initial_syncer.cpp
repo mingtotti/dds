@@ -1007,6 +1007,9 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
         WithoutLockGuard guard(lock);
         future.wait();
     }
+    if (!fetchStatus->value().isOK()) {
+        onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, fetchStatus->value());
+    }
 } catch (const DBException&) {
     stdx::unique_lock<Latch> lock(_mutex);
     onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, exceptionToStatus());
@@ -1093,7 +1096,7 @@ void FileCopyBasedInitialSyncer::_fetchBackupExtendCursorCallback(
             getMoreBob->append("collection", data.nss.coll());
         } catch (DBException& ex) {
             LOGV2_ERROR(
-                128408, "Error fetching backup cursor entries", "error"_attr = ex.toString());
+                128409, "Error fetching backup extend cursor entries", "error"_attr = ex.toString());
             *fetchStatus = ex.toStatus();
             // In case of following error:
             // "Location50886: The existing backup cursor must be closed before $backupCursor can
@@ -1167,6 +1170,9 @@ void FileCopyBasedInitialSyncer::_fetchBackupExtendCursorCallback(
     {
         WithoutLockGuard guard(lock);
         future.wait();
+    }
+    if (!fetchStatus->value().isOK()) {
+        onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, fetchStatus->value());
     }
 } catch (const DBException&) {
     stdx::unique_lock<Latch> lock(_mutex);
