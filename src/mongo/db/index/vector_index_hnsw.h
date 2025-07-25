@@ -28,7 +28,7 @@
  */
 
 #include "mongo/db/index/vector_index_interface.h"
-#include "mongo/db/index/vector_index/hnswlib/hnswlib.h"
+#include "hnswlib/hnswlib.h"
 
 namespace mongo {
 

@@ -1,9 +1,9 @@
 #pragma once
 
-#include "mongo/db/index/vector_index/hnswlib/hnswlib.h"
+#include "hnswlib/hnswlib.h"
 #include "mongo/db/index/vector_index/util/vector.h"
-#include "mongo/db/index/vector_index/roaring/roaring.hh"
 #include "mongo/db/index/vector_index/vector_index_memory_manager.h"
+#include "roaring/roaring.hh"
 #include <atomic>
 #include <cstddef>
 #include <ctime>

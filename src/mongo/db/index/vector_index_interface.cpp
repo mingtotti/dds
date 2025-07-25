@@ -37,9 +37,10 @@
 #include "mongo/db/index/vector_index/space/space.h"
 #include "mongo/db/index/vector_index/quantizer/quantizer_sq.h"
 #include "mongo/db/index/vector_index/quantizer/quantizer_pq.h"
-#include "mongo/db/index/vector_index/roaring/roaring.hh"
 #include "mongo/db/pipeline/aggregate_command_gen.h"
 #include "mongo/logv2/log.h"
+
+#include "roaring/roaring.hh"
 
 namespace mongo {
 

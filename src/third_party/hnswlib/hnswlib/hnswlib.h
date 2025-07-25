@@ -128,4 +128,4 @@ protected:
 
 }  // namespace hnswlib
 
-#include "mongo/db/index/vector_index/hnswlib/hnswalg.h"
+#include "hnswalg.h"

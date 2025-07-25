@@ -20,31 +20,40 @@ thirdPartyEnvironmentModifications = {
     'abseil-cpp' : {
         'CPPPATH' : ['#/src/third_party/abseil-cpp-master/abseil-cpp'],
     },
-   'libarchive' : {
-        'CPPPATH' : ['#/src/third_party/libarchive' + libarchiveSuffix],
-   },
-   'fmt' : {
+    'croaring' : {
+        'CPPPATH': ['#src/third_party/CRoaring/include'],
+    },
+    'fmt' : {
         'CPPPATH' : ['#src/third_party/fmt/dist/include'],
-   },
-   'immer' : {
+    },
+    'hnswlib' : {
+        'CPPPATH' : ['#src/third_party/hnswlib'],
+    },
+    'immer' : {
         'CPPPATH': ['#src/third_party/immer/dist'],
-   },
-   's2' : {
+    },
+    'libarchive' : {
+        'CPPPATH' : ['#/src/third_party/libarchive' + libarchiveSuffix],
+    },
+    'neon' : {
+        'CPPPATH': ['#src/third_party/neon'],
+    },
+    's2' : {
         'CPPPATH' : ['#src/third_party/s2'],
-   },
-   'safeint' : {
+    },
+    'safeint' : {
         'CPPPATH' : ['#src/third_party/SafeInt'],
         # SAFEINT_USE_INTRINSICS=0 for overflow-safe constexpr multiply. See comment in SafeInt.hpp.
         'CPPDEFINES' : [('SAFEINT_USE_INTRINSICS', 0)],
-   },
-   'timelib' : {
+    },
+    'timelib' : {
         'CPPPATH' : ['#/src/third_party/timelib'],
-   },
-   'unwind' : {
-   },
-   'variant' : {
+    },
+    'unwind' : {
+    },
+    'variant' : {
         'CPPPATH' : ['#src/third_party/variant' + variantSuffix + '/include'],
-   },
+    },
 }
 
 def injectMozJS(thisEnv):
@@ -684,3 +693,13 @@ archiveEnv = archiveEnv.Clone(
     ])
 
 archiveEnv.ShimLibrary(name="archive")
+
+croaringEnv = env.Clone()
+croaringEnv.InjectThirdParty(libraries=['croaring'])
+croaringEnv.SConscript('CRoaring/SConscript', exports={ 'env' : croaringEnv})
+croaringEnv = croaringEnv.Clone(
+    LIBDEPS_INTERFACE=[
+        'CRoaring/libcroaring'
+    ])
+
+croaringEnv.ShimLibrary(name="croaring")

@@ -28,7 +28,7 @@
 using namespace std;
 #endif
 
-#include "mongo/db/index/vector_index/neon/typedefs.h"
+#include "neon/typedefs.h"
 
 typedef union {
     int8x16_t vect_s8;

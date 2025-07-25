@@ -23,9 +23,9 @@
 #include <stdint.h>
 #include <assert.h>
 
-#include "mongo/db/index/vector_index/neon/emmintrin.h"
-#include "mongo/db/index/vector_index/neon/avxintrin.h"
-#include "mongo/db/index/vector_index/neon/avx512intrin.h"
-#include "mongo/db/index/vector_index/neon/immintrin.h"
+#include "neon/emmintrin.h"
+#include "neon/avxintrin.h"
+#include "neon/avx512intrin.h"
+#include "neon/immintrin.h"
 
 #endif

@@ -64,7 +64,7 @@ static __int64 xgetbv(unsigned int x) {
 #define DETECT_AVX
 
 #elif defined(__aarch64__)
-#include "mongo/db/index/vector_index/neon/avx2neon.h"
+#include "neon/avx2neon.h"
 #else
 #include <x86intrin.h>
 #include <cpuid.h>

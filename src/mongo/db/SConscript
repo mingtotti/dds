@@ -19,6 +19,9 @@ env.InjectThirdParty(libraries=[
     'gperftools'
 ])
 
+if env['TARGET_ARCH'] == "aarch64":
+    env.InjectThirdParty(libraries=['neon'])
+
 env.SConscript(
     dirs=[
         'auth',

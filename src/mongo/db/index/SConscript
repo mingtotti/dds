@@ -32,7 +32,7 @@ env.Library(
 )
 
 vectorEnv = env.Clone()
-vectorEnv.InjectThirdParty(libraries=['snappy'])
+vectorEnv.InjectThirdParty(libraries=['croaring', 'hnswlib', 'snappy'])
 vectorEnv.Library(
     target='vector_index',
     source=[
@@ -42,18 +42,18 @@ vectorEnv.Library(
         'vector_index_ivf.cpp',
         'vector_index/cluster/cluster_kmeans_trainer.cpp',
         'vector_index/cluster/sliced_cluster_kmeans_trainer.cpp',
-        'vector_index/roaring/roaring.c',
         'vector_index/vector_index_memory_manager.cpp',
         'vector_index/vector_index_trainer.cpp',
     ],
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/base',
         '$BUILD_DIR/mongo/db/storage/key_string',
+        '$BUILD_DIR/third_party/shim_croaring',
     ]
 )
 
 serveronlyEnv = env.Clone()
-serveronlyEnv.InjectThirdParty(libraries=['snappy'])
+serveronlyEnv.InjectThirdParty(libraries=['croaring', 'hnswlib', 'snappy'])
 useTCMalloc = serveronlyEnv['MONGO_ALLOCATOR'] in ['tcmalloc', 'tcmalloc-experimental']
 if useTCMalloc:
     serveronlyEnv.Append(
@@ -125,6 +125,7 @@ serveronlyEnv.Library(
         '$BUILD_DIR/mongo/util/concurrency/thread_pool',
         '$BUILD_DIR/mongo/util/progress_meter',
         '$BUILD_DIR/third_party/s2/s2',
+        '$BUILD_DIR/third_party/shim_croaring',
         '$BUILD_DIR/third_party/shim_snappy',
         'expression_params',
         'vector_index',

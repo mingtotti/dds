@@ -54,14 +54,12 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "mongo/db/index/vector_index/roaring/roaring.h"
-
 /* used for http://dmalloc.com/ Dmalloc - Debug Malloc Library */
 #ifdef DMALLOC
 #include "dmalloc.h"
 #endif
 
-#include "mongo/db/index/vector_index/roaring/roaring.h"  /* include public API definitions */
+#include "roaring/roaring.h"  /* include public API definitions */
 /* begin file include/roaring/isadetection.h */
 #ifndef ROARING_ISADETECTION_H
 #define ROARING_ISADETECTION_H
