@@ -93,6 +93,7 @@ MONGO_FAIL_POINT_DEFINE(fCBISHangBeforeMovingTheNewFiles);
 MONGO_FAIL_POINT_DEFINE(fCBISHangAfterMovingTheNewFiles);
 
 MONGO_FAIL_POINT_DEFINE(fCBISHangAfterBackupCursor);
+MONGO_FAIL_POINT_DEFINE(fCBISHangAfterBackupCursorDrains);
 MONGO_FAIL_POINT_DEFINE(fCBISHangDuringBackupCursor);
 
 constexpr int kBackupCursorDenylistSeconds = 60;
@@ -256,7 +257,7 @@ void FileCopyBasedInitialSyncer::_cancelRemainingWork_inlock() {
     (*_attemptExec)->shutdown();
     (*_clonerAttemptExec)->shutdown();
     _attemptCanceled = true;
-    LOGV2_DEBUG(7008424, 1, "End cancel remaining works");
+    LOGV2_DEBUG(7008425, 1, "End cancel remaining works");
 }
 
 void FileCopyBasedInitialSyncer::_shutdownFetcher_inlock(std::unique_ptr<Fetcher>& fetcher) {
@@ -879,14 +880,28 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
                     backupInfo->oplogEnd = OpTime::parse(metadata.getObjectField("oplogEnd"));
                 } else {
                     BackupFileCloner::FileMetadata metadata;
-                    metadata.remoteFilename = doc.getField("filename").String();
+                    auto remoteFilename = doc.getField("filename").String();
+                    metadata.remoteFilename = remoteFilename;
                     metadata.fileSize = doc.getField("fileSize").Long();
                     LOGV2_DEBUG(7008411,
                                 1,
                                 "Backup cursor entry",
                                 "filename"_attr = metadata.remoteFilename,
-                                "fileSize"_attr = metadata.fileSize);
+                                "fileSize"_attr = metadata.fileSize,
+                                "fetched"_attr = backupInfo->fileList.size()
+                    );
                     backupInfo->fileList.push_back(std::move(metadata));
+                    if (MONGO_unlikely(fCBISHangAfterBackupCursorDrains.shouldFail())) {
+                        fs::path file(remoteFilename);
+                        if (file.filename().string() == "WiredTiger") {
+                            LOGV2(7008426,
+                                  "initial sync - fCBISHangAfterBackupCursorDrains fail point "
+                                  "enabled. Blocking until fail point is disabled.");
+                            while (MONGO_unlikely(fCBISHangAfterBackupCursorDrains.shouldFail()) && !_isShuttingDown_unsafe()) {
+                                mongo::sleepsecs(1);
+                            }
+                        }
+                    }
                 }
             }
 
@@ -963,6 +978,8 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
                             "Backup cursor fetch error",
                             "status"_attr = status);
                 onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, status);
+                // processed, so clear fetch status
+                *fetchStatus = Status::OK();
                 return;
             }
             if (_isShuttingDown_inlock()) {
@@ -1143,6 +1160,8 @@ void FileCopyBasedInitialSyncer::_fetchBackupExtendCursorCallback(
                             "Backup extend cursor fetch error",
                             "status"_attr = status);
                 onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, status);
+                // processed, so clear fetch status
+                *fetchStatus = Status::OK();
                 return;
             }
 
