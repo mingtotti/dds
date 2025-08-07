@@ -32,7 +32,7 @@
 #include "mongo/db/create_indexes_gen.h"
 #include "mongo/db/pipeline/document_source.h"
 #include "mongo/db/pipeline/document_source_limit.h"
-#include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
+#include "mongo/db/pipeline/vector_search/document_source_vector_search_gen.h"
 #include "mongo/executor/task_executor_cursor.h"
 #include "mongo/db/index/vector_access_method.h"
 #include <memory>

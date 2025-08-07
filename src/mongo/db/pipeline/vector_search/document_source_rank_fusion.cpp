@@ -29,7 +29,7 @@
 
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kQuery
 
-#include "mongo/db/query/vector_search/document_source_rank_fusion.h"
+#include "mongo/db/pipeline/vector_search/document_source_rank_fusion.h"
 
 #include <algorithm>
 #include <boost/smart_ptr/intrusive_ptr.hpp>
@@ -56,11 +56,11 @@
 #include "mongo/db/pipeline/lite_parsed_document_source.h"
 #include "mongo/db/pipeline/lite_parsed_pipeline.h"
 #include "mongo/db/pipeline/pipeline.h"
-#include "mongo/db/query/vector_search/document_source_score_fusion.h"
-#include "mongo/db/query/vector_search/document_source_set_metadata.h"
-#include "mongo/db/query/vector_search/document_source_vector_search.h"
+#include "mongo/db/pipeline/vector_search/document_source_score_fusion.h"
+#include "mongo/db/pipeline/vector_search/document_source_set_metadata.h"
+#include "mongo/db/pipeline/vector_search/document_source_vector_search.h"
+#include "mongo/db/pipeline/vector_search/string_util.h"
 #include "mongo/db/query/allowed_contexts.h"
-#include "mongo/db/query/vector_search/string_util.h"
 #include "mongo/logv2/log.h"
 #include "mongo/util/string_map.h"
 

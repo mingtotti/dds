@@ -30,7 +30,7 @@
 
 #define MONGO_LOGV2_DEFAULT_COMPONENT ::mongo::logv2::LogComponent::kQuery
 
-#include "mongo/db/query/vector_search/document_source_vector_search.h"
+#include "mongo/db/pipeline/vector_search/document_source_vector_search.h"
 
 #include <memory>
 
@@ -43,7 +43,7 @@
 #include "mongo/db/db_raii.h"
 #include "mongo/db/pipeline/skip_and_limit.h"
 #include "mongo/db/query/collection_query_info.h"
-#include "mongo/db/query/vector_search/filter_validator.h"
+#include "mongo/db/pipeline/vector_search/filter_validator.h"
 #include "mongo/db/s/operation_sharding_state.h"
 #include "mongo/logv2/log.h"
 

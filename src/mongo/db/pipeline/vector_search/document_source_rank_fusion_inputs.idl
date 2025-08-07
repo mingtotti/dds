@@ -27,33 +27,20 @@
 #
 global:
   cpp_namespace: "mongo"
+  cpp_includes:
+    - "mongo/db/pipeline/vector_search/document_source_hybrid_scoring_input_util.h"
 imports:
-  - "mongo/db/query/vector_search/document_source_rank_fusion_inputs.idl"
+  - "mongo/idl/basic_types.idl"
+  - "mongo/db/pipeline/aggregate_command.idl"
 structs:
-  RankFusionCombinationSpec:
-    description: Specification for the 'combination' argument to $rankFusion.
+
+  RankFusionInputSpec:
+    description: Specification for the 'input' argument to $rankFusion.
     strict: true
     fields:
-      weights:
-        description: Map (name -> double) of input weights. Default is 1 if unspecified.
+      pipelines:
+        description: Map (name -> ranked pipeline) of inputs. Each pipeline must be operating on the same collection.
         type: object_owned
         optional: false
-  # The RankFusionInputSpec needs to be in a separate file because use of the
-  # validation callback will otherwise create a circular dependency.
-  RankFusionSpec:
-    description: Specification for a $rankFusion stage.
-    strict: true
-    fields:
-      input:
-        description: The set of sub-pipelines' results to be merged with rank fusion.
-        type: RankFusionInputSpec
-        optional: false
-      combination:
-        description: The set of pipeline weights to match up with the input pipelines.
-        type: RankFusionCombinationSpec
-        optional: true
-      scoreDetails:
-        description: If true scoreDetails will be materialized. Will include sub-pipeline scoreDetails if they have them.
-        type: bool
-        default: false
-
+        validator:
+            {callback: "validatePipelinesObject"}

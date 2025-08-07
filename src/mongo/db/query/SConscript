@@ -13,7 +13,6 @@ env.SConscript(
         "collation",
         "datetime",
         'optimizer',
-        'vector_search',
         'query_stats',
         'query_shape',
     ],

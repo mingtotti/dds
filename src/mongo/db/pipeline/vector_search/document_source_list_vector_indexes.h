@@ -34,7 +34,7 @@
 #include "mongo/bson/bsonelement.h"
 #include "mongo/db/pipeline/document_source_match.h"
 #include "mongo/db/pipeline/lite_parsed_document_source.h"
-#include "mongo/db/query/vector_search/document_source_list_vector_indexes_gen.h"
+#include "mongo/db/pipeline/vector_search/document_source_list_vector_indexes_gen.h"
 #include "mongo/util/intrusive_counter.h"
 
 namespace mongo {

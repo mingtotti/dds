@@ -36,8 +36,8 @@
 #include "mongo/bson/bsonelement.h"
 #include "mongo/db/exec/document_value/value.h"
 #include "mongo/db/pipeline/document_source.h"
-#include "mongo/db/query/vector_search/document_source_score_fusion_gen.h"
-#include "mongo/db/query/vector_search/document_source_score_fusion_inputs_gen.h"
+#include "mongo/db/pipeline/vector_search/document_source_rank_fusion_gen.h"
+#include "mongo/db/pipeline/vector_search/document_source_rank_fusion_inputs_gen.h"
 #include "mongo/db/pipeline/expression_context.h"
 #include "mongo/db/pipeline/lite_parsed_document_source.h"
 #include "mongo/db/pipeline/lite_parsed_pipeline.h"
@@ -45,15 +45,18 @@
 namespace mongo {
 
 /**
- * The $scoreFusion stage is syntactic sugar for generating an output of scored results by combining
- * the results of any number of scored subpipelines with relative score fusion.
+ * The $rankFusion stage is syntactic sugar for generating an output of ranked results by combining
+ * the results of any number of ranked subpipelines with reciprocal rank fusion.
  *
  * You can see an sample desugared pipeline in ranked_fusion_verbose_replace_root_test.js, but
  * conceptually, this stage, given n input pipelines each with a unique name, desugars into a
  * pipeline consisting of:
  * - The first input pipeline (e.g. $vectorSearch).
  * - $group, $unwind and $addFields that for each document returned will:
+ *     - Add a rank field: <pipeline name>_rank (e.g. vs_rank).
  *     - Add a score field: <pipeline name>_score (e.g. vs_score).
+ *         - Score is calculated with the formula 1 / (rank + rankConstant). Currently rankConstant
+ *           is set to 60.
  * - n-1 $unionWith stages on the same collection, which take as input pipelines:
  *     - The nth input pipeline.
  *     - $group, $unwind and $addFields which do the same thing as described above.
@@ -61,12 +64,12 @@ namespace mongo {
  * - $addFields for a 'score' field which will add the n scores for each document.
  * - $sort in descending order.
  */
-class DocumentSourceScoreFusion final {
+class DocumentSourceRankFusion final {
 public:
-    static constexpr StringData kStageName = "$scoreFusion"_sd;
+    static constexpr StringData kStageName = "$rankFusion"_sd;
 
     /**
-     * Returns a list of stages to execute hybrid scoring with score fusion.
+     * Returns a list of stages to execute hybrid scoring with rank fusion.
      */
     static std::list<boost::intrusive_ptr<DocumentSource>> createFromBson(
         BSONElement elem, const boost::intrusive_ptr<ExpressionContext>& pExpCtx);
@@ -103,9 +106,8 @@ public:
     }
 
 private:
-    // It is illegal to construct a DocumentSourceScoreFusion directly, use createFromBson()
-    // instead.
-    DocumentSourceScoreFusion() = delete;
+    // It is illegal to construct a DocumentSourceRankFusion directly, use createFromBson() instead.
+    DocumentSourceRankFusion() = default;
 };
 
 }  // namespace mongo
