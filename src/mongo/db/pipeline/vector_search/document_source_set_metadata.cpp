@@ -27,7 +27,7 @@
  *    it in the license file.
  */
 
-#include "mongo/db/query/vector_search/document_source_set_metadata.h"
+#include "mongo/db/pipeline/vector_search/document_source_set_metadata.h"
 
 #include "mongo/base/error_codes.h"
 #include "mongo/db/pipeline/document_source_single_document_transformation.h"

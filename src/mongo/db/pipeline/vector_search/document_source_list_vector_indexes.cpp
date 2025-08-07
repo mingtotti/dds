@@ -27,7 +27,7 @@
  *    it in the license file.
  */
 
-#include "mongo/db/query/vector_search/document_source_list_vector_indexes.h"
+#include "mongo/db/pipeline/vector_search/document_source_list_vector_indexes.h"
 
 #include "mongo/bson/bsonobj.h"
 #include "mongo/db/index/index_cache_manager.h"

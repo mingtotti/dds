@@ -30,7 +30,7 @@
 #include <algorithm>
 #include <vector>
 
-#include "mongo/db/query/vector_search/string_util.h"
+#include "mongo/db/pipeline/vector_search/string_util.h"
 
 namespace mongo {
 

@@ -41,7 +41,7 @@
 #include "mongo/db/index/vector_index/space/space_interface.h"
 #include "mongo/db/index/vector_index/util/normalizer.h"
 #include "mongo/db/index/vector_index/vector_index_trainer.h"
-#include "mongo/db/query/vector_search/document_source_vector_search_gen.h"
+#include "mongo/db/pipeline/vector_search/document_source_vector_search_gen.h"
 #include "mongo/db/storage/key_string.h"
 #include "mongo/platform/int128.h"
 

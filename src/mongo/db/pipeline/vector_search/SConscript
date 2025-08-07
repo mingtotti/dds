@@ -3,9 +3,6 @@
 Import("env")
 
 env = env.Clone()
-env.InjectThirdParty(libraries=[
-    's2',
-])
 
 env.Library(
     target='document_source_vector_search',
@@ -36,6 +33,16 @@ env.Library(
     source=[
         'document_source_list_vector_indexes.cpp',
         'document_source_list_vector_indexes.idl',
+    ],
+    LIBDEPS_PRIVATE=[
+        '$BUILD_DIR/mongo/executor/task_executor_cursor',
+    ],
+)
+
+env.Library(
+    target='document_source_vector_index_metadata',
+    source=[
+        'document_source_vector_index_metadata.cpp',
     ],
     LIBDEPS_PRIVATE=[
         '$BUILD_DIR/mongo/db/catalog/collection_query_info',
