@@ -6,7 +6,7 @@
     const testName = "fcbis_restart";
     const dbName = testName;
 
-    function runTest(nodesConfig, newMemberConfig, failpoint, injectFileMovingFunc) {
+    function runTest(nodesConfig, newMemberConfig, failpoint, injectFileMovingFunc, collNum) {
         const rst = new ReplSetTest({
             name: testName,
             nodes: nodesConfig,
@@ -16,7 +16,7 @@
 
         const primary = rst.getPrimary();
         const primaryDB = primary.getDB(dbName);
-        for (var i = 0; i < 600; ++i) {
+        for (var i = 0; i < collNum; ++i) {
             const collName = "testColl_" + failpoint + "_" + i;
             const primaryColl = primaryDB[collName];
             assert.commandWorked(
@@ -78,7 +78,8 @@
         ],
         {},
         "fCBISHangAfterBackupCursor",
-        () => {}
+        () => {},
+        10
     );
 
     runTest(
@@ -88,7 +89,19 @@
         ],
         {},
         "fCBISHangAfterBackupCursorDrains",
-        () => {}
+        () => {},
+        600
+    );
+
+    runTest(
+        [
+            {},
+            { rsConfig: { priority: 0 } },
+        ],
+        {},
+        "fCBISHangGetLocalFiles",
+        () => {},
+        10
     );
 
 })();

@@ -48,6 +48,7 @@
 #include "mongo/db/startup_recovery.h"
 #include "mongo/logv2/log.h"
 #include "mongo/util/destructor_guard.h"
+#include "mongo/util/exit.h"
 #include "mongo/util/future_util.h"
 
 #include <filesystem>
@@ -95,6 +96,7 @@ MONGO_FAIL_POINT_DEFINE(fCBISHangAfterMovingTheNewFiles);
 MONGO_FAIL_POINT_DEFINE(fCBISHangAfterBackupCursor);
 MONGO_FAIL_POINT_DEFINE(fCBISHangAfterBackupCursorDrains);
 MONGO_FAIL_POINT_DEFINE(fCBISHangDuringBackupCursor);
+MONGO_FAIL_POINT_DEFINE(fCBISHangGetLocalFiles);
 
 constexpr int kBackupCursorDenylistSeconds = 60;
 constexpr int kBackupCursorFileFetcherRetryAttempts = 10;
@@ -470,9 +472,26 @@ void switchStorage_inGlobalXLock(OperationContext* opCtx,
 }
 
 Status FileCopyBasedInitialSyncer::_prepareMovingPhase_inlock(std::unique_lock<Latch>& lock) {
+    {
+        WithoutLockGuard guard(lock);
+        if (MONGO_unlikely(fCBISHangGetLocalFiles.shouldFail())) {
+            LOGV2(7008012,
+                  "initial sync - fCBISHangGetLocalFiles fail point "
+                  "enabled. Blocking until fail point is disabled.");
+            while (MONGO_unlikely(fCBISHangGetLocalFiles.shouldFail()) && !_isShuttingDown_unsafe()) {
+                mongo::sleepsecs(1);
+            }
+        }
+    }
     auto status = _getListOfOldFilesToBeDeleted(lock);
     if (!status.isOK()) {
         return status;
+    }
+
+    if (_isShuttingDown_inlock()) {
+        LOGV2_INFO(7008013,
+                   "Initial syncer is shutting down before moving files");
+        return Status(ErrorCodes::CallbackCanceled, "initial syncer is shutting down");
     }
 
     {
@@ -530,8 +549,8 @@ Status FileCopyBasedInitialSyncer::_cleanUpLocalCollectionsAfterSync(OperationCo
 
 Status FileCopyBasedInitialSyncer::_getListOfOldFilesToBeDeleted(WithLock) {
     auto stage = BSON("$backupCursor" << BSONObj());
-    AggregateCommandRequest aggRequest(
-        NamespaceString::makeCollectionlessAggregateNSS(NamespaceString::kAdminDb), {stage});
+    auto ns = NamespaceString::makeCollectionlessAggregateNSS(NamespaceString::kAdminDb);
+    AggregateCommandRequest aggRequest(ns, {stage});
     aggRequest.setReadConcern(ReadConcernArgs::kImplicitDefault);
     aggRequest.setWriteConcern(WriteConcernOptions());
 
@@ -539,6 +558,7 @@ Status FileCopyBasedInitialSyncer::_getListOfOldFilesToBeDeleted(WithLock) {
     DBDirectClient localClient(opCtx.get());
     std::unique_ptr<DBClientCursor> cursor = uassertStatusOK(DBClientCursor::fromAggregationRequest(
         &localClient, std::move(aggRequest), true /* secondaryOk */, true));
+    auto cursorId = cursor->getCursorId();
     try {
         std::vector<std::string> filesToDelete;
         if (cursor->more()) {
@@ -547,6 +567,14 @@ Status FileCopyBasedInitialSyncer::_getListOfOldFilesToBeDeleted(WithLock) {
                 auto fileInfo = cursor->nextSafe();
                 filesToDelete.push_back(fileInfo.getField("filename").String());
             }
+        }
+        cursor->kill();
+        // make sure cursor is killed
+        if (MONGO_unlikely(globalInShutdownDeprecated())) {
+            LOGV2_DEBUG(7008014, 2, "Shutting down while $backupCursor to fetch local files",
+                        "cursorID"_attr = cursor->getCursorId(),
+                        "files"_attr = filesToDelete.size());
+            localClient.killCursor(ns, cursorId);
         }
         _mover.addFilesToDelete(std::move(filesToDelete));
     } catch (const DBException& e) {
@@ -855,7 +883,7 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
             for (const BSONObj& doc : data.documents) {
                 if (MONGO_unlikely(fCBISHangDuringBackupCursor.shouldFail())) {
                     LOGV2(7008422,
-                          "initial sync - fCBISHangAfterBackupCursor fail point "
+                          "initial sync - fCBISHangDuringBackupCursor fail point "
                           "enabled. Blocking until fail point is disabled.");
                     while (MONGO_unlikely(fCBISHangDuringBackupCursor.shouldFail()) && !_isShuttingDown_unsafe()) {
                         mongo::sleepsecs(1);
@@ -963,9 +991,11 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
         return;
     }
 
+    bool completionCalled = false;
     auto future = _backupCursorFetcher->onCompletion()
         .thenRunOn(**_attemptExec)
-        .then([this, fetchStatus, backupInfo, onCompletionGuard] {
+        .then([this, fetchStatus, backupInfo, onCompletionGuard, &completionCalled] {
+            completionCalled = true;
             stdx::unique_lock<Latch> lock(_mutex);
             if (!*fetchStatus) {
                 // the callback was never invoked
@@ -1024,8 +1054,24 @@ void FileCopyBasedInitialSyncer::_fetchBackupCursorCallback(
         WithoutLockGuard guard(lock);
         future.wait();
     }
-    if (!fetchStatus->value().isOK()) {
-        onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, fetchStatus->value());
+    if (!completionCalled) {
+        if (!fetchStatus->value().isOK()) {
+            LOGV2_DEBUG(
+                7008015, 1,
+                "Failed to run backup cursor fetcher",
+                "status"_attr = fetchStatus->value()
+            );
+            onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, fetchStatus->value());
+        } else if (_isShuttingDown_inlock()) {
+            LOGV2_DEBUG(
+                7008017, 1,
+                "Shutting down during backup cursor fetcher"
+            );
+            onCompletionGuard->setResultAndCancelRemainingWork_inlock(
+                lock,
+                Status(ErrorCodes::Interrupted, "Initial sync is shutting down")
+            );
+        }
     }
 } catch (const DBException&) {
     stdx::unique_lock<Latch> lock(_mutex);
@@ -1145,9 +1191,11 @@ void FileCopyBasedInitialSyncer::_fetchBackupExtendCursorCallback(
         return;
     }
 
+    bool completionCalled = false;
     auto future = _backupCursorExtendFetcher->onCompletion()
         .thenRunOn(**_attemptExec)
-        .then([this, fetchStatus, fileList, onCompletionGuard] {
+        .then([this, fetchStatus, fileList, onCompletionGuard, &completionCalled] {
+            completionCalled = true;
             stdx::unique_lock<Latch> lock(_mutex);
             if (!*fetchStatus) {
                 // the callback was never invoked
@@ -1190,8 +1238,24 @@ void FileCopyBasedInitialSyncer::_fetchBackupExtendCursorCallback(
         WithoutLockGuard guard(lock);
         future.wait();
     }
-    if (!fetchStatus->value().isOK()) {
-        onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, fetchStatus->value());
+    if (!completionCalled) {
+        if (!fetchStatus->value().isOK()) {
+            LOGV2_DEBUG(
+                7008016, 1,
+                "Failed to run backup extend cursor fetcher",
+                "status"_attr = fetchStatus->value()
+            );
+            onCompletionGuard->setResultAndCancelRemainingWork_inlock(lock, fetchStatus->value());
+        } else if (_isShuttingDown_inlock()) {
+            LOGV2_DEBUG(
+                7008018, 1,
+                "Shutting down during backup extend cursor fetcher"
+            );
+            onCompletionGuard->setResultAndCancelRemainingWork_inlock(
+                lock,
+                Status(ErrorCodes::Interrupted, "Initial sync is shutting down")
+            );
+        }
     }
 } catch (const DBException&) {
     stdx::unique_lock<Latch> lock(_mutex);
