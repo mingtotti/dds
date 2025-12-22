@@ -1,9 +1,13 @@
 {
   "synced_branches": {
-    "main": "main"
+    "main": "main", 
+    "v3.4.10": "v3.4.10", 
+    "ai-extension": "ai-extension"
   }, 
   "last_commits": {
-    "main": "5c7c2891a80dc8589d38f436bcbd13188654ab59"
+    "main": "5c7c2891a80dc8589d38f436bcbd13188654ab59", 
+    "v3.4.10": "bc51b7990e210626f2521f2420ac0e1f89c673c8", 
+    "ai-extension": "f586ddb8c4ca43c687f6665f9603d7c6ce4e8c36"
   }, 
-  "last_sync": "2025-12-21T21:09:40.454137"
+  "last_sync": "2025-12-22T10:27:00.963995"
 }
